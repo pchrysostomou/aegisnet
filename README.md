@@ -29,7 +29,7 @@ is worth looking at, and what it does not claim. The rest of this page is the re
 > grants; users, roles, service tokens, rate limits and an append-only audit trail are in
 > place; the HTTP API ingests telemetry, manages the asset inventory and serves bounded event
 > reads. **All five detection rules run over stored events:** a `periodiq` scheduler sweeps
-> every ten minutes and recomputes baselines nightly, every completed ingest batch queues its
+> every ten minutes and recomputes baselines nightly, every completed Suricata ingest batch with new events queues its
 > own sweep, alerts are stored under a dedup key and served by the API, and `make eval` writes
 > the first per-detector metrics table from the labelled cases and the benign corpus. Those
 > numbers come from synthetic data authored here. The isolated Suricata lab now exists too: an
@@ -583,18 +583,7 @@ reporting, as described in [`SECURITY.md`](SECURITY.md).
 
 ## Where to help
 
-Everything the project knows it has not closed is an open issue, each with the evidence and — where
-something was tried and rejected — why not to try it again. The two worth reading first:
-
-- **[#12](https://github.com/pchrysostomou/aegisnet/issues/12) — measure D-005 against real
-  traffic.** The one detector that has never judged any, because it abstains until an asset has 24
-  sampled hours behind it. This is the only open item that changes what this project *is*; the rest
-  is maintenance.
-- **[#15](https://github.com/pchrysostomou/aegisnet/issues/15) — an `unlock-user` command**, marked
-  a good first issue. Small, self-contained, and it turns a workaround into a decision: the lockout
-  ceiling is an hour precisely because nothing can clear a lock today.
-
-`docs/STATUS.md` lists all six with what is blocking each. `CONTRIBUTING.md` has the workflow.
+The beaconing rule raised 50 of the 51 false alerts in the held-out benign IoT traffic. Independent labelled traces covering both ordinary periodic applications and genuine beacons would support a comparison of rule changes. See [the measurement](docs/evaluation.md) and [the contribution workflow](CONTRIBUTING.md).
 
 ## Roadmap
 
@@ -605,15 +594,9 @@ something was tried and rejected — why not to try it again. The two worth read
 | M3 | Correlation into incidents, timeline, analyst workflow | ✅ **Complete** (Chunks 15–17): the grouping policy, the four incident tables, the workflow state machine, the incidents API with audited transitions, notes and the role matrix, and the multi-stage scenario with its correlation metrics. Every M3 acceptance criterion has evidence |
 | M4 | Analyst dashboard (Next.js) | ✅ **Complete** (Chunks 18–20): sign-in and the session model, the typed API boundary, the incident queue, the case view with its timeline, workflow controls and notes, the `SafeMarkdown` renderer, the asset inventory, the audit viewer, and the Playwright suite. Every M4 acceptance criterion has evidence |
 | M5 | Investigation brief via Perplexity, with redaction canaries | ✅ **Complete** (Chunks 21–24): the redaction boundary and its canary suite, the hardened client, the brief schema with its citation and safety checks, the two append-only tables with their routes and CLI, the committed offline sample, the deterministic `report.md` export and the dashboard's brief panel. All eight M5 acceptance criteria are ticked with evidence. Off by default; **no call has ever been made from this repository** |
-| M6 | Hardening, evaluation, documentation, release | ✅ **Complete** (Chunks 25–31): the retention policy and its third database role ([ADR-033](docs/adr/ADR-033-deletion-is-a-different-principal.md)), the rate limits measured under concurrency ([`docs/evaluation.md`](docs/evaluation.md) §10), the machine-checked §6 coverage matrix ([ADR-034](docs/adr/ADR-034-the-threat-model-is-checked-by-the-suite.md)) and all eight gaps it found ([ADR-035](docs/adr/ADR-035-three-limits-the-model-claimed-and-the-code-did-not-have.md), [ADR-036](docs/adr/ADR-036-two-bounds-that-live-inside-the-application.md), [ADR-037](docs/adr/ADR-037-the-last-three-rows-are-about-the-deployment.md)), then the fresh-clone reproduction, the demo script, the release checklist and the tag. Every acceptance criterion in [`docs/delivery-plan.md`](docs/delivery-plan.md) is ticked. **One word of the milestone's original title did not survive it**: *measured accuracy* is true of the labelled corpus (§8) and not of real traffic, which no detector has been judged against — [#12](https://github.com/pchrysostomou/aegisnet/issues/12) |
+| M6 | Hardening, evaluation, documentation, release | ✅ **Complete** (Chunks 25–31): the retention policy and its third database role ([ADR-033](docs/adr/ADR-033-deletion-is-a-different-principal.md)), the rate limits measured under concurrency ([`docs/evaluation.md`](docs/evaluation.md) §10), the machine-checked §6 coverage matrix ([ADR-034](docs/adr/ADR-034-the-threat-model-is-checked-by-the-suite.md)) and all eight gaps it found ([ADR-035](docs/adr/ADR-035-three-limits-the-model-claimed-and-the-code-did-not-have.md), [ADR-036](docs/adr/ADR-036-two-bounds-that-live-inside-the-application.md), [ADR-037](docs/adr/ADR-037-the-last-three-rows-are-about-the-deployment.md)), then the fresh-clone reproduction, the demo script, the release checklist and the tag. Every acceptance criterion in [`docs/delivery-plan.md`](docs/delivery-plan.md) is ticked. **One word of the milestone's original title did not survive it**: *measured accuracy* is true of the labelled corpus (§8) and not of real traffic, where §9 reports the subsequent benign-only measurement |
 
-Detector accuracy is measured on this repository's own synthetic corpus and nowhere else:
-precision, recall and F1 for every rule in [`docs/evaluation.md`](docs/evaluation.md) §8, with
-the corpus commit, the generator seed and the rule versions they were measured at. **Accuracy
-on real network traffic is unmeasured and no claim is made about it** — the lab run in §9 is
-qualitative, and D-005 has never judged real traffic at all, because it abstains without a
-baseline. The full plan with acceptance gates is in
-[`docs/delivery-plan.md`](docs/delivery-plan.md).
+The labelled synthetic cases have per-rule precision, recall and F1. On 63,917 independently recorded benign IoT events, the frozen rules raised 51 alerts. D-005 judged 180 client-hours and abstained on four. Estimating recall on real attacks requires separate labelled positives. [Evaluation](docs/evaluation.md) · [Milestone acceptance criteria](docs/delivery-plan.md)
 
 ---
 

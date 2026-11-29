@@ -38,12 +38,7 @@ binds to loopback.
 
 ## What it does not claim
 
-Detector accuracy on real traffic is unmeasured. `docs/evaluation.md` §8 reports what the rules
-do on data this repository generated; §9 reports what a real sensor's output broke the first
-time it met them, and that four of the five rules now fire on a committed lab capture. The
-fifth, the volume rule, has never judged real traffic at all
-([#12](https://github.com/pchrysostomou/aegisnet/issues/12)). This is a portfolio and learning
-project, and it says so wherever a number appears.
+The synthetic evaluation reports per-rule precision and recall. In a separate benign IoT capture, the frozen rules raised 51 alerts in 63,917 held-out events. The volume rule judged 180 client-hours with sufficient history. Real-attack recall and performance on other networks remain open questions. [Results and denominators](evaluation.md)
 
 ## Try it
 

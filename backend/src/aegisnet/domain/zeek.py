@@ -20,9 +20,9 @@ Port = Annotated[int, Field(ge=0, le=65535)]
 Counter = Annotated[int, Field(ge=0, le=2**63 - 1)]
 
 
-def _tsv_scalar(value: str) -> str:
+def _tsv_scalar(value: str, empty_field: str) -> str:
     """Zeek hex-escapes bytes that would conflict with its ASCII log framing."""
-    if value == "(empty)":
+    if value == empty_field:
         return ""
     encoded = re.sub(
         rb"\\x([0-9A-Fa-f]{2})", lambda m: bytes.fromhex(m[1].decode()), value.encode()
@@ -67,12 +67,19 @@ class ZeekReader:
         self.limits = limits
         self.fields: list[str] = []
         self.valid_header = True
+        self.empty_field = "(empty)"
+        self.unset_field = "-"
 
     def _header(self, raw: str) -> Reject | None:
         key, _, value = raw.partition("\t")
         if raw.startswith("#separator "):
             self.fields = []
             self.valid_header = raw == r"#separator \x09"
+            self.empty_field, self.unset_field = "(empty)", "-"
+        elif key == "#empty_field":
+            self.empty_field = value
+        elif key == "#unset_field":
+            self.unset_field = value
         elif key == "#path" and value != self.source.value.removeprefix("zeek_"):
             self.valid_header = False
         elif key == "#fields":
@@ -105,7 +112,9 @@ class ZeekReader:
                     RejectReason.schema_invalid, "Zeek TSV fields do not match header", None
                 )
             parsed = {
-                k: _tsv_scalar(v) for k, v in zip(self.fields, values, strict=True) if v != "-"
+                k: _tsv_scalar(v, self.empty_field)
+                for k, v in zip(self.fields, values, strict=True)
+                if v != self.unset_field
             }
         try:
             data = clean_record(parsed, max_chars=self.limits.max_string_chars)

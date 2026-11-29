@@ -396,9 +396,7 @@ and nothing here has met an adversary.
 
 Three things in particular a reader should not conclude from any table above:
 
-- **D-005 has never been exercised end to end.** It abstains for want of twenty-four hourly
-  baseline samples, so neither T1's fixtures nor the lab has ever seen it judge real traffic.
-  Testing it needs a lab that runs on a schedule across a day.
+- **D-005 abstained in the September capture.** It had fewer than 24 sampled baseline hours. The November evaluation below exercises that gate on previously recorded real traffic.
 - **One capture is one configuration.** These numbers come from Suricata 8.0.6 with the lab's
   own three rules and alert metadata on. A different version, ruleset or eve-log configuration
   can change what the pipeline receives — L-F3 above is exactly that, found by accident.
@@ -408,9 +406,37 @@ Three things in particular a reader should not conclude from any table above:
 
 ### Independent benign capture, 2026-11-29
 
-A separate client on the isolated lab network performed 48 ordinary HTTP GETs and 12 DNS questions for the lab target. All 12 questions received NXDOMAIN. The capture contained 605 packets with zero kernel drops. The raw PCAP SHA-256 was `5daa7276714afd79d9e6d02634f01529498a47c258f1c3d3ae08b757e381bf63`. The frozen v1 rule definitions were unchanged. Suricata 8.0.6 and Zeek 8.0 read the same file offline.
+A separate client on the isolated lab network performed 48 ordinary HTTP GETs and 12 DNS questions for the lab target. All 12 questions received NXDOMAIN. The capture contained 605 packets with zero kernel drops. The raw PCAP SHA-256 was `5daa7276714afd79d9e6d02634f01529498a47c258f1c3d3ae08b757e381bf63`. The frozen v1 rule definitions were unchanged. Suricata 8.0.6 and Zeek 8.0.10 read the same file offline.
 
 After removing one sensor statistics record, all 134 EVE records, 60 Zeek connections and 12 Zeek DNS records imported with zero rejects or duplicates. All 60 Suricata flows had a Zeek candidate. All 12 request-side DNS observations matched. The 12 reverse-direction DNS responses remained separate. The detector sweep examined 134 canonical events and generated zero alerts across D-001 through D-005, or 0 alerts per 10,000 benign EVE events in this sample. The 72 additional observations contributed zero detector events. D-005 abstained for the client’s one observed hour, with 25,284 outbound bytes and no previous sampled hours. This small, homogeneous capture supports a pipeline check. It cannot estimate recall or the alert rate of a production network.
+
+### Real 24-hour baseline and held-out alert rates, 2026-11-29
+
+The UNSW IoT Analytics group classifies its June 9 and June 10, 2018 captures as benign device activity. We used both published daily files and preserved packet times. The training period was June 9 00:00–24:00 UTC. The next 12 hours were held out. Suricata 8.0.6 decoded each day separately using the repository’s lab configuration, checksum validation disabled for offline capture, and the packet filter `net 192.168.1.0/24`. Registration used the entire training roster with outbound flow bytes, one /32 asset per address. All five AegisNet v1 rule definitions and thresholds stayed fixed. [UNSW corpus, benign dates and research attribution](https://iotanalytics.unsw.edu.au/attack-data.html)
+
+PostgreSQL stored 126,661 distinct training events. The baseline job ran with `--until 2018-06-10T00:00:00Z`. Twelve consecutive hourly sweeps examined 63,917 distinct held-out EVE events without truncation or rule errors. Among the 17 clients with outbound bytes in the holdout, 15 had enough history for D-005. It judged 180 client-hours, abstained on four and raised zero alerts. In one judged hour, the client sent 889,992 bytes against a historical hourly mean of 190,130.83 bytes, 24 sampled hours and a 52,428,800-byte firing threshold.
+
+| Frozen rule | Alerts on labelled benign activity | Alerts per 10,000 held-out EVE events |
+|---|---:|---:|
+| D-001 port scan | 1 | 0.156 |
+| D-002 authentication failures | 0 | 0 |
+| D-003 DNS anomaly | 0 | 0 |
+| D-004 beaconing | 50 | 7.823 |
+| D-005 outbound volume | 0 | 0 |
+| **All rules** | **51** | **7.979** |
+
+Rates count distinct detector alerts. The denominator includes every canonical EVE event in the held-out interval. D-005 coverage uses a different denominator, the 184 client-hours that sent outbound flow bytes. D-004 produced 50 of the 51 false alerts. These benign observations give no estimate of missed attacks. We kept the rules frozen and did not fit a model to the holdout.
+
+The daily raw PCAP SHA-256 digests, in date order, were `0f5618383352f8c6360b8d8730bfe853c1846a5495c6bc29b13731d4c26f787a` and `bf1f5aaed070c1e6e0410be6b12b9430211a99a860cb6d6a3bcbfda633477adc`. A second implementation read the two local EVE exports, deduplicated with the production normalizer and ran the same detector code. Its per-rule counts, coverage, example and event denominators agreed with PostgreSQL. To reproduce that check, supply the two decoded files in date order.
+
+```sh
+uv run --project backend --frozen python tools/measure_benign_hours.py \
+  --clients 192.168.1.0/24 --train-from 2018-06-09T00:00Z \
+  --holdout-from 2018-06-10T00:00Z --holdout-until 2018-06-10T12:00Z \
+  june-09/eve.json june-10/eve.json
+```
+
+For a fresh isolated replication, `make lab-soak HOURS=25 SCENARIOS=benign` produces 24 hourly training bursts and a later held-out burst. Run the same evaluator on `infra/lab/out/eve.json` with `--clients 203.0.113.20/32` and the UTC boundaries corresponding to the actual capture. The output reports abstentions if the generator or sensor missed enough sampled hours.
 
 ---
 

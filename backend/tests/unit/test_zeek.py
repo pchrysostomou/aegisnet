@@ -55,8 +55,9 @@ def test_dns_tsv_unescapes_fields_and_omits_unset_values() -> None:
         "trans_id": 0,
         "qtype_name": "A",
         "query": r"hello\x2dworld.example.test",
-        "rcode_name": "-",
+        "rcode_name": "<unset>",
     }
+    assert reader.read("#unset_field\t<unset>", NOW, WINDOW) is None
     assert reader.read("#fields\t" + "\t".join(row), NOW, WINDOW) is None
     event = reader.read("\t".join(str(v) for v in row.values()), NOW, WINDOW)
     assert isinstance(event, NormalizedEvent)

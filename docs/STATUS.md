@@ -313,3 +313,5 @@ and the decision to accept upstream datastore findings are recorded in R-10.
 An incident links to each alert’s original detector samples, related Zeek observations and volume evidence. The PostgreSQL path and the offline evaluator independently measured the same 126,661 training and 63,917 held-out EVE events. D-005 judged 180 client-hours, abstained on four and generated zero false alerts. D-004 produced 50 false alerts. The distinct two-sensor lab capture matched all 60 flows and 12 DNS requests. [Sensor evidence](sensor-evidence.md) · [Evaluation and reproduction](evaluation.md)
 
 The next evaluation question is whether a change to D-004 can reduce false alerts while retaining detection on independently labelled positive cases. The current benign holdout cannot establish that trade-off.
+
+Version 2.1 adds a per-case view of repeated D-004 alerts. A viewer opened all 11 cases and all 51 evidence pages from the held-out IoT capture. Six groups condensed 43 alerts into expandable rows. [Browser verification](evaluation.md#reviewing-repeated-alerts-in-v21)

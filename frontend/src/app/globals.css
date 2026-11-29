@@ -113,6 +113,7 @@ button.secondary, .button.secondary {
   border-color: var(--border);
 }
 
+.table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: var(--surface); }
 caption { text-align: left; color: var(--muted-text); font-size: 0.85rem; padding: 0 0 0.5rem; }
 th, td {
@@ -194,6 +195,11 @@ td.numeric { text-align: right; font-variant-numeric: tabular-nums; }
 .field.grow input { width: 100%; }
 section { margin-top: 1.75rem; }
 section h3 { font-size: 1.05rem; margin: 0 0 0.6rem; }
+
+.beacon-repeat summary { cursor: pointer; padding: 0.25rem 0; }
+.beacon-repeat summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.beacon-repeat .repeat-range { display: block; margin: 0.35rem 0 0 1rem; color: var(--muted-text); }
+.beacon-repeat[open] > table { margin-top: 0.75rem; }
 
 .timeline { list-style: none; margin: 0; padding: 0; }
 .timeline .entry {

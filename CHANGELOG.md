@@ -12,6 +12,8 @@ written and is superseded by the first item here.
 
 ### Added
 
+- Version 2.1 groups repeated D-004 alerts by source and primary destination within an incident. Every member alert links to its own timing, endpoint evidence and sensor samples.
+
 - Version 2 accepts native Zeek connection and DNS logs. Cases link to each alert’s Suricata samples and candidate Zeek observations. D-005 displays the saved baseline, observed volume and threshold. See the [operator guide](docs/sensor-evidence.md).
 
 - An audited operator command to unlock accounts, plus a weekly isolated run of the seven load tests.

@@ -2,6 +2,12 @@
 
 Open an incident and select its rule ID in **Alerts in this case**. Each group on the alert page starts with an original Suricata event saved by the detector. A Zeek observation shows its sensor label, UID, recorded UTC time, endpoints and event and batch IDs. D-005 also shows the observed outbound bytes, the historical hourly mean, the firing threshold and the number of sampled baseline hours. A missing historical evidence field appears as *Unavailable*.
 
+## Reviewing repeated periodic connections
+
+In **Alerts in this case**, D-004 alerts with the same source IP and recorded primary destination IP and port share one expandable row. The summary shows how many alerts occurred, the highest individual alert severity and the time range across those alerts. Open the row to see every member’s event count and times, then select a rule link to inspect its sensor samples.
+
+The alert detail shows the primary destination, connection count and mean interval. It lists additional recorded destinations separately. A secondary destination can qualify in the same alert. Grouping it under the primary destination keeps each alert in one row. A different port, a different case or a missing primary endpoint keeps the alerts separate.
+
 ## Import native logs
 
 An ingest principal can upload standard tab-separated Zeek ASCII logs with their original headers or one native JSON record per line. Use the same stable label for repeat uploads from the same sensor. In this example the token has ingest permission.

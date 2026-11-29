@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { VolumeEvidence } from "@/components/volume-evidence";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { SeverityBadge, StatusBadge } from "@/components/badges";
+import { CaseAlerts } from "@/components/case-alerts";
 import { BriefPanel } from "@/components/brief-panel";
 import { SafeMarkdown } from "@/components/safe-markdown";
 import { Timestamp } from "@/components/timestamp";
@@ -125,44 +125,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <section aria-labelledby="alerts-heading">
         <h3 id="alerts-heading">Alerts in this case</h3>
-        {incident.alerts.length === 0 ? (
-          <p className="empty">No alert is linked to this case.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Rule</th>
-                <th scope="col">Severity</th>
-                <th scope="col">Entity</th>
-                <th scope="col">Events</th>
-                <th scope="col">First seen</th>
-                <th scope="col">Last seen</th>
-              </tr>
-            </thead>
-            <tbody>
-              {incident.alerts.map((alert) => (
-                <tr key={alert.id}>
-                  <td><Link href={`/alerts/${alert.id}`} className="mono">{alert.rule_id}</Link>
-                    <VolumeEvidence alert={alert} />
-                  </td>
-                  <td>
-                    <SeverityBadge value={alert.severity} />
-                  </td>
-                  <td className="mono">
-                    {alert.entity_type}={alert.entity_value}
-                  </td>
-                  <td className="numeric">{alert.event_count}</td>
-                  <td>
-                    <Timestamp value={alert.first_seen} />
-                  </td>
-                  <td>
-                    <Timestamp value={alert.last_seen} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <CaseAlerts alerts={incident.alerts} />
       </section>
 
       <section aria-labelledby="timeline-heading">

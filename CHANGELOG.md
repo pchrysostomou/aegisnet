@@ -52,6 +52,11 @@ written and is superseded by the first item here.
   because "does it scan?" deserves an answer before somebody files it.
 
 ### Fixed
+
+- The capture sanitiser scans each run of dotted labels once. Fully qualified external
+  hostnames are still refused, including when a documentation hostname precedes them.
+- Updated OpenTelemetry, Mako, Next.js, Vite and minimatch to address dependency
+  advisories. The dashboard now uses the Next.js 16 proxy entry point to refresh sessions.
 - **SonarCloud rated the project C on security, for a rule that did not exist when it was last
   at A.** `pythonsecurity:S8707` is a taint rule SonarCloud added in September; it followed
   `argparse.Namespace` in `tools/gen_synthetic_eve.py` from `parse_args` through `write_corpus`

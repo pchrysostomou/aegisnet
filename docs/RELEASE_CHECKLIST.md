@@ -22,7 +22,8 @@ the commit being tagged, not from memory.
       SonarCloud's quality gate.
 - [ ] `make load-test` — **not run for this release, and that is a decision.** It spends real
       fifteen-minute login budgets against a deployment, so it belongs to an operator with a stack
-      they own. Its numbers are recorded in `docs/evaluation.md` §10 from Chunk 26.
+      they own. `docs/evaluation.md` §10 records both the original measurements and the
+      post-release run on 2026-11-29, which passed all seven tests.
 
 ## 2. The claims
 

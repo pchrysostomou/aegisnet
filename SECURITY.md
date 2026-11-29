@@ -167,25 +167,19 @@ which is the honest thing to say: the query asked for too much and a narrower on
 | Brief asks, per analyst | `BRIEF_USER_DAILY_LIMIT` / UTC day | the user | refuse |
 | Brief asks, per case | `BRIEF_INCIDENT_DAILY_LIMIT` / UTC day | the incident | refuse |
 
-Three of these have been *measured* under concurrency rather than merely declared — the read
-bucket, the default bucket and login. `make load-test` fires whole budgets at once against a running stack and
+The initial concurrency run covered the read bucket, the default bucket and login. `make load-test` fires whole budgets at once against a running stack and
 `docs/evaluation.md` §10 records what came back: 120 of 180 concurrent reads allowed, `429` with a
 usable `Retry-After` for the rest, reads and writes counted apart, login refused after five wrong
 passwords, and the fixed-window edge costing exactly one extra budget and never more.
 
-The two ingest limits now have load tests of their own — the request limit fired as a whole
-budget at once, and a refused ingest checked for anything left behind in the spool — so the
-suite is seven tests rather than five. **They have not been run for a release**: `make load-test`
-needs a stack somebody owns and spends fifteen-minute login budgets, so
-`docs/RELEASE_CHECKLIST.md` leaves that box deliberately unticked and `docs/evaluation.md` §10
-still records what Chunk 26 measured: three counted buckets — reads, the default bucket and
-login — across six properties. (§10's own opening says "four counted limits", counting the two
-login limits apart; the three here counts buckets. Same measurements, two ways of counting, and
-neither was wrong until they sat in one paragraph.) Written and not yet measured is a
-weaker claim than measured, and it is the true one. The three brief limits are not in
-that suite at all: their window is
-a day, so firing a budget at once would leave the deployment unable to ask for a brief until
-midnight. They are held instead by `tests/security/test_brief_limits.py`, which exhausts each one
+A post-release run on 2026-11-29 also measured the **ingest request limit** on an isolated
+stack. All seven load tests passed. Across two bursts with separate request budgets, the API
+accepted 60 of 85 uploads and returned HTTP 429 for the other 25. The tests inspect HTTP
+responses. The hourly byte limit and spool contents are outside this measurement. See
+`docs/evaluation.md` §10 for the setup and `docs/RELEASE_CHECKLIST.md` for the original
+v1.0.0 results.
+
+The brief limits use daily windows. They are held instead by `tests/security/test_brief_limits.py`, which exhausts each one
 over HTTP and proves each fails closed on its own.
 
 **One limit is not a counter.** `INGEST_UPLOAD_TIMEOUT_SECONDS` (120 s) bounds how long a request

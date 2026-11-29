@@ -96,9 +96,9 @@ test("a viewer can inspect the primary beacon destination and its recorded inter
   await row.getByRole("link", { name: /AEG-/ }).click();
   await page.getByRole("link", { name: "D-004" }).click();
   const evidence = page.getByRole("region", { name: "Periodic connections" });
-  await expect(evidence.getByText("Primary destination")).toBeVisible();
-  await expect(evidence.getByText("Connections to primary destination")).toBeVisible();
+  await expect(evidence.getByText("Primary destination", { exact: true })).toBeVisible();
+  await expect(evidence.getByText("Connections to primary destination", { exact: true })).toBeVisible();
   await expect(evidence.getByText("Unavailable")).toHaveCount(0);
   await expect(evidence.locator("dd").first()).toHaveText(/:\d+$/);
-  await expect(evidence.getByText("Mean interval")).toBeVisible();
+  await expect(evidence.getByText("Mean interval", { exact: true })).toBeVisible();
 });

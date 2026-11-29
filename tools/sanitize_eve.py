@@ -281,7 +281,8 @@ ALLOWED_DOMAINS = ("example.test", "example.com")
 # Hostname-shaped tokens found anywhere inside a string: a URL's authority, a certificate
 # subject's CN, a Host header. Matching a whole value is not enough — `CN=mail.acme.example`
 # is not hostname-shaped, and the name inside it is exactly what must not be published.
-HOSTNAME_TOKEN = re.compile(r"(?:[a-z0-9_-]{1,63}\.)+[a-z]{2,24}", re.IGNORECASE)
+DOTTED_LABELS = re.compile(r"(?:[a-z0-9_-]{1,63}\.)+", re.IGNORECASE)
+HOSTNAME_TOKEN = re.compile(DOTTED_LABELS.pattern + r"[a-z]{2,24}", re.IGNORECASE)
 # Only tokens whose last label is a real top-level domain count, so `http.server`,
 # `text/plain` and `suricata.yaml` are not mistaken for names.
 CHECKED_TLDS = frozenset(
@@ -408,9 +409,22 @@ def _address_problem(text: str) -> str | None:
     return None
 
 
+def _hostname_tokens(text: str) -> Iterator[str]:
+    """Search each run of dotted labels once, including names ending in a root dot."""
+    offset = 0
+    while labels := DOTTED_LABELS.search(text, offset):
+        # A failed TLD match rules out every suffix of this run. Retrying at each
+        # label would revisit the same dots and make a long non-name quadratic.
+        offset = labels.end()
+        match = HOSTNAME_TOKEN.match(text, labels.start())
+        if match:
+            offset = max(offset, match.end())
+            yield match.group()
+
+
 def _name_problem(text: str) -> str | None:
     """The first hostname in ``text`` that is not a documentation name."""
-    for token in HOSTNAME_TOKEN.findall(text):
+    for token in _hostname_tokens(text):
         name = token.rstrip(".").lower()
         if name.rsplit(".", 1)[-1] not in CHECKED_TLDS:
             continue  # not a real top-level domain: a filename, a module path, a version

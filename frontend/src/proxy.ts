@@ -2,7 +2,7 @@
  * Keeps a session alive, and keeps everything else behind one.
  *
  * A server component cannot write a cookie, so a token that expires mid-render has nowhere to
- * put its replacement. Middleware can: it runs before the render, rotates the pair when the
+ * put its replacement. The proxy runs before the render, rotates the pair when the
  * short-lived access cookie has gone and the session cookie has not, and hands the refreshed
  * request on. The alternative — bouncing an analyst to the login form every fifteen minutes —
  * would teach them to keep a password manager open on the incident queue.
@@ -50,7 +50,7 @@ function rotatedCookieHeader(
   return [...pairs, ...replaced].map(([name, value]) => `${name}=${value}`).join("; ");
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   if (PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
     return NextResponse.next();

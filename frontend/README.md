@@ -50,7 +50,7 @@ Next.js App Router, React 19, TypeScript. Built in Milestone 4 and extended in M
 | `src/lib/session.ts` | Cookie names, lifetimes and the role check the UI draws controls from |
 | `src/app/assets/`, `src/app/audit/` | The inventory, and the audit trail an admin reads |
 | `e2e/` | The browser suite; `playwright/.auth/` holds live sessions and is gitignored |
-| `src/middleware.ts` | Rotates an expired session before the render; sends the rest to `/login` |
+| `src/proxy.ts` | Rotates an expired session before the render and redirects signed-out users to `/login` |
 
 ## Commands
 

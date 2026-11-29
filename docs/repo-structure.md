@@ -141,7 +141,7 @@ aegisnet/
 │   ├── Dockerfile                     multi-stage, non-root, no npm in the runtime image
 │   ├── README.md                      what the dashboard is, and how to run its suites
 │   ├── src/
-│   │   ├── middleware.ts              rotates an expired session before the render
+│   │   ├── proxy.ts                   rotates an expired session before the render
 │   │   ├── app/                       login/ · incidents/ · incidents/[id]/ · assets/ · audit/
 │   │   │                              and api/health/ — the route Compose's healthcheck calls
 │   │   │                              and incidents/[id]/report.md/ (the export route handler)

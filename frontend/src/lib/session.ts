@@ -9,7 +9,7 @@
  *
  * The access cookie expires exactly when its token does, so "no access cookie" and "the token
  * is spent" are the same condition and there is nothing to keep in step. When it goes and the
- * refresh cookie remains, `middleware.ts` rotates the pair before the page renders.
+ * refresh cookie remains, `proxy.ts` rotates the pair before the page renders.
  */
 import { cookies } from "next/headers";
 

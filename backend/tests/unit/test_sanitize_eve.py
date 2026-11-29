@@ -109,9 +109,11 @@ def test_a_capture_that_still_names_the_real_internet_is_refused(line: str) -> N
         ({"http": {"url": "http://intranet.acme.com/secret"}}, "a real host inside a URL"),
         ({"http": {"hostname": "portal.example.org"}}, "a real host in a Host header"),
         ({"dns": {"rrname": "telemetry.vendor.net"}}, "a real name in a DNS record"),
+        ({"dns": {"rrname": "telemetry.vendor.net."}}, "a fully qualified DNS name"),
+        ({"alert": {"signature": "host.example.test. via portal.example.org."}}, "a second name"),
         ({"alert": {"signature": "ET MALWARE seen at cdn.badthing.net"}}, "a name in a signature"),
     ],
-    ids=["url", "host-header", "dns", "signature"],
+    ids=["url", "host-header", "dns", "dns-root-dot", "second-name", "signature"],
 )
 def test_a_real_name_hidden_inside_a_value_is_refused(field: dict[str, Any], value: str) -> None:
     """A hostname is just as published sitting in a URL as in a hostname field, so names are
@@ -162,6 +164,11 @@ def test_a_name_that_is_not_a_hostname_survives() -> None:
     )
     assert record["http"]["http_content_type"] == "text/plain"
     assert record["http"]["url"] == "/a.b.c"
+
+
+def test_documentation_name_with_root_dot_is_preserved() -> None:
+    record = _published(_line(dns={"rrname": "Host.Example.Test."}))
+    assert record["dns"]["rrname"] == "Host.Example.Test."
 
 
 def test_documentation_and_private_space_are_accepted() -> None:

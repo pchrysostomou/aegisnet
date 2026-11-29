@@ -443,6 +443,39 @@ We correlated the 51 stored alerts from the UNSW holdout above using the existin
 
 We expanded every group with the keyboard, compared every alert link to the IDs stored for that case in PostgreSQL and loaded all 51 evidence pages successfully. This measures the case presentation. The false-alert rates in the preceding table still apply to this corpus.
 
+### Independent D-004 threshold comparison
+
+We compared the shipped minimum of 10 connections with a candidate minimum of 20. We fixed that single change, the capture intervals and the acceptance criteria before scoring either holdout. Adoption required fewer benign alerts, at least one baseline hit on independently labelled heartbeat activity, preservation of every such hit, and passing all seven existing D-004 regression cases.
+
+**Benign traffic.** We reserved the second half of the UNSW benign trace for 10 June 2018, from 12:00 UTC inclusive to midnight exclusive. The evaluator uses the production EVE normalizer, the same client subnet and hourly grid as the preceding study, and distinct alert deduplication keys. At 10 connections D-004 raised 43 alerts across 60,611 canonical events (7.094 per 10,000). At 20 it raised 42 (6.929 per 10,000). This measures the remaining 12 hours of the same deployment. [UNSW dataset and attribution](https://iotanalytics.unsw.edu.au/attack-data.html)
+
+**Labelled heartbeat activity.** We used the published IoT-23 Zeek connection logs for scenarios 60-1, 48-1 and 36-1. These span plain and compound HeartBeat labels. A positive unit is a source address, destination address and destination port in one UTC hour containing at least one publisher-labelled malicious HeartBeat connection. The detector receives **all** connections for that endpoint-hour, stripped of their labels and deduplicated. Sparse and partial hours count in the denominator. A hit means D-004 fired for that endpoint in that hour. [Stratosphere Laboratory IoT-23 dataset and labelling methodology](https://www.stratosphereips.org/datasets-iot23)
+
+| Scenario | HeartBeat rows | Positive endpoint-hours | Distinct flows in those hours | Hits at 10 | Hits at 20 | Lost | Gained |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 60-1 | 95 | 2 | 95 | 1 | 1 | 0 | 0 |
+| 48-1 | 845 | 7 | 1,733 | 0 | 0 | 0 | 0 |
+| 36-1 | 15,688 | 25 | 15,688 | 0 | 0 | 0 | 0 |
+| Total | 16,628 | 34 | 17,516 | 1 | 1 | 0 | 0 |
+
+**Decision.** Keep the minimum at 10. Raising it to 20 removed one benign alert but missed the committed five-minute TLS case. The shipped rule passed all three positive and four negative cases. The candidate passed two positives and all four negatives. Endpoint-hour coverage above describes three selected captures whose annotations consider periodicity. It does not estimate production-wide recall. Production detectors still run on Suricata events. This offline comparison uses Zeek flow starts as independent observations.
+
+Run these commands from the repository root with the decoded EVE file or one original labelled connection log on standard input.
+
+```sh
+uv run --project backend --frozen python tools/compare_beacon_rules.py benign \
+  --clients 192.168.1.0/24 --from 2018-06-10T12:00Z --until 2018-06-11T00:00Z < eve.json
+uv run --project backend --frozen python tools/compare_beacon_rules.py iot23 < conn.log.labeled
+```
+
+| Input | SHA-256 |
+|---|---|
+| UNSW 18-06-10 original capture | `bf1f5aaed070c1e6e0410be6b12b9430211a99a860cb6d6a3bcbfda633477adc` |
+| UNSW 18-06-10 decoded EVE, full day | `032bedf460964d7587e1c645a91512debc83889e18211e181571a0204d61ad81` |
+| IoT-23 60-1 labelled connection log | `4e15902f6c39b1fad60605e667761b10c0c9866beb514aa6320b7baf108ea7c0` |
+| IoT-23 48-1 labelled connection log | `9f69946243df93c199876c0783cb4b5fb188e6d2325c593858f2db8fb5fa847f` |
+| IoT-23 36-1 labelled connection log | `cec2d4d3736a025694b0b272498ca9b672fd8d37d76e290b93c810e4df73dc63` |
+
 ---
 
 ## 10. Rate limits under concurrency (2026-09-06, Chunk 26)
@@ -487,6 +520,7 @@ make create-user EMAIL=analyst@example.test ROLE=analyst   # once; the password 
 export AEGISNET_E2E_ANALYST=… AEGISNET_E2E_ANALYST_PASSWORD=…
 export AEGISNET_LOAD_INGEST_TOKEN=…          # make create-service-token NAME=load-probe
                                             # without it the two ingest tests skip
+# For a custom Compose project, set AEGISNET_LOAD_NETWORK to its stack network.
 make load-test
 ```
 

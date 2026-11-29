@@ -37,7 +37,7 @@ def utc_hour(value: str) -> datetime:
     return moment
 
 
-def _events(
+def corpus_events(
     lines: Iterable[str], clients: IPNetwork, start: datetime, end: datetime
 ) -> Iterator[NormalizedEvent]:
     seen: set[bytes] = set()
@@ -76,7 +76,7 @@ def measure(
     observed: Counter[tuple[str, datetime]] = Counter()
     heldout: list[EventRow] = []
     total = 0
-    for event in _events(lines, clients, start, end):
+    for event in corpus_events(lines, clients, start, end):
         total += 1
         if event.event_time >= cutoff:
             heldout.append(row_from_normalized(event))

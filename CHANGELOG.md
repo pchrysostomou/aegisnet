@@ -4,11 +4,11 @@ All notable changes to AegisNet are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.0] — 2026-11-29
 
-Work after the `v1.0.0` tag. It is here rather than under 1.0.0 because none of it is in that
-tag — the entry below it says "there is no Dependabot configuration", which was true when it was
-written and is superseded by the first item here.
+This release brings native Zeek evidence and grouped periodic-connection alerts to the analyst dashboard. Existing installations upgrade to Alembic revision `0007_sensor_evidence` with `make migrate`. The operator guide covers evidence matching and preserved alert links. [Investigation guide](docs/sensor-evidence.md)
+
+An offline comparison evaluated the shipped D-004 threshold against one stricter candidate. The release keeps the existing threshold. The measured alert counts and the conditions for the decision are in the [evaluation](docs/evaluation.md#independent-d-004-threshold-comparison).
 
 ### Added
 

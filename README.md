@@ -24,7 +24,7 @@ is worth looking at, and what it does not claim. The rest of this page is the re
 
 **Version 2.1 investigations.** Expand repeated D-004 alerts by source and primary destination within a case. Select an alert to inspect the original Suricata samples and matching Zeek connections or DNS questions. Volume alerts show the baseline and firing threshold. [Operator guide](docs/sensor-evidence.md) · [Measured results](docs/evaluation.md)
 
-> **Status: all six milestones complete; `v1.0.0` released (Chunks 1–31).** The stack
+> The original six milestones shipped in v1.0.0. [Download the current release](https://github.com/pchrysostomou/aegisnet/releases/latest). The stack
 > builds and reaches healthy from a clean clone; the schema is created with least-privilege
 > grants; users, roles, service tokens, rate limits and an append-only audit trail are in
 > place; the HTTP API ingests telemetry, manages the asset inventory and serves bounded event
@@ -396,7 +396,7 @@ docker compose logs scheduler                                            # the t
 # 7. Probe it. Everything is bound to 127.0.0.1; the version route needs a credential too.
 curl http://127.0.0.1:8000/healthz              # {"status":"ok"}
 curl http://127.0.0.1:8000/readyz               # {"status":"ok"} once PostgreSQL and Redis answer
-curl -H "X-Ingest-Token: <token>" $API/meta/version  # includes "schema_revision":"0006_retention_role"
+curl -H "X-Ingest-Token: <token>" $API/meta/version  # includes "schema_revision":"0007_sensor_evidence"
 curl http://127.0.0.1:3000/api/health           # {"status":"ok"}
 open http://127.0.0.1:8000/docs                 # OpenAPI UI (disabled when ENV=production)
 

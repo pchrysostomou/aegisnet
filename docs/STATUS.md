@@ -1,13 +1,10 @@
 # AegisNet — Project Status
 
-**Last updated:** 2026-11-29 · **Current phase:** **v1.0.0 released** (2026-09-06). All six milestones complete; every acceptance criterion in `docs/delivery-plan.md` ticked · **Version:** `v1.0.0`
+**Version 2.1.0 · 2026-11-29**
 
-> This file is the single source of truth for progress. It states only what has **evidence**. Nothing below is
-> claimed to run, pass, or exist unless an evidence entry is given.
+The six original milestones shipped in v1. Version 2.1 adds native Zeek evidence and groups repeated D-004 alerts inside cases. In a viewer walkthrough, all 51 underlying alerts remained accessible from 14 initial rows across 11 cases. The release retains the original D-004 threshold after testing a stricter candidate. [Release verification](RELEASE_CHECKLIST.md#version-210) · [Evaluation](evaluation.md#independent-d-004-threshold-comparison)
 
----
-
-## Current state
+## Historical v1 project snapshot
 
 | | |
 |---|---|

@@ -2,8 +2,7 @@
 
 AegisNet is a local, single-tenant security-analytics stack for a lab. It runs on one
 machine under `docker compose` and binds to loopback; no deployment beyond that is supported.
-This document records what the code enforces at v1.0.0 (Milestone 6, Chunk 31), how to verify
-it, and what is deliberately still missing. `THREAT_MODEL.md` carries the threat catalogue this
+This document describes the controls in the current release and how to verify them. `THREAT_MODEL.md` carries the threat catalogue this
 maps to. The API contract is `docs/api-milestone-1.md` together with the additions in
 `docs/api-milestone-2.md` (detections), `docs/api-milestone-3.md` (incidents) and
 `docs/api-milestone-5.md` (briefs and the Markdown export); Milestone 4 is the dashboard and
@@ -14,8 +13,7 @@ added no routes.
 Use GitHub's private vulnerability reporting on this repository (**Security → Report a
 vulnerability**). Please do not open a public issue for anything exploitable. Include the
 commit, the steps, and what you observed; a proof of concept against the committed
-synthetic corpus is welcome. There is one release and one supported version, `v1.0.0`: fixes
-land on `main` and go out in the next tag, and nothing is back-ported to an older one.
+synthetic corpus is welcome. The latest release is supported. Security fixes land on `main` and ship in the next tag.
 
 ## Authentication
 

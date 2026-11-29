@@ -1,8 +1,19 @@
 # Release checklist
 
-What is checked before a tag, and — where it matters — *why that check and not a more obvious one*.
-A generic checklist would say "tests pass". This one says what has actually gone wrong in this
-repository, because those are the checks worth running twice.
+## Version 2.1.0
+
+| Check | Result |
+|---|---|
+| `make check` | Ruff, import contracts, mypy and 1,384 hermetic tests passed. Coverage was 93.64% overall and 98% in the domain package. The database and load suites run separately. |
+| PostgreSQL 16 | 97 database tests passed, including migrations, grants and sensor evidence. |
+| Frontend | TypeScript, ESLint, 168 unit tests and the production build passed. |
+| Running stack | Fresh database, migration to `0007_sensor_evidence`, demo ingestion, four rules in one correlated case and two byte-identical case exports. All 23 Playwright checks passed with analyst and viewer accounts. |
+| Load | Seven tests passed with an analyst and an ingest token on an isolated network. Set `AEGISNET_LOAD_NETWORK` to select a custom stack. |
+| Detector evaluation | The seven committed D-004 fixtures and independent benign and heartbeat measurements informed the threshold decision. [Methods and results](evaluation.md#independent-d-004-threshold-comparison) |
+
+Verify a release download with `shasum -a 256 -c SHA256SUMS` from the directory containing both assets. The release points to the tested commit on `main`. [Release history](https://github.com/pchrysostomou/aegisnet/releases)
+
+## Version 1.0.0
 
 Ticked below for **v1.0.0 (2026-09-06)**, Chunk 31. Every box was checked against the repository at
 the commit being tagged, not from memory.

@@ -1,6 +1,6 @@
 """Measure the frozen rules on recorded EVE data with a chronological holdout.
 
-Input files stay local. The report contains aggregate counts and no endpoint identifiers.
+The command reads EVE lines from standard input and reports aggregate counts.
 Run with the backend environment, for example `uv run --project backend python ...`.
 """
 
@@ -10,10 +10,9 @@ import argparse
 import json
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_network
-from pathlib import Path
 
 from aegisnet.adapters.files.labelled import row_from_normalized
 from aegisnet.domain.assets import IPNetwork
@@ -39,31 +38,37 @@ def utc_hour(value: str) -> datetime:
 
 
 def _events(
-    files: Sequence[Path], clients: IPNetwork, start: datetime, end: datetime
+    lines: Iterable[str], clients: IPNetwork, start: datetime, end: datetime
 ) -> Iterator[NormalizedEvent]:
     seen: set[bytes] = set()
-    for path in files:
-        with path.open(encoding="utf-8") as source:
-            for number, line in enumerate(source, 1):
-                if not line.strip():
-                    continue
-                event = normalize_line(line, now=end)
-                if isinstance(event, Reject):
-                    if event.reason is RejectReason.unsupported_event_type:
-                        continue
-                    raise ValueError(f"{path.name} line {number}: {event.reason.value}")
-                if not start <= event.event_time < end or event.event_hash in seen:
-                    continue
-                if not any(
-                    ip is not None and ip in clients for ip in (event.src_ip, event.dest_ip)
-                ):
-                    continue
-                seen.add(event.event_hash)
-                yield event
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        event = normalize_line(line, now=end)
+        if isinstance(event, Reject):
+            if event.reason is RejectReason.unsupported_event_type:
+                continue
+            raise ValueError(f"input line {number}: {event.reason.value}")
+        if not start <= event.event_time < end or event.event_hash in seen:
+            continue
+        if not any(ip is not None and ip in clients for ip in (event.src_ip, event.dest_ip)):
+            continue
+        seen.add(event.event_hash)
+        yield event
+
+
+def _is_outbound_flow(event: NormalizedEvent, clients: IPNetwork) -> bool:
+    return (
+        event.event_type is EventType.flow
+        and event.src_ip is not None
+        and event.src_ip in clients
+        and event.dest_ip is not None
+        and not is_internal(str(event.dest_ip))
+    )
 
 
 def measure(
-    files: Sequence[Path], clients: IPNetwork, start: datetime, cutoff: datetime, end: datetime
+    lines: Iterable[str], clients: IPNetwork, start: datetime, cutoff: datetime, end: datetime
 ) -> dict[str, object]:
     if not start < cutoff < end or cutoff - start > timedelta(days=7):
         raise ValueError("choose an ordered split with at most seven days of training")
@@ -71,18 +76,11 @@ def measure(
     observed: Counter[tuple[str, datetime]] = Counter()
     heldout: list[EventRow] = []
     total = 0
-    for event in _events(files, clients, start, end):
+    for event in _events(lines, clients, start, end):
         total += 1
         if event.event_time >= cutoff:
             heldout.append(row_from_normalized(event))
-        if (
-            event.event_type is EventType.flow
-            and event.src_ip is not None
-            and event.src_ip in clients
-            and event.dest_ip is not None
-            and not is_internal(str(event.dest_ip))
-            and event.bytes_toserver is not None
-        ):
+        if _is_outbound_flow(event, clients) and event.bytes_toserver is not None:
             hour = event.event_time.replace(minute=0, second=0, microsecond=0)
             address = str(event.src_ip)
             if hour < cutoff:
@@ -102,11 +100,12 @@ def measure(
             summary.sample_count,
         )
     volume = VolumeAnomalyDetector()
-    eligible = [
-        (address, time)
-        for address, time in observed
-        if address in baselines and baselines[address].sample_count >= volume.params.min_samples
-    ]
+    qualified = {
+        address
+        for address, base in baselines.items()
+        if base.sample_count >= volume.params.min_samples
+    }
+    eligible = {key: amount for key, amount in observed.items() if key[0] in qualified}
     runs = evaluate_benign(
         heldout,
         {detector.spec.rule_id: detector for detector in default_detectors()},
@@ -121,7 +120,7 @@ def measure(
             "sampled_hours": base.sample_count,
             "mean_bytes": base.mean,
             "threshold_bytes": volume.threshold(base),
-            "observed_bytes": observed[address, time],
+            "observed_bytes": eligible[address, time],
         }
     return {
         "train_from": start.isoformat(),
@@ -141,13 +140,12 @@ def measure(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("files", nargs="+", type=Path)
     parser.add_argument("--clients", required=True, type=ip_network)
     for arg in ("--train-from", "--holdout-from", "--holdout-until"):
         parser.add_argument(arg, required=True, type=utc_hour)
     args = parser.parse_args()
     result = measure(
-        args.files, args.clients, args.train_from, args.holdout_from, args.holdout_until
+        sys.stdin, args.clients, args.train_from, args.holdout_from, args.holdout_until
     )
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")

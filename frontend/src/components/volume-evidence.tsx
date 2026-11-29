@@ -2,7 +2,7 @@ import type { Alert } from "@/lib/api/schemas";
 
 const numbers = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
 
-export function VolumeEvidence({ alert }: { alert: Alert }) {
+export function VolumeEvidence({ alert }: Readonly<{ alert: Alert }>) {
   if (alert.rule_id !== "D-005") return null;
   const fields = [
     ["Observed outbound bytes", alert.evidence.bytes_out],

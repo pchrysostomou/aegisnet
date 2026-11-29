@@ -39,13 +39,16 @@ def test_two_encodings_share_an_identity_within_one_sensor() -> None:
     assert reader.read("#fields\t" + "\t".join(row), NOW, WINDOW) is None
     tsv = reader.read("\t".join(str(v) for v in row.values()), NOW, WINDOW)
     observed = reader.read(json.dumps(row), NOW, WINDOW)
-    assert isinstance(observed, NormalizedEvent) and tsv == observed
-    assert observed.sensor_uid == "C1" and observed.bytes_toserver == 123
+    assert isinstance(observed, NormalizedEvent)
+    assert tsv == observed
+    assert observed.sensor_uid == "C1"
+    assert observed.bytes_toserver == 123
     assert "private_field" not in observed.payload
     other = ZeekReader(SourceType.zeek_conn, "south", DEFAULT_LIMITS).read(
         json.dumps(row), NOW, WINDOW
     )
-    assert isinstance(other, NormalizedEvent) and other.event_hash != observed.event_hash
+    assert isinstance(other, NormalizedEvent)
+    assert other.event_hash != observed.event_hash
 
 
 def test_dns_tsv_unescapes_fields_and_omits_unset_values() -> None:
@@ -82,7 +85,8 @@ def test_dns_tsv_unescapes_fields_and_omits_unset_values() -> None:
 )
 def test_invalid_observations_leave_no_raw_excerpt(line: str) -> None:
     rejected = ZeekReader(SourceType.zeek_conn, "north", DEFAULT_LIMITS).read(line, NOW, WINDOW)
-    assert isinstance(rejected, Reject) and rejected.raw_excerpt is None
+    assert isinstance(rejected, Reject)
+    assert rejected.raw_excerpt is None
     assert rejected.reason in {
         RejectReason.schema_invalid,
         RejectReason.timestamp_out_of_range,

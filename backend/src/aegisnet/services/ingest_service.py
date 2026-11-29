@@ -200,10 +200,7 @@ class IngestService:
         events: list[NormalizedEvent] = []
         rejects: list[RejectedLine] = []
         input_lines = 0
-        async for line_number, raw in _numbered(lines):
-            text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
-            if not text.strip():
-                continue
+        async for line_number, text in _nonempty_lines(lines):
             if input_lines >= self._limits.max_lines:
                 progress.limit_hit = True
                 break
@@ -276,6 +273,16 @@ class IngestService:
             resolved, source_label, actor_user_id=actor_user_id, actor_token_id=actor_token_id
         )
         return await self.ingest(read_lines(resolved.path), provenance, batch_id=batch_id)
+
+
+async def _nonempty_lines(
+    lines: Iterable[Line] | AsyncIterable[Line],
+) -> AsyncIterator[tuple[int, str]]:
+    """Keep the physical line number for diagnostics when blank records are skipped."""
+    async for number, raw in _numbered(lines):
+        text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+        if text.strip():
+            yield number, text
 
 
 async def _numbered(

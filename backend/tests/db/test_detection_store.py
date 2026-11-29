@@ -307,7 +307,8 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
     zeek = replace(PROVENANCE, source_type=SourceType.zeek_conn)
     batch_id = await ingest.open_batch(zeek)
     queued = await ingest.ingest([conn], batch_id=batch_id)
-    assert queued.counts.stored == 1 and queued.source_type is SourceType.zeek_conn
+    assert queued.counts.stored == 1
+    assert queued.source_type is SourceType.zeek_conn
     assert (await ingest.ingest([conn], zeek)).counts.duplicate == 1
     question = {**native, "trans_id": 1, "qtype_name": "A", "query": "host.example.test"}
     variants = [
@@ -326,12 +327,14 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
         PROVENANCE,
     )
     events, truncated = await store.load(start, end, max_events=2)
-    assert len(events) == 2 and not truncated
+    assert len(events) == 2
+    assert not truncated
     assert await store.hourly_outbound_bytes([ip_network("10.0.0.1/32")], start, end) == (
         (start, 300),
     )
     sweep = await service.sweep(start, end)
-    assert sweep.events_examined == 2 and sweep.alerts_created == 0
+    assert sweep.events_examined == 2
+    assert sweep.alerts_created == 0
     alert = NewAlert(
         rule_id="D-005",
         rule_version=1,
@@ -359,4 +362,6 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
         "zeek_dns",
     ]
     match = next(o for o in detail.observations if o.source_type is SourceType.zeek_conn)
-    assert match.sensor_uid == "C123" and match.bytes_toserver == 250 and match.batch_id == batch_id
+    assert match.sensor_uid == "C123"
+    assert match.bytes_toserver == 250
+    assert match.batch_id == batch_id

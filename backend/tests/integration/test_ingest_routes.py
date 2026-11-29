@@ -445,6 +445,7 @@ def test_native_zeek_upload_records_provenance_without_scheduling_detection(
     )
     assert response.status_code == 200, response.text
     batch = response.json()
-    assert batch["source_type"] == "zeek_conn" and batch["counts"]["stored"] == 1
+    assert batch["source_type"] == "zeek_conn"
+    assert batch["counts"]["stored"] == 1
     assert wiring.audit_store.entries[-1].detail["method"] == IngestMethod.api_zeek_log.value
     assert wiring.sweeps == []

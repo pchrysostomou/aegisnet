@@ -14,7 +14,7 @@ function endpoint(address: string | null, port: number | null) {
   return address.includes(":") ? `[${address}]:${port}` : `${address}:${port}`;
 }
 
-export default async function AlertPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AlertPage({ params }: Readonly<{ params: Promise<{ id: string }> }>) {
   const { id } = await params;
   let alert;
   try {

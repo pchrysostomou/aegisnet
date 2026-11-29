@@ -430,13 +430,12 @@ Rates count distinct detector alerts. The denominator includes every canonical E
 The daily raw PCAP SHA-256 digests, in date order, were `0f5618383352f8c6360b8d8730bfe853c1846a5495c6bc29b13731d4c26f787a` and `bf1f5aaed070c1e6e0410be6b12b9430211a99a860cb6d6a3bcbfda633477adc`. A second implementation read the two local EVE exports, deduplicated with the production normalizer and ran the same detector code. Its per-rule counts, coverage, example and event denominators agreed with PostgreSQL. To reproduce that check, supply the two decoded files in date order.
 
 ```sh
-uv run --project backend --frozen python tools/measure_benign_hours.py \
+cat june-09/eve.json june-10/eve.json | uv run --project backend --frozen python tools/measure_benign_hours.py \
   --clients 192.168.1.0/24 --train-from 2018-06-09T00:00Z \
-  --holdout-from 2018-06-10T00:00Z --holdout-until 2018-06-10T12:00Z \
-  june-09/eve.json june-10/eve.json
+  --holdout-from 2018-06-10T00:00Z --holdout-until 2018-06-10T12:00Z
 ```
 
-For a fresh isolated replication, `make lab-soak HOURS=25 SCENARIOS=benign` produces 24 hourly training bursts and a later held-out burst. Run the same evaluator on `infra/lab/out/eve.json` with `--clients 203.0.113.20/32` and the UTC boundaries corresponding to the actual capture. The output reports abstentions if the generator or sensor missed enough sampled hours.
+For a fresh isolated replication, `make lab-soak HOURS=25 SCENARIOS=benign` produces 24 hourly training bursts and a later held-out burst. Redirect `infra/lab/out/eve.json` to the same evaluator’s standard input with `--clients 203.0.113.20/32` and the UTC boundaries corresponding to the actual capture. The output reports abstentions if the generator or sensor missed enough sampled hours.
 
 ---
 

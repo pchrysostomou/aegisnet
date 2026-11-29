@@ -42,14 +42,13 @@ export function contrast(a: string, b: string): number {
 }
 
 const AA_NORMAL = 4.5;
-const AA_LARGE = 3.0;
 
 describe("the light theme meets WCAG AA", () => {
   const surface = light.surface;
   it.each(["sev-1", "sev-2", "sev-3", "sev-4", "sev-5"])(
     "%s on the surface it is drawn on",
     (name) => {
-      expect(contrast(light[name], surface)).toBeGreaterThanOrEqual(AA_LARGE);
+      expect(contrast(light[name], surface)).toBeGreaterThanOrEqual(AA_NORMAL);
     },
   );
 
@@ -69,7 +68,7 @@ describe("the light theme meets WCAG AA", () => {
 
 describe("the dark theme meets WCAG AA", () => {
   it.each(["sev-1", "sev-2", "sev-3", "sev-4", "sev-5"])("%s on the surface", (name) => {
-    expect(contrast(dark[name], dark.surface)).toBeGreaterThanOrEqual(AA_LARGE);
+    expect(contrast(dark[name], dark.surface)).toBeGreaterThanOrEqual(AA_NORMAL);
   });
 
   it("body, muted text and links clear AA", () => {

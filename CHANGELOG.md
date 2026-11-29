@@ -4,6 +4,10 @@ All notable changes to AegisNet are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] — 2026-11-29
+
+The incident queue now pairs the case number with its title, shows the severity distribution for the current page and reflows into a single-column list on small screens. Case navigation links directly to alerts, the timeline, the brief and notes. The sign-in page, inventory and audit trail share the new visual design.
+
 ## [2.1.0] — 2026-11-29
 
 This release brings native Zeek evidence and grouped periodic-connection alerts to the analyst dashboard. Existing installations upgrade to Alembic revision `0007_sensor_evidence` with `make migrate`. The operator guide covers evidence matching and preserved alert links. [Investigation guide](docs/sensor-evidence.md)

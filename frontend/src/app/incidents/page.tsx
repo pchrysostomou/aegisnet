@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { SeverityBadge, StatusBadge } from "@/components/badges";
+import { SeverityProfile } from "@/components/severity-profile";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
 import { listIncidents, type IncidentFilters } from "@/lib/api/incidents";
@@ -61,11 +62,13 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
 
   return (
     <main>
-      <h2>Incidents</h2>
-      <p className="lede">
-        Cases correlation opened, newest first. Every alert about one entity within an hour of
-        the last is one case.
-      </p>
+      <header className="queue-head">
+        <div>
+          <h2>Incidents</h2>
+          <p className="lede">Alerts join the same case when they concern one entity within an hour of its last activity.</p>
+        </div>
+        {page.items.length > 0 && <SeverityProfile values={page.items.map((item) => item.severity)} />}
+      </header>
 
       <Filters
         status={filters.status}
@@ -76,17 +79,16 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
       {page.items.length === 0 ? (
         <p className="empty">No case matches these filters.</p>
       ) : (
-        <table>
+        <table className="queue-table">
           <caption>
             {page.items.length} case{page.items.length === 1 ? "" : "s"}
-            {page.next_cursor ? " on this page" : ""}
+            {page.next_cursor || filters.cursor ? " on this page" : ""} · newest activity first
           </caption>
           <thead>
             <tr>
               <th scope="col">Case</th>
               <th scope="col">Severity</th>
               <th scope="col">Status</th>
-              <th scope="col">Title</th>
               <th scope="col">Entity</th>
               <th scope="col">Rules</th>
               <th scope="col">Last activity</th>
@@ -95,9 +97,10 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
           <tbody>
             {page.items.map((incident) => (
               <tr key={incident.id}>
-                <td>
-                  <Link href={`/incidents/${incident.id}`} className="mono">
-                    {incident.case_number}
+                <td className="case-cell">
+                  <Link href={`/incidents/${incident.id}`}>
+                    <span className="case-number mono">{incident.case_number}</span>
+                    <span className="case-title">{visible(incident.title)}</span>
                   </Link>
                 </td>
                 <td>
@@ -106,10 +109,9 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
                 <td>
                   <StatusBadge value={incident.status} />
                 </td>
-                <td>{incident.title}</td>
-                <td className="mono">{visible(incident.correlation_key)}</td>
-                <td className="numeric">{incident.distinct_rule_count}</td>
-                <td>
+                <td className="mono" data-label="Entity">{visible(incident.correlation_key)}</td>
+                <td className="numeric" data-label="Rules">{incident.distinct_rule_count}</td>
+                <td data-label="Last activity">
                   <Timestamp value={incident.window_end} />
                 </td>
               </tr>

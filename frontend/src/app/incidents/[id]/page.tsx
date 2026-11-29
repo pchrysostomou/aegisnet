@@ -69,7 +69,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <header className="case-head">
         <h2>
-          <span className="mono">{incident.case_number}</span> {incident.title}
+          <span className="case-ref mono">{incident.case_number}</span> {visible(incident.title)}
         </h2>
         <p className="badges">
           <SeverityBadge value={incident.severity} />
@@ -114,6 +114,13 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
           </p>
         ) : null}
       </header>
+
+      <nav className="case-nav" aria-label="In this case">
+        <a href="#alerts-heading">Alerts</a>
+        <a href="#timeline-heading">Timeline</a>
+        <a href="#brief-heading">Brief</a>
+        <a href="#notes-heading">Notes</a>
+      </nav>
 
       {mayWrite ? (
         <StatusControl id={incident.id} allowed={incident.allowed_transitions} />

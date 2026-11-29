@@ -179,4 +179,4 @@ networks:
   # file never creates it: if the stack is down there is nothing to load-test.
   stack:
     external: true
-    name: aegisnet_default
+    name: ${AEGISNET_LOAD_NETWORK:-aegisnet_default}

@@ -14,8 +14,8 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aegisnet.adapters.db.models import RefreshToken, ServiceToken, User
-from aegisnet.domain.enums import ServiceTokenRole, UserRole
+from aegisnet.adapters.db.models import AuditLog, RefreshToken, ServiceToken, User
+from aegisnet.domain.enums import AuditResult, ServiceTokenRole, UserRole
 from aegisnet.domain.ports import RefreshTokenRecord, ServiceTokenRecord, UserRecord
 
 
@@ -124,6 +124,29 @@ class SqlUserStore:
             values["locked_until"] = None
         async with self._sessions() as session, session.begin():
             await session.execute(update(User).where(User.id == user_id).values(**values))
+
+    async def unlock(self, email: str, now: datetime) -> UserRecord | None:
+        statement = (
+            update(User)
+            .where(User.email == email)
+            .values(failed_login_count=0, locked_until=None, updated_at=now)
+            .returning(User)
+        )
+        async with self._sessions() as session, session.begin():
+            row = (await session.scalars(statement)).one_or_none()
+            if row is None:
+                return None
+            session.add(
+                AuditLog(
+                    occurred_at=now,
+                    action="user.unlocked",
+                    target_type="user",
+                    target_id=str(row.id),
+                    result=AuditResult.success,
+                    detail={"via": "cli"},
+                )
+            )
+            return _user(row)
 
     async def record_success(self, user_id: UUID, now: datetime) -> None:
         async with self._sessions() as session, session.begin():

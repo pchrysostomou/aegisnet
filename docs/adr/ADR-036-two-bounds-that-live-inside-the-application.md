@@ -108,3 +108,7 @@ companion to `echo=False`: it keeps untrusted bound values out of the string for
   command, and it is the reason the ceiling is where it is.
 - Neutral: the login budgets are separate settings at the same default, so nothing about a fresh
   deployment behaves differently. What changed is what an operator *can* do.
+
+## Operator recovery, 2026-11-29
+
+The operator CLI now clears an account lock and audits the action in the same transaction. The one-hour default still bounds the recovery time when an operator is unavailable.

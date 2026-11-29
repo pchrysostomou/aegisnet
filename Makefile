@@ -314,6 +314,11 @@ create-user: require-env ## Create a user (EMAIL=, ROLE=admin|analyst|viewer); p
 	else cat; fi | $(COMPOSE) run --rm -T api python -m aegisnet.cli create-user $(EMAIL) \
 	    --role $(ROLE) --password-stdin
 
+.PHONY: unlock-user
+unlock-user: require-env ## Clear an account lock and record the operator action (EMAIL=)
+	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
+	$(COMPOSE) run --rm -T api python -m aegisnet.cli unlock-user "$(EMAIL)"
+
 users: require-env ## List users (never hashes)
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli users
 

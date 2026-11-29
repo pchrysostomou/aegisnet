@@ -368,6 +368,8 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="read the password from the first line of stdin (the only way to supply it)",
     )
+    unlock = commands.add_parser("unlock-user", help="clear one account lock and audit it")
+    unlock.add_argument("email")
     commands.add_parser("users", help="list users (never hashes)")
     token = commands.add_parser(
         "create-service-token", help="mint an ingest service token; printed exactly once"
@@ -691,6 +693,15 @@ def cmd_create_user(settings: Settings, args: argparse.Namespace) -> int:
         return user
 
     _emit(public_user(_run(settings, action)))
+    return EXIT_OK
+
+
+def cmd_unlock_user(settings: Settings, email: str) -> int:
+    user = _run(settings, lambda services: services.auth.unlock_user(email))
+    if user is None:
+        _emit({"error": "unknown user"})
+        return EXIT_FAILED
+    _emit(public_user(user))
     return EXIT_OK
 
 
@@ -1065,6 +1076,8 @@ def dispatch(settings: Settings, samples_dir: Path, args: argparse.Namespace) ->
             return cmd_event_stats(settings, args)
         case "create-user":
             return cmd_create_user(settings, args)
+        case "unlock-user":
+            return cmd_unlock_user(settings, args.email)
         case "users":
             return cmd_users(settings)
         case "create-service-token":

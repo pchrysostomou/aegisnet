@@ -157,6 +157,9 @@ class AuthService:
         self._hasher = hasher or PasswordHasher()
 
     # ---------------------------------------------------------------- users
+    async def unlock_user(self, email: str) -> UserRecord | None:
+        return await self._users.unlock(email.strip().lower(), self._clock())
+
     async def register_user(
         self, email: str, display_name: str, password: str, role: UserRole
     ) -> UserRecord:

@@ -89,3 +89,16 @@ test("a viewer traces the volume alert back to both sensor records", async ({ pa
   await observation.getByText("Record IDs").click();
   await expect(observation.getByText(/^Batch /)).toBeVisible();
 });
+
+test("a viewer can inspect the primary beacon destination and its recorded interval", async ({ page }) => {
+  await page.goto("/incidents");
+  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
+  await row.getByRole("link", { name: /AEG-/ }).click();
+  await page.getByRole("link", { name: "D-004" }).click();
+  const evidence = page.getByRole("region", { name: "Periodic connections" });
+  await expect(evidence.getByText("Primary destination")).toBeVisible();
+  await expect(evidence.getByText("Connections to primary destination")).toBeVisible();
+  await expect(evidence.getByText("Unavailable")).toHaveCount(0);
+  await expect(evidence.locator("dd").first()).toHaveText(/:\d+$/);
+  await expect(evidence.getByText("Mean interval")).toBeVisible();
+});

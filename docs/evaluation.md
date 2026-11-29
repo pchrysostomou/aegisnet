@@ -437,6 +437,12 @@ cat june-09/eve.json june-10/eve.json | uv run --project backend --frozen python
 
 For a fresh isolated replication, `make lab-soak HOURS=25 SCENARIOS=benign` produces 24 hourly training bursts and a later held-out burst. Redirect `infra/lab/out/eve.json` to the same evaluator’s standard input with `--clients 203.0.113.20/32` and the UTC boundaries corresponding to the actual capture. The output reports abstentions if the generator or sensor missed enough sampled hours.
 
+### Reviewing repeated alerts in v2.1
+
+We correlated the 51 stored alerts from the UNSW holdout above using the existing case policy. As a viewer, we opened all 11 resulting cases in Chromium. Their alert tables initially showed 14 rows in total. Six expandable rows held 43 D-004 alerts in groups of 12, 12, 12, 3, 2 and 2. The other eight alerts appeared individually. The same destination could appear in separate cases.
+
+We expanded every group with the keyboard, compared every alert link to the IDs stored for that case in PostgreSQL and loaded all 51 evidence pages successfully. This measures the case presentation. The false-alert rates in the preceding table still apply to this corpus.
+
 ---
 
 ## 10. Rate limits under concurrency (2026-09-06, Chunk 26)

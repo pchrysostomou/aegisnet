@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { BeaconEvidence } from "@/components/beacon-evidence";
 import { VolumeEvidence } from "@/components/volume-evidence";
 import { ApiError } from "@/lib/api/client";
 import { getAlert } from "@/lib/api/incidents";
@@ -29,6 +30,7 @@ export default async function AlertPage({ params }: Readonly<{ params: Promise<{
       <h2>{alert.rule_id} · Alert evidence</h2>
       <p>{visible(alert.entity_value)} · Severity {alert.severity} · {alert.event_count} detector events</p>
       <VolumeEvidence alert={alert} />
+      <BeaconEvidence alert={alert} />
       <h3>Sensor observations</h3>
       <p>Each group starts with a Suricata sample used by the detector. Up to five Zeek observations with matching endpoints, protocol and timestamps within 1 ms follow it. DNS matches also require the same question and type.</p>
       {alert.observations.length === 0 ? <p>No sensor samples are available for this alert.</p> : (

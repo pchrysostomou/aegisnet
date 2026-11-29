@@ -22,7 +22,7 @@ and can be exercised end to end with the committed synthetic corpus.
 **New here?** [`docs/overview.md`](docs/overview.md) is the two-minute version: what it is, what
 is worth looking at, and what it does not claim. The rest of this page is the reference.
 
-**Version 2 sensor evidence.** Open a case and select an alert to inspect the original Suricata samples and matching Zeek connections or DNS questions. Volume alerts show the baseline and firing threshold. [Operator guide](docs/sensor-evidence.md) · [Measured results](docs/evaluation.md)
+**Version 2.1 investigations.** Expand repeated D-004 alerts by source and primary destination within a case. Select an alert to inspect the original Suricata samples and matching Zeek connections or DNS questions. Volume alerts show the baseline and firing threshold. [Operator guide](docs/sensor-evidence.md) · [Measured results](docs/evaluation.md)
 
 > **Status: all six milestones complete; `v1.0.0` released (Chunks 1–31).** The stack
 > builds and reaches healthy from a clean clone; the schema is created with least-privilege

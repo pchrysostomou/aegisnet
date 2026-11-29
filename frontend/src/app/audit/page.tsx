@@ -48,10 +48,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   return (
     <main>
       <h2>Audit</h2>
-      <p className="lede">
-        Append-only. The runtime role may insert and read these rows and nothing else — no
-        update, no delete — which is what makes them evidence rather than a log.
-      </p>
+      <p className="lede">An append-only record of account activity and changes to cases.</p>
 
       <form className="filters" method="get" action="/audit">
         <div className="field">
@@ -85,39 +82,41 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       {page.items.length === 0 ? (
         <p className="empty">No audit row matches.</p>
       ) : (
-        <table>
-          <caption>{page.items.length} rows, newest first</caption>
-          <thead>
-            <tr>
-              <th scope="col">When</th>
-              <th scope="col">Action</th>
-              <th scope="col">Result</th>
-              <th scope="col">Target</th>
-              <th scope="col">Actor</th>
-              <th scope="col">Detail</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.items.map((row) => (
-              <tr key={row.id}>
-                <td>
-                  <Timestamp value={row.occurred_at} />
-                </td>
-                <td className="mono">{row.action}</td>
-                <td>
-                  <span className={`badge result-${row.result}`}>{row.result}</span>
-                </td>
-                <td className="mono">
-                  {row.target_type}
-                  {row.target_id ? `:${row.target_id}` : ""}
-                </td>
-                <td className="mono">{row.actor_user_id ?? row.actor_token_id ?? "—"}</td>
-                {/* Bounded and scrubbed by the audit writer before storage; rendered as text. */}
-                <td className="detail mono">{JSON.stringify(row.detail)}</td>
+        <div className="table-scroll" role="region" aria-label="Audit entries" tabIndex={0}>
+          <table>
+            <caption>{page.items.length} rows, newest first</caption>
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Action</th>
+                <th scope="col">Result</th>
+                <th scope="col">Target</th>
+                <th scope="col">Actor</th>
+                <th scope="col">Detail</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {page.items.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    <Timestamp value={row.occurred_at} />
+                  </td>
+                  <td className="mono">{row.action}</td>
+                  <td>
+                    <span className={`badge result-${row.result}`}>{row.result}</span>
+                  </td>
+                  <td className="mono">
+                    {row.target_type}
+                    {row.target_id ? `:${row.target_id}` : ""}
+                  </td>
+                  <td className="mono">{row.actor_user_id ?? row.actor_token_id ?? "—"}</td>
+                  {/* Bounded and scrubbed by the audit writer before storage; rendered as text. */}
+                  <td className="detail mono">{JSON.stringify(row.detail)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </main>
   );

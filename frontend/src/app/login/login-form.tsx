@@ -11,7 +11,7 @@ export function LoginForm({ next }: { next: string }) {
   return (
     <form action={action} className="login">
       <h2>Sign in</h2>
-      <p className="lede">AegisNet analyst dashboard</p>
+      <p className="lede">Sign in with the account your AegisNet administrator created.</p>
       {state.error ? (
         <p className="error" role="alert">
           {state.error}

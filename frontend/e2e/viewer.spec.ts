@@ -16,6 +16,7 @@ test("a viewer reads a case and is offered nothing to change", async ({ page }) 
 test("a viewer forging the request is refused by the API", async ({ page, request }) => {
   await page.goto("/incidents");
   await page.getByRole("link", { name: /AEG-/ }).first().click();
+  await expect(page).toHaveURL(/\/incidents\/[0-9a-f-]{36}$/);
   const id = new URL(page.url()).pathname.split("/").pop() ?? "";
 
   // Straight at the API, with the viewer's own credentials, bypassing the page entirely.
@@ -79,7 +80,7 @@ test("a viewer traces the volume alert back to both sensor records", async ({ pa
   await page.goto("/incidents");
   const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
   await row.getByRole("link", { name: /AEG-/ }).click();
-  await page.getByRole("link", { name: "D-005" }).click();
+  await page.getByRole("table", { name: "Case alerts" }).getByRole("link", { name: "D-005" }).click();
   await expect(page.getByRole("heading", { name: /D-005/ })).toBeVisible();
   await expect(page.getByText("Sampled baseline hours")).toBeVisible();
   const observation = page.getByRole("row").filter({ hasText: "CdemoVolume1" });
@@ -94,7 +95,7 @@ test("a viewer can inspect the primary beacon destination and its recorded inter
   await page.goto("/incidents");
   const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
   await row.getByRole("link", { name: /AEG-/ }).click();
-  await page.getByRole("link", { name: "D-004" }).click();
+  await page.getByRole("table", { name: "Case alerts" }).getByRole("link", { name: "D-004" }).click();
   const evidence = page.getByRole("region", { name: "Periodic connections" });
   await expect(evidence.getByText("Primary destination", { exact: true })).toBeVisible();
   await expect(evidence.getByText("Connections to primary destination", { exact: true })).toBeVisible();

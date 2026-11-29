@@ -38,10 +38,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   return (
     <main>
       <h2>Assets</h2>
-      <p className="lede">
-        What the detectors attribute traffic to. An asset&rsquo;s criticality raises the severity
-        of every alert about it, and its networks are how an address becomes a name.
-      </p>
+      <p className="lede">Inventory by hostname, owner and network. Criticality contributes to alert severity.</p>
 
       <form className="filters" method="get" action="/assets">
         <div className="field grow">
@@ -68,39 +65,41 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
       {page.items.length === 0 ? (
         <p className="empty">No asset matches.</p>
       ) : (
-        <table>
-          <caption>
-            {page.items.length} asset{page.items.length === 1 ? "" : "s"}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Hostname</th>
-              <th scope="col">Environment</th>
-              <th scope="col">Criticality</th>
-              <th scope="col">Owner</th>
-              <th scope="col">Networks</th>
-              <th scope="col">Tags</th>
-              <th scope="col">Updated</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.items.map((row) => (
-              <tr key={row.id} className={row.is_active ? undefined : "inactive"}>
-                <td className="mono">{row.hostname ?? "—"}</td>
-                <td>{row.environment}</td>
-                <td className="numeric">{row.criticality}</td>
-                <td>{visible(row.owner ?? "—")}</td>
-                <td className="mono">
-                  {row.networks.map((network) => network.cidr).join(", ") || "—"}
-                </td>
-                <td>{row.tags.join(", ") || "—"}</td>
-                <td>
-                  <Timestamp value={row.updated_at} />
-                </td>
+        <div className="table-scroll" role="region" aria-label="Asset inventory" tabIndex={0}>
+          <table>
+            <caption>
+              {page.items.length} asset{page.items.length === 1 ? "" : "s"}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Hostname</th>
+                <th scope="col">Environment</th>
+                <th scope="col">Criticality</th>
+                <th scope="col">Owner</th>
+                <th scope="col">Networks</th>
+                <th scope="col">Tags</th>
+                <th scope="col">Updated</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {page.items.map((row) => (
+                <tr key={row.id} className={row.is_active ? undefined : "inactive"}>
+                  <td className="mono">{row.hostname ?? "—"}</td>
+                  <td>{row.environment}</td>
+                  <td className="numeric">{row.criticality}</td>
+                  <td>{visible(row.owner ?? "—")}</td>
+                  <td className="mono">
+                    {row.networks.map((network) => network.cidr).join(", ") || "—"}
+                  </td>
+                  <td>{row.tags.join(", ") || "—"}</td>
+                  <td>
+                    <Timestamp value={row.updated_at} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </main>
   );

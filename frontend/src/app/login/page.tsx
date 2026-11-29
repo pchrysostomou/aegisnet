@@ -14,13 +14,16 @@ export default async function LoginPage({
   const next = typeof params.next === "string" ? params.next : "/incidents";
   const expired = params.expired === "1";
   return (
-    <main>
+    <main className="login-page">
       {expired ? (
         <p className="notice" role="status">
           That session had ended. Sign in again to continue.
         </p>
       ) : null}
-      <LoginForm next={next} />
+      <div className="login-spread">
+        <LoginForm next={next} />
+        <div className="login-photo" aria-hidden="true" />
+      </div>
     </main>
   );
 }

@@ -1,6 +1,8 @@
 # AegisNet — Project Status
 
-**Version 2.1.0 · 2026-11-29**
+**Version 2.1.1 · 2026-11-29**
+
+The dashboard now reflows the queue for phones and provides navigation within a case. [Current screenshots](screenshots/README.md)
 
 The six original milestones shipped in v1. Version 2.1 adds native Zeek evidence and groups repeated D-004 alerts inside cases. In a viewer walkthrough, all 51 underlying alerts remained accessible from 14 initial rows across 11 cases. The release retains the original D-004 threshold after testing a stricter candidate. [Release verification](RELEASE_CHECKLIST.md#version-210) · [Evaluation](evaluation.md#independent-d-004-threshold-comparison)
 

@@ -32,3 +32,20 @@ test("assets", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 2, name: "Assets" })).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS, "assets.png"), fullPage: true });
 });
+
+test("phone queue", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/incidents");
+  await expect(page.getByRole("heading", { name: "Incidents", exact: true })).toBeVisible();
+  await page.screenshot({ path: path.join(SHOTS, "incident-queue-mobile.png"), fullPage: true });
+});
+
+test.describe("public sign-in", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("login", async ({ page }) => {
+    await page.goto("/login");
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await page.screenshot({ path: path.join(SHOTS, "login.png") });
+  });
+});

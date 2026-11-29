@@ -13,6 +13,8 @@ from enum import StrEnum, unique
 @unique
 class SourceType(StrEnum):
     suricata_eve = "suricata_eve"
+    zeek_conn = "zeek_conn"
+    zeek_dns = "zeek_dns"
 
 
 @unique
@@ -20,6 +22,7 @@ class IngestMethod(StrEnum):
     api_ndjson = "api_ndjson"
     api_file = "api_file"
     registry_import = "registry_import"
+    api_zeek_log = "api_zeek_log"
 
 
 @unique

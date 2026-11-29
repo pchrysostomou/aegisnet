@@ -159,7 +159,7 @@ def _validation_reject(error: ValidationError, raw: str) -> Reject:
     )
 
 
-def _parse(raw: str, limits: ParseLimits) -> dict[str, Any] | Reject:
+def parse_object(raw: str, limits: ParseLimits) -> dict[str, Any] | Reject:
     """The line as a JSON object, or the first structural reason it cannot be one. Size and
     nesting are checked on the text, before the parser is given anything to do."""
     if encoded_size(raw) > limits.max_line_bytes:
@@ -255,7 +255,7 @@ def normalize_line(
         raise ValueError("now must be timezone-aware")
     raw = line.rstrip("\r\n")
 
-    parsed = _parse(raw, limits)
+    parsed = parse_object(raw, limits)
     if isinstance(parsed, Reject):
         return parsed
     sanitized = clean_record(parsed, max_chars=limits.max_string_chars)

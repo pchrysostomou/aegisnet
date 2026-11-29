@@ -82,14 +82,19 @@ async def _audit_refusal(
 
 
 async def _spool_body(
-    svc: AppServices, request: Request, name: str, declared: str
+    svc: AppServices, request: Request, name: str, declared: str, source_type: SourceType
 ) -> tuple[IngestMethod, int]:
     """Write the body to the spool under ``name`` and say how it arrived and how large it was."""
     cap_bytes = svc.settings.ingest_max_body_bytes
     content_type = request.headers.get("content-type", "")
     if not content_type.startswith("multipart/form-data"):
         size = await svc.spool.write(name, request.stream(), max_bytes=cap_bytes)
-        return IngestMethod.api_ndjson, size
+        method = (
+            IngestMethod.api_ndjson
+            if source_type is SourceType.suricata_eve
+            else IngestMethod.api_zeek_log
+        )
+        return method, size
     if not declared.isdigit():
         raise ValidationFailedError("content-length", "required for multipart uploads")
     form = await request.form(max_files=1, max_fields=4)
@@ -111,6 +116,35 @@ async def ingest_eve(
     principal: Annotated[Principal, Depends(require(Permission.ingest_write))],
     source_label: Annotated[str, Query(pattern=SOURCE_LABEL.pattern)],
     mode: Literal["sync", "async"] = "async",
+) -> JSONResponse:
+    return await _upload(request, svc, principal, source_label, mode, SourceType.suricata_eve)
+
+
+@router.post(
+    "/zeek/{log_kind}",
+    summary="Ingest Zeek conn.log or dns.log (JSON or TSV)",
+    responses={200: {"model": BatchOut}, 202: {"model": IngestAccepted}},
+)
+async def ingest_zeek(
+    log_kind: Literal["conn", "dns"],
+    request: Request,
+    svc: Annotated[AppServices, Depends(services)],
+    principal: Annotated[Principal, Depends(require(Permission.ingest_write))],
+    source_label: Annotated[str, Query(pattern=SOURCE_LABEL.pattern)],
+    mode: Literal["sync", "async"] = "async",
+) -> JSONResponse:
+    return await _upload(
+        request, svc, principal, source_label, mode, SourceType(f"zeek_{log_kind}")
+    )
+
+
+async def _upload(
+    request: Request,
+    svc: AppServices,
+    principal: Principal,
+    source_label: str,
+    mode: Literal["sync", "async"],
+    source_type: SourceType,
 ) -> JSONResponse:
     settings = svc.settings
     await enforce_limit(
@@ -134,7 +168,7 @@ async def ingest_eve(
         # (T-1.4). It covers the multipart parse as well, because that is where a multipart
         # body is actually read.
         async with asyncio.timeout(deadline):
-            method, size = await _spool_body(svc, request, name, declared)
+            method, size = await _spool_body(svc, request, name, declared, source_type)
     except SpoolTooLargeError:
         await _audit_refusal(svc, principal, request, "body_too_large")
         raise
@@ -163,7 +197,7 @@ async def ingest_eve(
 
     actor_user_id, actor_token_id = _actor_ids(principal)
     provenance = BatchProvenance(
-        source_type=SourceType.suricata_eve,
+        source_type=source_type,
         source_label=source_label,
         ingest_method=method,
         actor_user_id=actor_user_id,
@@ -182,7 +216,11 @@ async def ingest_eve(
         finally:
             svc.spool.remove(name)
         sweeps: list[tuple[datetime, datetime]] = []
-        if settings.post_ingest_sweep and summary.counts.stored:
+        if (
+            source_type is SourceType.suricata_eve
+            and settings.post_ingest_sweep
+            and summary.counts.stored
+        ):
             sweeps = await sweep_batch(svc.detection, summary.batch_id, svc.enqueue_sweep)
         await svc.audit.record(
             "ingest.batch_created",

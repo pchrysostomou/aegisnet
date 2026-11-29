@@ -85,6 +85,17 @@ export const alert = z.object({
 });
 export type Alert = z.infer<typeof alert>;
 
+export const alertDetail = alert.extend({
+  observations: z.array(z.object({
+    sample_id: z.uuid(), event_id: z.uuid(), batch_id: z.uuid(),
+    source_type: z.enum(["suricata_eve", "zeek_conn", "zeek_dns"]), source_label: z.string(),
+    sensor_uid: z.string().nullable(), event_time: isoDateTime, event_type: z.string(),
+    src_ip: z.string().nullable(), dest_ip: z.string().nullable(),
+    src_port: z.number().int().nullable(), dest_port: z.number().int().nullable(), proto: z.string().nullable(),
+    bytes_toserver: z.number().nonnegative().nullable(), dns_query: z.string().nullable(),
+  })),
+});
+
 export const timelineEntry = z.object({
   id: z.uuid(),
   occurred_at: isoDateTime,

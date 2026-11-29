@@ -50,7 +50,7 @@ class DatasetEntry(BaseModel):
     id: str = Field(pattern=DATASET_ID.pattern)
     path: str = Field(min_length=1, max_length=255)
     sha256: str = Field(pattern=SHA256_HEX.pattern)
-    format: Literal["suricata_eve_ndjson"]
+    format: Literal["suricata_eve_ndjson", "zeek_conn", "zeek_dns"]
     licence: str = Field(min_length=1, max_length=200)
     citation: str | None = Field(default=None, max_length=1000)
     description: str = Field(min_length=1, max_length=1000)

@@ -25,6 +25,7 @@ def test_datasets_lists_the_committed_registry(capsys: pytest.CaptureFixture[str
         "synthetic-benign-baseline-01",
         "lab-capture-01",
         "demo-scenario-multi-stage-01",
+        "demo-scenario-zeek-conn",
     ]
     assert payload["datasets"][0]["licence"].startswith("MIT")
 

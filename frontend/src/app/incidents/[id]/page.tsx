@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { VolumeEvidence } from "@/components/volume-evidence";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -141,7 +142,9 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
             <tbody>
               {incident.alerts.map((alert) => (
                 <tr key={alert.id}>
-                  <td className="mono">{alert.rule_id}</td>
+                  <td><Link href={`/alerts/${alert.id}`} className="mono">{alert.rule_id}</Link>
+                    <VolumeEvidence alert={alert} />
+                  </td>
                   <td>
                     <SeverityBadge value={alert.severity} />
                   </td>

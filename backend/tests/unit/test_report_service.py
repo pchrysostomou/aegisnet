@@ -159,7 +159,9 @@ class StubAlerts:
     def __init__(self, details: dict[UUID, AlertDetail] | None = None) -> None:
         self.details = details or {}
 
-    async def get(self, alert_id: UUID) -> AlertDetail | None:
+    async def get(
+        self, alert_id: UUID, *, include_observations: bool = False
+    ) -> AlertDetail | None:
         return self.details.get(alert_id)
 
 

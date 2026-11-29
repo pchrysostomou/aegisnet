@@ -25,6 +25,7 @@ from aegisnet.adapters.db.models import (
     DetectionRule,
     DetectorRun,
 )
+from aegisnet.adapters.db.sensor_evidence import read_observations
 from aegisnet.domain.enums import (
     AlertAssetRole,
     AlertStatus,
@@ -320,7 +321,9 @@ class SqlAlertStore:
         )
         return Page(items=items, next_cursor=next_cursor)
 
-    async def get(self, alert_id: UUID) -> AlertDetail | None:
+    async def get(
+        self, alert_id: UUID, *, include_observations: bool = False
+    ) -> AlertDetail | None:
         async with self._sessions() as session:
             found = (
                 await session.execute(
@@ -346,7 +349,11 @@ class SqlAlertStore:
                     .order_by(AlertAsset.asset_id)
                 )
             ).all()
+            observations = (
+                await read_observations(session, alert_id) if include_observations else ()
+            )
         return AlertDetail(
+            observations=observations,
             alert=alert_record(row, rule_id),
             events=tuple((event_id, SampleRole(role)) for event_id, role in events),
             assets=tuple((asset_id, AlertAssetRole(role)) for asset_id, role in assets),

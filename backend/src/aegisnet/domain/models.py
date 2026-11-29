@@ -50,6 +50,7 @@ class NormalizedEvent:
     sig_signature_id: int | None
     sig_severity: int | None
     payload: dict[str, Any]
+    sensor_uid: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

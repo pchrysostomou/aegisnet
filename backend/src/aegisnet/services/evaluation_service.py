@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from aegisnet.adapters.files.labelled import LabelledCase, case_dirs, load_case, load_corpus
-from aegisnet.domain.detectors import Detector, EventWindow, default_detectors
+from aegisnet.domain.detectors import Baseline, Detector, EventWindow, default_detectors
 from aegisnet.domain.detectors.evaluation import (
     BenignRun,
     CaseOutcome,
@@ -110,7 +110,10 @@ def evaluate_cases(
 
 
 def evaluate_benign(
-    events: Sequence[EventRow], detectors: Mapping[str, Detector]
+    events: Sequence[EventRow],
+    detectors: Mapping[str, Detector],
+    *,
+    baselines: Mapping[str, Baseline] | None = None,
 ) -> tuple[BenignRun, ...]:
     """Every rule over the corpus on its own grid, the way a sweep would slice it; alerts
     are counted by distinct dedup key, which is what a sweep would have stored."""
@@ -124,9 +127,15 @@ def evaluate_benign(
         keys: set[str] = set()
         buckets = grid_buckets(first, last, detector.spec.window_seconds)
         for start, end in buckets:
-            window = EventWindow(start, end, _slice(events, times, start, end))
+            window = EventWindow(
+                start, end, _slice(events, times, start, end), baselines=baselines or {}
+            )
             keys.update(result.dedup_key for result in detector.run(window))
-        note = "abstains: no baselines in T2" if "min_samples" in detector.spec.params else ""
+        note = (
+            "abstains: no baselines in T2"
+            if baselines is None and "min_samples" in detector.spec.params
+            else ""
+        )
         out.append(BenignRun(rule_id, len(events), len(keys), len(buckets), note))
     return tuple(out)
 

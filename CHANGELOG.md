@@ -12,6 +12,8 @@ written and is superseded by the first item here.
 
 ### Added
 
+- Version 2 accepts native Zeek connection and DNS logs. Cases link to each alert’s Suricata samples and candidate Zeek observations. D-005 displays the saved baseline, observed volume and threshold. See the [operator guide](docs/sensor-evidence.md).
+
 - An audited operator command to unlock accounts, plus a weekly isolated run of the seven load tests.
 - `.gitleaks.toml`, and `workflow_dispatch` on the `security` workflow. The secret scan runs at
   two scopes — a push's own commits, and the **entire history** on the weekly run — and only the
@@ -34,9 +36,7 @@ written and is superseded by the first item here.
 - The two ingest rate limits, fired at once (`tests/load/`). `SECURITY.md` and the release
   checklist both named this gap; the load suite is seven tests now. They skip without
   `AEGISNET_LOAD_INGEST_TOKEN`, which the Makefile and the test manifest pass through.
-- `make lab-soak HOURS=24`. D-005 has never judged real traffic and no larger run can change
-  that: it abstains until an asset has 24 *sampled hours*, so the constraint is wall-clock, not
-  volume. This is the mechanism and says plainly that it is not the measurement.
+- A configurable real-time lab soak and a chronological offline evaluator. The 24-hour baseline and held-out results are recorded in [§9 of the evaluation](docs/evaluation.md).
 
 - `docs/overview.md`, and the dashboard at the top of the README. The README is a reference of
   six hundred lines and opened with none of the three screenshots the browser suite generates;

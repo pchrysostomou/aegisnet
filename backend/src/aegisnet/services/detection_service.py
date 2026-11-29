@@ -339,7 +339,7 @@ class DetectionService:
         return await self._alerts.list(query)
 
     async def get_alert(self, alert_id: UUID) -> AlertDetail:
-        detail = await self._alerts.get(alert_id)
+        detail = await self._alerts.get(alert_id, include_observations=True)
         if detail is None:
             raise AlertNotFoundError("unknown alert")
         return detail

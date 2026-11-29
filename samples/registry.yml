@@ -51,3 +51,11 @@ datasets:
       host must get its own case, and so must the same host's later scan — that last one is
       what lets grouping precision and case contamination be wrong at all. RFC 1918 sources,
       RFC 5737 destinations, .test names only.
+  - id: demo-scenario-zeek-conn
+    path: scenarios/multi-stage-conn.ndjson
+    sha256: 7816e54f5d5c9db98b8d8e5569ad1a9d75e3b18ecb6289c4e8a8c053fbb0c28b
+    format: zeek_conn
+    licence: MIT (synthetic example created in this repository)
+    description: >-
+      One synthetic Zeek connection for the existing volume alert in the demo.
+      Its separate IP-layer counter demonstrates how an analyst can compare sensor evidence.

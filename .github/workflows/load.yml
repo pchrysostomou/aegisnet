@@ -1,0 +1,43 @@
+name: Load tests
+
+on:
+  schedule:
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/load.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start an isolated API, worker and datastores
+        run: |
+          make bootstrap
+          docker compose up --build -d --wait api worker
+          docker compose exec -T api alembic upgrade head
+      - name: Exercise every rate-limit test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AEGISNET_E2E_ANALYST=load-analyst@example.test
+          password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+          echo "::add-mask::$password"
+          export AEGISNET_E2E_ANALYST_PASSWORD="$password"
+          printf '%s\n' "$password" | docker compose exec -T api python -m aegisnet.cli \
+            create-user "$AEGISNET_E2E_ANALYST" --role analyst --password-stdin >/dev/null
+          token=$(docker compose exec -T api python -m aegisnet.cli create-service-token weekly-load \
+            --ttl-days 1 | jq -er '.token')
+          echo "::add-mask::$token"
+          export AEGISNET_LOAD_INGEST_TOKEN="$token"
+          make load-test | tee "$RUNNER_TEMP/load-results"
+          grep -Eq '7 passed, [0-9]+ deselected' "$RUNNER_TEMP/load-results"
+      - name: Remove the throwaway stack
+        if: always()
+        run: docker compose down --volumes

@@ -11,6 +11,8 @@ tag — the entry below it says "there is no Dependabot configuration", which wa
 written and is superseded by the first item here.
 
 ### Added
+
+- An audited operator command to unlock accounts, plus a weekly isolated run of the seven load tests.
 - `.gitleaks.toml`, and `workflow_dispatch` on the `security` workflow. The secret scan runs at
   two scopes — a push's own commits, and the **entire history** on the weekly run — and only the
   narrow one was ever watched. Seven secret-shaped literals were committed on 2026-09-05,

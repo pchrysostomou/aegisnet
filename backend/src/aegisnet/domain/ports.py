@@ -788,6 +788,10 @@ class UserStore(Protocol):
         """
         ...
 
+    async def unlock(self, email: str, now: datetime) -> UserRecord | None:
+        """Clear the account lock and append its operator audit entry atomically."""
+        ...
+
     async def record_success(self, user_id: UUID, now: datetime) -> None:
         """Reset the failure count, clear any lock, stamp ``last_login_at``."""
         ...

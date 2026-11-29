@@ -428,6 +428,13 @@ class FakeUserStore:
             changes["locked_until"] = None
         self._replace(user_id, **changes)
 
+    async def unlock(self, email: str, now: datetime) -> UserRecord | None:
+        user = await self.get_by_email(email)
+        if user is None:
+            return None
+        self._replace(user.id, failed_login_count=0, locked_until=None)
+        return self.rows[user.id]
+
     async def record_success(self, user_id: UUID, now: datetime) -> None:
         self._replace(user_id, failed_login_count=0, locked_until=None, last_login_at=now)
 

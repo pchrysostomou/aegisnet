@@ -25,6 +25,8 @@ the commit being tagged, not from memory.
       they own. `docs/evaluation.md` §10 records both the original measurements and the
       post-release run on 2026-11-29, which passed all seven tests.
 
+The weekly **Load tests** workflow runs the full suite on a fresh runner. Before a new release, check its last successful run or dispatch it on the candidate branch.
+
 ## 2. The claims
 
 The largest class of defect this project has produced is not a broken test. It is a document that

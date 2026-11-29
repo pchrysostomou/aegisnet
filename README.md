@@ -343,6 +343,8 @@ make batch ID=<uuid>                            # poll it
 # 5. Create an admin and an ingest service token. The password is prompted without echo
 #    (or piped in); the token is printed exactly once and stored as a hash.
 make create-user EMAIL=admin@example.test ROLE=admin
+# Recover a locked account from the operator CLI
+make unlock-user EMAIL=admin@example.test
 make create-service-token NAME=sensor-1            # copy the "token" field
 
 # 6. Use the API. Everything except login, refresh and the health probes needs a credential:

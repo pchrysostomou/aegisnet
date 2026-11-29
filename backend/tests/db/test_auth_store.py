@@ -163,3 +163,23 @@ async def test_the_auth_service_runs_end_to_end_on_the_sql_stores(stores: Stores
         "sensor-db", created_by=user.id, ttl=timedelta(days=1)
     )
     assert (await auth.authenticate_service_token(plaintext)).id == record.id
+
+
+async def test_unlock_writes_the_audit_entry_and_preserves_last_login(
+    stores: Stores, app_engine: AsyncEngine
+) -> None:
+    users, _, _ = stores
+    user = await users.create("ops@example.test", "Ops", "unused", UserRole.analyst, T0)
+    await users.record_failure(user.id, T0, lock_until=T0 + timedelta(minutes=15))
+    account = await users.unlock(user.email, T0)
+    assert account and account.last_login_at is None
+    assert account.locked_until is None and account.failed_login_count == 0
+    async with app_engine.connect() as connection:
+        entry = (
+            await connection.execute(
+                text(
+                    "SELECT target_id, result, detail FROM audit_log WHERE action = 'user.unlocked'"
+                )
+            )
+        ).one()
+    assert tuple(entry) == (str(user.id), "success", {"via": "cli"})

@@ -78,7 +78,7 @@ def test_help_documents_every_command() -> None:
         for action in parser._subparsers._group_actions
         for name in action.choices
     )
-    assert len(commands) == 30, f"the parser declares {len(commands)} subcommands"
+    assert len(commands) == 31, f"the parser declares {len(commands)} subcommands"
     missing = [command for command in commands if command not in text]
     assert not missing, f"undocumented in --help: {missing}"
 

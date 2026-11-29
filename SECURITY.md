@@ -34,9 +34,10 @@ land on `main` and go out in the next tag, and nothing is back-ported to an olde
   the response time does not reveal whether an account exists.
 - **Lockout**: after `LOGIN_MAX_FAILURES` (5) consecutive failures the account is locked for
   `LOGIN_LOCKOUT_MINUTES` (15), and **each further failure doubles the lock** up to
-  `LOGIN_LOCKOUT_MAX_MINUTES` (60) — 15, 30, 60, 60 … The ceiling is an hour rather than a day
-  because there is no unlock command, so it is also the longest an operator can be shut out of
-  their own deployment with no way back in. The counter resets on a successful login, and a lock
+  `LOGIN_LOCKOUT_MAX_MINUTES` (60) — 15, 30, 60, 60 … The ceiling stays at one hour to bound the impact of repeated failures.
+  An operator can use `make unlock-user EMAIL=…` to reset the account counter and lock.
+  The update and its audit record commit together. The IP rate limit still applies.
+  The counter resets on a successful login, and a lock
   nobody has touched for `LOGIN_FAILURE_RESET_HOURS` (24) is forgotten, so the escalation is not
   permanent for an account that never manages to log in. None of this is visible to the caller:
   a locked account, a wrong password and an unknown address all answer with the same `401`.
@@ -172,6 +173,7 @@ The initial concurrency run covered the read bucket, the default bucket and logi
 usable `Retry-After` for the rest, reads and writes counted apart, login refused after five wrong
 passwords, and the fixed-window edge costing exactly one extra budget and never more.
 
+The weekly Load tests workflow exercises all seven tests against its own throwaway stack.
 A post-release run on 2026-11-29 also measured the **ingest request limit** on an isolated
 stack. All seven load tests passed. Across two bursts with separate request budgets, the API
 accepted 60 of 85 uploads and returned HTTP 429 for the other 25. The tests inspect HTTP
@@ -250,8 +252,6 @@ and §9 records what the first run found.
 - Password reset, multi-factor authentication, session listing, per-user token revocation
   from the API, user administration over HTTP. **Exponential login backoff is no longer on
   this list** — it arrived in Chunk 29 and is described above.
-- An unlock command. Nothing but a successful login clears a lock, which is why the backoff
-  ceiling is an hour rather than a day.
 - Image **digest** pinning. Kept as minor tags deliberately, because at the time nothing here
   bumped a digest and pinning without an updater stops security patches arriving; the image
   scan is the compensating control and `THREAT_MODEL.md` R-10 records what it does not cover.

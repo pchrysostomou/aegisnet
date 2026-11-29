@@ -478,3 +478,17 @@ def test_the_curve_is_bounded_even_for_a_counter_an_attacker_drives(h: Harness) 
     assert h.auth._lockout_for(POLICY.max_failures) == POLICY.lockout
     assert h.auth._lockout_for(10**6) == POLICY.lockout_ceiling
     assert h.auth._lockout_for(POLICY.max_failures + MAX_LOCKOUT_STEP + 5) == POLICY.lockout_ceiling
+
+
+async def test_operator_unlock_resets_the_curve_without_recording_a_login() -> None:
+    h = Harness()
+    user = await h.register()
+    for _ in range(POLICY.max_failures):
+        await h.rejected(password="incorrect")
+    for _ in range(2):
+        unlocked = await h.auth.unlock_user(EMAIL.upper())
+        assert unlocked and unlocked.id == user.id and unlocked.last_login_at is None
+        assert unlocked.locked_until is None and unlocked.failed_login_count == 0
+    await h.rejected(password="incorrect")
+    assert (await h.login()).user.id == user.id
+    assert await h.auth.unlock_user("unknown@example.test") is None

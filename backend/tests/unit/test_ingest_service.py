@@ -205,3 +205,19 @@ def test_limits_come_from_settings() -> None:
 def test_chunk_size_must_be_positive() -> None:
     with pytest.raises(ValueError, match="chunk_size"):
         IngestService(FakeStore(), _limits(), chunk_size=0)
+
+
+async def test_zeek_header_counts_against_line_limit_without_counting_as_received() -> None:
+    store = FakeStore()
+    service = IngestService(store, _limits(max_lines=2), clock=lambda: NOW)
+    provenance = BatchProvenance(
+        source_type=SourceType.zeek_conn,
+        source_label="north",
+        ingest_method=IngestMethod.api_zeek_log,
+    )
+    row = (REPO_ROOT / "samples/scenarios/multi-stage-conn.ndjson").read_text()
+    with pytest.raises(IngestLimitExceededError, match="2-line limit"):
+        await service.ingest(["#path\tconn", row, row], provenance)
+    (batch,) = store.batches.values()
+    assert batch["status"] is IngestStatus.failed
+    assert batch["counts"] == BatchCounts(received=1, stored=1, duplicate=0, rejected=0)

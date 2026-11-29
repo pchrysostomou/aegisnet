@@ -54,6 +54,7 @@ CASES: list[Case] = [
         None,
         {"source_label": "rbac", "mode": "sync"},
     ),
+    ("POST", "/api/v1/ingest/zeek/conn", Permission.ingest_write, None, {"source_label": "rbac"}),
     (
         "POST",
         "/api/v1/ingest/import",

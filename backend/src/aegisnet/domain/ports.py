@@ -81,6 +81,7 @@ class BatchSummary:
     counts: BatchCounts
     started_at: datetime
     finished_at: datetime | None
+    source_type: SourceType = SourceType.suricata_eve
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,6 +252,8 @@ class EventRow:
     sig_signature_id: int | None
     sig_severity: int | None
     payload: dict[str, Any] | None
+    source_type: SourceType = SourceType.suricata_eve
+    source_label: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,10 +384,30 @@ class AlertRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class SensorObservation:
+    sample_id: UUID
+    event_id: UUID
+    batch_id: UUID
+    source_type: SourceType
+    source_label: str
+    sensor_uid: str | None
+    event_time: datetime
+    event_type: EventType
+    src_ip: str | None
+    dest_ip: str | None
+    src_port: int | None
+    dest_port: int | None
+    proto: str | None
+    bytes_toserver: int | None
+    dns_query: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class AlertDetail:
     alert: AlertRecord
     events: tuple[tuple[UUID, SampleRole], ...]
     assets: tuple[tuple[UUID, AlertAssetRole], ...]
+    observations: tuple[SensorObservation, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -408,7 +431,9 @@ class AlertStore(Protocol):
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]: ...
 
-    async def get(self, alert_id: UUID) -> AlertDetail | None: ...
+    async def get(
+        self, alert_id: UUID, *, include_observations: bool = False
+    ) -> AlertDetail | None: ...
 
 
 # ---------------------------------------------------------------- incidents (M3, ADR-023)

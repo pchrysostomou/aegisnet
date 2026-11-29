@@ -42,7 +42,7 @@ from aegisnet.adapters.queue.names import (
     RUN_DETECTORS_ACTOR,
 )
 from aegisnet.config import Settings, get_settings
-from aegisnet.domain.enums import IngestStatus
+from aegisnet.domain.enums import IngestStatus, SourceType
 from aegisnet.domain.ports import BatchSummary
 from aegisnet.logging import get_logger
 from aegisnet.services.asset_service import AssetService
@@ -61,7 +61,7 @@ async def sweep_after(summary: BatchSummary, engine: AsyncEngine, settings: Sett
     """Queue the post-ingest sweep for a completed batch; returns how many were queued."""
     if not settings.post_ingest_sweep or summary.status is not IngestStatus.complete:
         return 0
-    if summary.counts.stored == 0:
+    if summary.source_type is not SourceType.suricata_eve or summary.counts.stored == 0:
         return 0
     queue = RedisDetectionQueue(dramatiq.get_broker())
 

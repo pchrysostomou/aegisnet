@@ -74,3 +74,18 @@ test("a viewer is not offered the audit section", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Audit" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Assets" })).toBeVisible();
 });
+
+test("a viewer traces the volume alert back to both sensor records", async ({ page }) => {
+  await page.goto("/incidents");
+  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
+  await row.getByRole("link", { name: /AEG-/ }).click();
+  await page.getByRole("link", { name: "D-005" }).click();
+  await expect(page.getByRole("heading", { name: /D-005/ })).toBeVisible();
+  await expect(page.getByText("Sampled baseline hours")).toBeVisible();
+  const observation = page.getByRole("row").filter({ hasText: "CdemoVolume1" });
+  await expect(observation).toContainText("Zeek conn.log");
+  await expect(observation).toContainText("415,236,096 origin IP bytes");
+  await expect(page.getByText("Suricata EVE").first()).toBeVisible();
+  await observation.getByText("Record IDs").click();
+  await expect(observation.getByText(/^Batch /)).toBeVisible();
+});

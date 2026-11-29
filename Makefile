@@ -364,6 +364,7 @@ demo-scenario: require-env ## The M3 story end to end: one host, four rules, one
 	$(COMPOSE) run --rm api python -m aegisnet.cli seed-assets demo-scenario
 	$(COMPOSE) run --rm api python -m aegisnet.cli import-dataset demo-scenario-multi-stage-01 \
 	  --source-label demo-scenario
+	$(COMPOSE) run --rm api python -m aegisnet.cli import-dataset demo-scenario-zeek-conn --source-label demo-zeek
 	@window=$$(python3 -c "import json; m=json.load(open('samples/scenarios/multi-stage-01.manifest.json')); w=m['sweep_window']; print(m['baseline_until'], w['from'], w['to'])"); \
 	  set -- $$window && \
 	  echo "baselines as of $$1; sweeping $$2 .. $$3" && \

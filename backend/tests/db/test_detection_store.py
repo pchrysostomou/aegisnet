@@ -4,8 +4,11 @@ labelled fixture ingested through the real pipeline."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_network
 from uuid import uuid4
 
 import pytest
@@ -268,3 +271,92 @@ async def test_the_sweep_runs_end_to_end_on_postgres(sessions, service: Detectio
     runs = [r for r in await service.list_runs(limit=10) if r.rule_id == "D-001"]
     assert [r.alerts_created for r in runs] == [0, 1]
     assert [r.version for r in await service.list_rules()] == [1, 1, 1, 1, 1]
+
+
+async def test_matching_sensor_evidence_never_changes_detector_inputs(
+    sessions, service: DetectionService
+) -> None:  # type: ignore[no-untyped-def]
+    ingest = IngestService(
+        SqlIngestStore(sessions), limits_from_settings(make_settings()), clock=lambda: T0
+    )
+    store = SqlEventReadStore(sessions)
+    start = WINDOW_START
+    end = start + timedelta(hours=1)
+    eve = {
+        "timestamp": start.isoformat(),
+        "src_ip": "10.0.0.1",
+        "src_port": 4100,
+        "dest_ip": "192.0.2.1",
+        "dest_port": 53,
+        "proto": "UDP",
+    }
+    dns = {
+        "event_type": "dns",
+        "dns": {"rrname": "host.example.test", "rrtype": "A", "type": "query"},
+    }
+    native = {
+        "ts": start.timestamp(),
+        "uid": "C123",
+        "id.orig_h": eve["src_ip"],
+        "id.resp_h": eve["dest_ip"],
+        "id.orig_p": 4100,
+        "id.resp_p": 53,
+        "proto": "udp",
+    }
+    conn = json.dumps({**native, "conn_state": "SF", "orig_ip_bytes": 250})
+    zeek = replace(PROVENANCE, source_type=SourceType.zeek_conn)
+    batch_id = await ingest.open_batch(zeek)
+    queued = await ingest.ingest([conn], batch_id=batch_id)
+    assert queued.counts.stored == 1 and queued.source_type is SourceType.zeek_conn
+    assert (await ingest.ingest([conn], zeek)).counts.duplicate == 1
+    question = {**native, "trans_id": 1, "qtype_name": "A", "query": "host.example.test"}
+    variants = [
+        question,
+        {**question, "query": "other.test"},
+        {**question, "ts": start.timestamp() + 1},
+    ]
+    await ingest.ingest(
+        [json.dumps(r) for r in variants], replace(zeek, source_type=SourceType.zeek_dns)
+    )
+    await ingest.ingest(
+        [
+            json.dumps({**eve, **r})
+            for r in (dns, {"event_type": "flow", "flow": {"bytes_toserver": 300}})
+        ],
+        PROVENANCE,
+    )
+    events, truncated = await store.load(start, end, max_events=2)
+    assert len(events) == 2 and not truncated
+    assert await store.hourly_outbound_bytes([ip_network("10.0.0.1/32")], start, end) == (
+        (start, 300),
+    )
+    sweep = await service.sweep(start, end)
+    assert sweep.events_examined == 2 and sweep.alerts_created == 0
+    alert = NewAlert(
+        rule_id="D-005",
+        rule_version=1,
+        dedup_key="evidence",
+        severity=3,
+        confidence=0.8,
+        severity_rationale={},
+        entity_type=EntityType.src_ip,
+        entity_value="10.0.0.1",
+        first_seen=start,
+        last_seen=start,
+        evidence={},
+        event_count=2,
+        samples=tuple((e.id, SampleRole.first) for e in events),
+        assets=(),
+    )
+    alerts = SqlAlertStore(sessions)
+    assert await alerts.create_many([alert], T0) == 1
+    alert_id = (await alerts.list(AlertFilter())).items[0].id
+    detail = await service.get_alert(alert_id)
+    assert sorted(o.source_type.value for o in detail.observations) == [
+        "suricata_eve",
+        "suricata_eve",
+        "zeek_conn",
+        "zeek_dns",
+    ]
+    match = next(o for o in detail.observations if o.source_type is SourceType.zeek_conn)
+    assert match.sensor_uid == "C123" and match.bytes_toserver == 250 and match.batch_id == batch_id

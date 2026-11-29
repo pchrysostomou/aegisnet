@@ -184,6 +184,7 @@ class FakeIngestStore:
         finished = row["finished_at"]
         assert finished is None or isinstance(finished, datetime)
         return BatchSummary(
+            source_type=provenance.source_type,
             batch_id=batch_id,
             status=status,
             source_label=provenance.source_label,
@@ -1078,7 +1079,9 @@ class FakeAlertStore:
         cursor = encode_time_id(rows[-1].first_seen, rows[-1].id) if has_more and rows else None
         return Page(items=tuple(rows), next_cursor=cursor)
 
-    async def get(self, alert_id: UUID) -> AlertDetail | None:
+    async def get(
+        self, alert_id: UUID, *, include_observations: bool = False
+    ) -> AlertDetail | None:
         record = self.rows.get(alert_id)
         if record is None:
             return None

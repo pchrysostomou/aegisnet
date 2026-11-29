@@ -427,3 +427,24 @@ async def test_a_body_that_stops_arriving_is_refused_when_the_deadline_passes(
     assert [e.detail["reason"] for e in refusals] == ["upload_timeout"]
     assert refusals[0].detail["seconds"] == 0.05
     assert refusals[0].actor_token_id, "the refusal names who was uploading"
+
+
+def test_native_zeek_upload_records_provenance_without_scheduling_detection(
+    client: TestClient, wiring: FakeWiring, service_headers: dict[str, str]
+) -> None:
+    row = (REPO_ROOT / "samples/scenarios/multi-stage-conn.ndjson").read_bytes()
+    wiring.event_store.default_span = (
+        datetime(2026, 9, 5, 9, tzinfo=UTC),
+        datetime(2026, 9, 5, 10, tzinfo=UTC),
+    )
+    response = client.post(
+        "/api/v1/ingest/zeek/conn",
+        params={"source_label": "north", "mode": "sync"},
+        content=row,
+        headers=service_headers,
+    )
+    assert response.status_code == 200, response.text
+    batch = response.json()
+    assert batch["source_type"] == "zeek_conn" and batch["counts"]["stored"] == 1
+    assert wiring.audit_store.entries[-1].detail["method"] == IngestMethod.api_zeek_log.value
+    assert wiring.sweeps == []

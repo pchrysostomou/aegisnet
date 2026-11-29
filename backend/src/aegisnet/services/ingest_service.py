@@ -44,6 +44,7 @@ from aegisnet.domain.ports import (
     RejectedLine,
     RejectRow,
 )
+from aegisnet.domain.zeek import ZeekReader
 from aegisnet.logging import get_logger
 
 logger = get_logger(__name__)
@@ -134,12 +135,24 @@ class IngestService:
             if provenance is None:
                 raise ValueError("a new batch needs its provenance")
             batch_id = await self._store.open_batch(provenance, started_at)
+        if provenance is None:
+            batch = await self._store.get_batch(batch_id)
+            if batch is None:
+                raise BatchNotFoundError("unknown batch")
+            source, label = batch.source_type, batch.source_label
+        else:
+            source, label = provenance.source_type, provenance.source_label
+        reader = (
+            None
+            if source is SourceType.suricata_eve
+            else ZeekReader(source, label, self._limits.parse)
+        )
         await self._store.mark_normalizing(batch_id)
 
         progress = _Progress()
         status = IngestStatus.complete
         try:
-            await self._consume(batch_id, lines, started_at, progress)
+            await self._consume(batch_id, lines, started_at, progress, reader)
         except Exception:
             status = IngestStatus.failed
             logger.error(
@@ -179,26 +192,35 @@ class IngestService:
         lines: Iterable[bytes | str] | AsyncIterable[bytes | str],
         started_at: datetime,
         progress: _Progress,
+        reader: ZeekReader | None,
     ) -> None:
         """Normalise and store the lines in chunks. The counts live on ``progress`` rather than
         in a return value because the caller needs them most when this raises: a batch that
         failed half-way is recorded with what it had received by then."""
         events: list[NormalizedEvent] = []
         rejects: list[RejectedLine] = []
+        input_lines = 0
         async for line_number, raw in _numbered(lines):
             text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
             if not text.strip():
                 continue
-            if progress.counts.received >= self._limits.max_lines:
+            if input_lines >= self._limits.max_lines:
                 progress.limit_hit = True
                 break
-            progress.counts = _bump(progress.counts, received=1)
-            outcome = normalize_line(
-                text,
-                now=started_at,
-                limits=self._limits.parse,
-                window=self._limits.window,
+            input_lines += 1
+            outcome = (
+                reader.read(text, started_at, self._limits.window)
+                if reader
+                else normalize_line(
+                    text,
+                    now=started_at,
+                    limits=self._limits.parse,
+                    window=self._limits.window,
+                )
             )
+            if outcome is None:  # Zeek TSV header, included in the input line budget
+                continue
+            progress.counts = _bump(progress.counts, received=1)
             if isinstance(outcome, Reject):
                 rejects.append(RejectedLine(line_number, outcome))
             else:
@@ -279,7 +301,7 @@ def provenance_for(
     actor_token_id: UUID | None = None,
 ) -> BatchProvenance:
     return BatchProvenance(
-        source_type=SourceType.suricata_eve,
+        source_type=SourceType(resolved.entry.format.removesuffix("_ndjson")),
         source_label=source_label,
         ingest_method=IngestMethod.registry_import,
         dataset_id=resolved.entry.id,

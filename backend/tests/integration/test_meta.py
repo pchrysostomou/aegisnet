@@ -57,7 +57,7 @@ def test_version_reports_build_metadata(
         "git_sha": "abc1234",
         "schema_revision": schema_revision(),
     }
-    assert body["schema_revision"] == "0006_retention_role"
+    assert body["schema_revision"] == "0007_sensor_evidence"
 
 
 async def test_git_sha_is_withheld_in_production(

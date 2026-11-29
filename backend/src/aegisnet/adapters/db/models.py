@@ -318,6 +318,7 @@ class Event(Base):
     event_time: Mapped[datetime] = mapped_column(nullable=False)
     ingested_at: Mapped[datetime] = _now()
     event_type: Mapped[EventType] = mapped_column(EVENT_TYPE, nullable=False)
+    sensor_uid: Mapped[str | None] = mapped_column(Text, nullable=True)
     flow_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     src_ip: Mapped[str | None] = mapped_column(pg.INET, nullable=True)
     dest_ip: Mapped[str | None] = mapped_column(pg.INET, nullable=True)
@@ -350,6 +351,15 @@ class Event(Base):
         Index("ix_events_src_ip_event_time", "src_ip", text(_EVENT_TIME_DESC)),
         Index("ix_events_dest_ip_event_time", "dest_ip", text(_EVENT_TIME_DESC)),
         Index("ix_events_event_type_event_time", "event_type", text(_EVENT_TIME_DESC)),
+        Index(
+            "ix_events_connection_time",
+            "src_ip",
+            "dest_ip",
+            "src_port",
+            "dest_port",
+            "proto",
+            "event_time",
+        ),
         Index("ix_events_flow_id", "flow_id", postgresql_where=text("flow_id IS NOT NULL")),
         Index(
             "ix_events_dest_port_event_time",

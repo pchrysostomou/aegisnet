@@ -406,6 +406,12 @@ Three things in particular a reader should not conclude from any table above:
   capture that exposed them, which is the weakest form of evidence there is. What would make it
   stronger is another capture, from another lab run, that nobody has looked at yet.
 
+### Independent benign capture, 2026-11-29
+
+A separate client on the isolated lab network performed 48 ordinary HTTP GETs and 12 DNS questions for the lab target. All 12 questions received NXDOMAIN. The capture contained 605 packets with zero kernel drops. The raw PCAP SHA-256 was `5daa7276714afd79d9e6d02634f01529498a47c258f1c3d3ae08b757e381bf63`. The frozen v1 rule definitions were unchanged. Suricata 8.0.6 and Zeek 8.0 read the same file offline.
+
+After removing one sensor statistics record, all 134 EVE records, 60 Zeek connections and 12 Zeek DNS records imported with zero rejects or duplicates. All 60 Suricata flows had a Zeek candidate. All 12 request-side DNS observations matched. The 12 reverse-direction DNS responses remained separate. The detector sweep examined 134 canonical events and generated zero alerts across D-001 through D-005, or 0 alerts per 10,000 benign EVE events in this sample. The 72 additional observations contributed zero detector events. D-005 abstained for the client’s one observed hour, with 25,284 outbound bytes and no previous sampled hours. This small, homogeneous capture supports a pipeline check. It cannot estimate recall or the alert rate of a production network.
+
 ---
 
 ## 10. Rate limits under concurrency (2026-09-06, Chunk 26)

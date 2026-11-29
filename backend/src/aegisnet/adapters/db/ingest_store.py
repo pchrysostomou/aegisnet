@@ -38,6 +38,7 @@ def event_row(batch_id: UUID, event: NormalizedEvent, ingested_at: datetime) -> 
         "event_time": event.event_time,
         "ingested_at": ingested_at,
         "event_type": event.event_type,
+        "sensor_uid": event.sensor_uid,
         "flow_id": event.flow_id,
         "src_ip": None if event.src_ip is None else str(event.src_ip),
         "dest_ip": None if event.dest_ip is None else str(event.dest_ip),
@@ -149,6 +150,7 @@ class SqlIngestStore:
     @staticmethod
     def _summary(row: IngestBatch) -> BatchSummary:
         return BatchSummary(
+            source_type=row.source_type,
             batch_id=row.id,
             status=IngestStatus(row.status),
             source_label=row.source_label,

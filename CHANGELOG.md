@@ -12,6 +12,8 @@ written and is superseded by the first item here.
 
 ### Added
 
+- Version 2 accepts native Zeek connection and DNS logs. Cases link to each alert’s Suricata samples and candidate Zeek observations. D-005 displays the saved baseline, observed volume and threshold. See the [operator guide](docs/sensor-evidence.md).
+
 - An audited operator command to unlock accounts, plus a weekly isolated run of the seven load tests.
 - `.gitleaks.toml`, and `workflow_dispatch` on the `security` workflow. The secret scan runs at
   two scopes — a push's own commits, and the **entire history** on the weekly run — and only the

@@ -58,6 +58,7 @@ from aegisnet.domain.ports import (
     RejectRow,
     ResolvedAsset,
     RuleRecord,
+    SensorObservation,
     TimelineEntryRecord,
     UserRecord,
 )
@@ -116,6 +117,7 @@ class CountsOut(BaseModel):
 
 
 class BatchOut(BaseModel):
+    source_type: SourceType
     batch_id: UUID
     status: IngestStatus
     source_label: str
@@ -128,6 +130,7 @@ class BatchOut(BaseModel):
     def from_summary(cls, summary: BatchSummary) -> BatchOut:
         return cls(
             batch_id=summary.batch_id,
+            source_type=summary.source_type,
             status=summary.status,
             source_label=summary.source_label,
             dataset_id=summary.dataset_id,
@@ -267,6 +270,8 @@ class ResolveOut(BaseModel):
 
 
 class EventOut(BaseModel):
+    source_type: SourceType
+    source_label: str
     id: UUID
     batch_id: UUID
     event_time: datetime
@@ -301,6 +306,8 @@ class EventOut(BaseModel):
             batch_id=row.batch_id,
             event_time=row.event_time,
             ingested_at=row.ingested_at,
+            source_type=row.source_type,
+            source_label=row.source_label,
             event_type=row.event_type,
             flow_id=row.flow_id,
             src_ip=None if row.src_ip is None else str(row.src_ip),
@@ -404,6 +411,7 @@ class AlertAssetLink(BaseModel):
 
 
 class AlertDetailOut(AlertOut):
+    observations: list[SensorObservation]
     events: list[AlertEventLink]
     assets: list[AlertAssetLink]
 
@@ -412,6 +420,7 @@ class AlertDetailOut(AlertOut):
         base = AlertOut.from_record(detail.alert).model_dump()
         return cls(
             **base,
+            observations=list(detail.observations),
             events=[AlertEventLink(event_id=e, role=r) for e, r in detail.events],
             assets=[AlertAssetLink(asset_id=a, role=r) for a, r in detail.assets],
         )

@@ -19,16 +19,18 @@ from sqlalchemy import Select, cast, exists, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import CIDR, INET
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aegisnet.adapters.db.models import AssetNetwork, Event
+from aegisnet.adapters.db.models import AssetNetwork, Event, IngestBatch
 from aegisnet.domain.assets import IPAddress, IPNetwork
 from aegisnet.domain.detectors.addresses import INTERNAL_NETWORKS
-from aegisnet.domain.enums import EventType
+from aegisnet.domain.enums import EventType, SourceType
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import EventQuery, EventReadStore, EventRow, EventStats, Page
 
 COLUMNS = (
     Event.id,
     Event.batch_id,
+    IngestBatch.source_type,
+    IngestBatch.source_label,
     Event.event_time,
     Event.ingested_at,
     Event.event_type,
@@ -66,6 +68,8 @@ def _row(row: Any, payload: dict[str, Any] | None) -> EventRow:
     return EventRow(
         id=row.id,
         batch_id=row.batch_id,
+        source_label=row.source_label,
+        source_type=row.source_type,
         event_time=row.event_time,
         ingested_at=row.ingested_at,
         event_type=EventType(row.event_type),
@@ -135,7 +139,7 @@ class SqlEventReadStore(EventReadStore):
 
     async def query(self, query: EventQuery) -> Page[EventRow]:
         columns: Sequence[Any] = (*COLUMNS, Event.payload) if query.include_payload else COLUMNS
-        statement = _apply_filters(select(*columns), query)
+        statement = _apply_filters(select(*columns).select_from(Event).join(IngestBatch), query)
         if query.cursor is not None:
             moment, last_id = decode_time_id(query.cursor)
             statement = statement.where(tuple_(Event.event_time, Event.id) < (moment, last_id))
@@ -159,6 +163,9 @@ class SqlEventReadStore(EventReadStore):
         payload never read, one row past the cap to learn whether the cap was hit."""
         statement = (
             select(*COLUMNS)
+            .select_from(Event)
+            .join(IngestBatch)
+            .where(IngestBatch.source_type == SourceType.suricata_eve)
             .where(Event.event_time >= start, Event.event_time < end)
             .order_by(Event.event_time.asc(), Event.id.asc())
             .limit(max_events + 1)
@@ -189,6 +196,8 @@ class SqlEventReadStore(EventReadStore):
         inside = or_(*[Event.src_ip.op("<<=")(cast(str(n), CIDR)) for n in networks])
         statement = (
             select(hour, func.coalesce(func.sum(Event.bytes_toserver), 0))
+            .join(IngestBatch)
+            .where(IngestBatch.source_type == SourceType.suricata_eve)
             .where(
                 Event.event_type == EventType.flow,
                 Event.event_time >= start,
@@ -209,7 +218,12 @@ class SqlEventReadStore(EventReadStore):
         columns: Sequence[Any] = (*COLUMNS, Event.payload) if include_payload else COLUMNS
         async with self._sessions() as session:
             row = (
-                await session.execute(select(*columns).where(Event.id == event_id))
+                await session.execute(
+                    select(*columns)
+                    .select_from(Event)
+                    .join(IngestBatch)
+                    .where(Event.id == event_id)
+                )
             ).one_or_none()
         if row is None:
             return None

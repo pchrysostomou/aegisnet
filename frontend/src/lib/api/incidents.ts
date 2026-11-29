@@ -6,6 +6,7 @@ import { readAccessToken } from "@/lib/session";
 
 import { apiRequest, apiText } from "./client";
 import {
+  alertDetail,
   brief,
   briefList,
   incidentDetail,
@@ -158,4 +159,12 @@ export async function exportReport(id: string): Promise<string> {
     await token(),
     REPORT_TIMEOUT_MS,
   );
+}
+
+
+export async function getAlert(id: string) {
+  const { data } = await apiRequest(`/api/v1/alerts/${encodeURIComponent(id)}`, {
+    schema: alertDetail, accessToken: await token(),
+  });
+  return data;
 }

@@ -29,6 +29,12 @@ All notable changes to AegisNet are recorded here. The format follows
   five bursts had no guard at all, so on a boundary they would have failed rather than skipped.
   The edge test still crosses a boundary on purpose. The load runner now passes `-rs`, so a skip
   prints its reason, and the job names the failed check instead of ending on a bare exit code.
+- The two deprecation warnings printed by every test run. `asyncio_default_fixture_loop_scope` is
+  now set explicitly to `function`, which is the loop every async fixture here already got,
+  because every broader-scoped fixture is synchronous. Starlette's `TestClient` now runs on
+  `httpx2`, a dev dependency, instead of falling back to `httpx`. It is pinned to 2.18.1, not the
+  newer 2.18.2 that was two days old. The lockfile grows from 67 to 71 packages, and every one
+  except the project itself still ships a wheel, so the `--no-build` image builds hold.
 
 ## [2.1.1] — 2026-11-29
 

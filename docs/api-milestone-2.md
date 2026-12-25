@@ -1,6 +1,6 @@
-# AegisNet — Milestone 2 API additions
+# AegisNet — Detection and alerts API (v1.0.0)
 
-Status: **Chunks 9, 11 and 12 (alerts, rules, runs, sweeps, baselines, the post-ingest sweep) implemented.**
+Status: **Alerts, rules, runs, sweeps, baselines and the post-ingest sweep implemented.**
 Conventions, the error envelope, auth and rate limits are those of
 [`api-milestone-1.md`](api-milestone-1.md). Permissions: `alerts.read` (viewer and above),
 `detections.read` (analyst and above), `detections.run` (admin).
@@ -58,7 +58,7 @@ last hour and `nightly_baselines` at 02:00. All of them show up as ordinary rows
 `GET /api/v1/detections/runs`; a client that wants to know whether an upload has been judged
 polls the runs after the batch reports `complete`.
 
-## Acceptance criteria for the M2 API
+## Acceptance criteria
 
 - [x] Every new route has an explicit permission dependency (the route-enumeration test covers it).
 - [x] Re-running a sweep over the same window creates zero duplicate alerts — `tests/db/test_detection_store.py`, `tests/detectors/test_detection_service.py`.

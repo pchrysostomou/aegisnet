@@ -227,7 +227,7 @@ stored: the timeline records that a note exists and how long it is, and the audi
 (ADR-024).
 
 ### `investigation_briefs`
-Implemented by revision `0005_brief_tables` (Chunk 23). **Append-only**: the runtime role holds
+Implemented by revision `0005_brief_tables`. **Append-only**: the runtime role holds
 `SELECT` and `INSERT` and nothing else — no `UPDATE`, no `DELETE` — the same grant `audit_log`
 has and for the same reason. A brief records what a model said at a moment next to exactly what
 was asked; one that can be edited afterwards is evidence of nothing (ADR-031).
@@ -304,11 +304,11 @@ Append-only. The app DB role receives `INSERT`/`SELECT` only — **no `UPDATE`, 
 `id` bigserial, `occurred_at` timestamptz, `actor_user_id` NULL, `actor_token_id` NULL, `actor_ip` inet NULL,
 `action` text — the list here is illustrative of the column's shape, not a contract: the actions actually
 written are in [`SECURITY.md`](../SECURITY.md), and `brief.requested` and `brief.egress` were never implemented
-(Chunk 22 wrote `brief.generated` instead, Chunk 24 `report.exported`). `target_type` text, `target_id` text NULL,
+(a brief writes `brief.generated` instead, and the export `report.exported`). `target_type` text, `target_id` text NULL,
 `result` enum(`success`,`denied`,`error`), `detail` jsonb (non-sensitive only), `correlation_id` uuid.
 Indexes: `(occurred_at DESC)`, `(actor_user_id, occurred_at DESC)`, `(action, occurred_at DESC)`.
 
-### `rate_limit_events` — **planned in M0 and never built**
+### `rate_limit_events` — **planned and never built**
 It would have persisted `id`, `subject_type`, `subject_id`, `endpoint`, `occurred_at`,
 `limit_name` for auditing repeated abuse. No migration creates it and no model declares it.
 Redis holds the counters, and a refusal is already recorded in `audit_log` by the route that
@@ -320,7 +320,7 @@ row above it in every earlier draft implied a table that does not exist.
 
 ## Retention
 
-Implemented in Chunk 25 ([ADR-033](adr/ADR-033-deletion-is-a-different-principal.md)) and **off
+Implemented ([ADR-033](adr/ADR-033-deletion-is-a-different-principal.md)) and **off
 by default**: `RETENTION_ENABLED` is false, because this is the only thing the project does that
 cannot be undone.
 

@@ -3,7 +3,7 @@
 Every destination in this file is the lab target — by container name, or by an address
 inside the lab subnet. There is no externally routable address here and no hostname outside
 `example.test`; `backend/tests/security/test_lab_policy.py` asserts both, which is the
-automated half of docs/evaluation.md §7 E-2. The generator never scans, probes or connects
+automated half of docs/evaluation.md §7 L-2. The generator never scans, probes or connects
 to anything the lab did not create (docs/evaluation.md §1, rule 2).
 
 The shapes exist so that a real Suricata capture contains something each detector can read:

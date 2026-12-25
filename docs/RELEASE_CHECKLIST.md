@@ -15,7 +15,7 @@ Verify a release download with `shasum -a 256 -c SHA256SUMS` from the directory 
 
 ## Version 1.0.0
 
-Ticked below for **v1.0.0 (2026-09-06)**, Chunk 31. Every box was checked against the repository at
+Ticked below for **v1.0.0 (2026-09-06)**. Every box was checked against the repository at
 the commit being tagged, not from memory.
 
 ---
@@ -28,7 +28,7 @@ the commit being tagged, not from memory.
       round trip and the statement timeouts only mean anything here.
 - [x] Frontend: `tsc --noEmit`, `eslint .`, `vitest run` (**158 passed**), `next build`.
 - [x] Coverage: **98% on `domain/`** (gate ≥85), **94% overall** (gate ≥70).
-- [x] CI green on the tagged commit — all thirteen checks (E-95), including `lab`, `trivy`,
+- [x] CI green on the tagged commit — all thirteen checks ([evidence log](history/status-log.md#evidence)), including `lab`, `trivy`,
       `e2e`, `update-uv-graph` (which fired because the version bump changed `uv.lock`) and
       SonarCloud's quality gate.
 - [ ] `make load-test` — **not run for this release, and that is a decision.** It spends real
@@ -48,13 +48,13 @@ and a `SECURITY.md` "not there yet" list naming two things that had shipped.
 - [x] `THREAT_MODEL.md` §6 parses and every reference resolves — `test_threat_coverage.py`, which
       fails on a renamed test, a deleted row, or a residual-risk id §4 does not define.
 - [x] §6 holds only `test` and `accepted`. **Thirty-six `test`, no `partial`.**
-- [x] Every "not yet", "deferred", "planned", "M6" and "arrives in" in `README.md`, `SECURITY.md`,
-      `ARCHITECTURE.md` and `THREAT_MODEL.md` re-read against the code. Grep for those words; do
-      not trust that the last chunk updated them, because the last chunk updated only what it
-      touched.
+- [x] Every "not yet", "deferred", "planned" and "arrives in", and every reference to an unfinished
+      milestone, in `README.md`, `SECURITY.md`, `ARCHITECTURE.md` and `THREAT_MODEL.md` re-read
+      against the code. Grep for those words; do not trust that the last change updated them,
+      because the last change updated only what it touched.
 - [x] The package's own docstring and `__version__` describe the project as it is.
 - [x] `docs/STATUS.md`'s milestone tracker, phase row and open-risks table agree with its own
-      chunk tracker. They disagreed before this audit.
+      step-by-step trackers. They disagreed before this audit.
 - [x] Test counts in `README.md` and `docs/STATUS.md` match what pytest actually reports.
 
 ## 3. Reproduction
@@ -76,7 +76,7 @@ and a `SECURITY.md` "not there yet" list naming two things that had shipped.
       false.** A push scan covers the push's commits and nothing else, so "green on the last push"
       is not evidence about history. Run the wide scan — `gh workflow run security.yml`, or
       `gitleaks git -v` in a full clone — and read the count. It was 7 on 2026-09-05 and nobody saw
-      it for two days (E-104).
+      it for two days.
 - [x] `pip-audit --strict` and `pnpm audit --prod` clean.
 - [x] The image scan gates on the images this project builds and reports on the two it pulls
       (R-10). It found a CRITICAL in npm's bundled `tar` on its first working run — a package no
@@ -85,7 +85,8 @@ and a `SECURITY.md` "not there yet" list naming two things that had shipped.
       repos/<owner>/<repo>/code-scanning/alerts` and the Dependabot and secret-scanning equivalents.
       A green check beside the last push says nothing about alerts, and nothing about the scheduled
       runs either — check `gh run list --workflow security.yml` for the last *scheduled* one. Both
-      were skipped at the 2026-09-07 close-out; both were red (E-104).
+      were skipped at the 2026-09-07 close-out; both were red
+      ([ADR-038](adr/ADR-038-the-security-tab-said-two-things-and-both-were-wrong.md)).
 - [x] **No action pinned to a deprecated runtime.** `grep -hoE "uses: [^ ]+" .github/workflows/*.yml
       | sort -u` and check each. This has bitten twice: Node 20 removal caught
       `actions/upload-artifact@v4` ten days before it would have broken, and only because an

@@ -1,4 +1,4 @@
-# The isolated Suricata lab (Milestone 2, Chunk 13; ADR-021, ADR-009 revisited).
+# The isolated Suricata lab (ADR-021, which revisits ADR-009).
 #
 # Opt-in and separate from the application stack: every service carries the `lab` profile,
 # so `docker compose -f infra/lab/docker-compose.lab.yml up` starts nothing at all without

@@ -2,7 +2,7 @@
 
 Everything here answers on the lab network and nowhere else. There is no outbound socket in
 this file: the process binds, accepts and replies, which is what makes the lab's traffic
-container-to-container by construction (docs/evaluation.md §7, E-1 and E-2).
+container-to-container by construction (docs/evaluation.md §7, L-1 and L-2).
 
 Standard library only, so the lab runs on the project's own runtime image with no extra
 dependency and no download.

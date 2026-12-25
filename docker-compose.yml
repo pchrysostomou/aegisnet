@@ -1,30 +1,17 @@
-# AegisNet local stack. Chunk 1 of Milestone 1.
+# AegisNet local stack.
 #
 # Safety notes:
 #   * Every published port is bound to 127.0.0.1 — nothing is reachable off-host (THREAT_MODEL T-5.2).
 #   * `db` and `redis` publish no ports at all.
 #   * All services drop every Linux capability and disable privilege escalation.
-#   * Images run as non-root. The project images set USER in their Dockerfiles; the official
-#     postgres and redis images instead start as root and drop to their service user with
-#     gosu/setpriv, which needs CAP_SETUID/CAP_SETGID and therefore fails under cap_drop ALL
-#     ("setresuid failed: Operation not permitted"). They are started directly as that user
-#     via `user:` so no privilege switch is ever attempted.
-#   * Every service runs on a `read_only` root filesystem (THREAT_MODEL T-5.1). The writable paths
-#     below are not guesses: `docker diff` on a stack that had been up seven hours says db writes
-#     only its socket directory, api/worker/scheduler write only under /tmp, and redis and web
-#     write nothing at all. That measurement was taken when dramatiq wrote a Prometheus counter
-#     directory there at import; **dramatiq 2.x removed Prometheus entirely** — no middleware, no
-#     `prometheus-client` in the lockfile — so /tmp is now for Starlette's multipart rollover on
-#     the api, and a floor under whatever Python itself needs on a read-only root everywhere else.
-#   * Image tags are pinned by minor version, and stay that way: Chunk 30 re-examined decision
-#     F-5 and kept it, because at the time nothing in this repository bumped a digest, so
-#     pinning without an updater would freeze the images and stop security patches arriving.
-#     Chunk 32 added `.github/dependabot.yml`, whose `docker` ecosystem was the updater that
-#     argument said did not exist, until it was removed on 2026-12-25 when the project was
-#     finished — so that reason holds again (issue #14). The compensating control is the `images` job in
-#     .github/workflows/security.yml, which scans what is actually inside every image on every
-#     push and weekly. The reasoning and what it does *not* cover are residual risk R-10.
-#     `make pin-digests` still prints the digests for anyone who decides otherwise.
+#   * Images run as non-root. The official postgres and redis images start as root and drop to
+#     their service user with gosu/setpriv, which fails under cap_drop ALL ("setresuid failed"),
+#     so `user:` starts them as that user and no privilege switch is attempted.
+#   * Every service runs on a `read_only` root filesystem (THREAT_MODEL T-5.1). The writable
+#     paths below were measured with `docker diff` (ADR-037); each tmpfs says why it is there.
+#   * Image tags are pinned by minor version, not digest: nothing here bumps a digest, so a
+#     digest pin would stop security patches arriving. The `images` job in security.yml scans
+#     every image instead. See THREAT_MODEL.md R-10 (#14); `make pin-digests` prints the digests.
 
 name: aegisnet
 
@@ -71,18 +58,9 @@ services:
     <<: *hardening
     # uid 999 in the image. Persistence is disabled below, so /data is never written.
     user: redis
-    # The password is expanded by a shell *inside* the container rather than by Compose into
-    # argv. Interpolating it here put the real secret on the service's command line, which is a
-    # strictly worse place than an environment variable: argv is readable from
-    # `/proc/<pid>/cmdline` by anything sharing the PID namespace, it is stored in the daemon's
-    # container config, and `docker inspect` prints it under `Cmd`. `redis-cli` warns about `-a`
-    # on a command line for the same reason.
-    #
-    # It does **not** stop `docker compose config` printing the password — that renders
-    # `environment:` too, so the value still appears there four times. Keeping secrets out of a
-    # rendered manifest is a different job, and this is not it. `exec` keeps redis as PID 1, so
-    # signals and shutdown are unchanged, and the value comes from the `environment:` entry
-    # below, which already carried it for the healthcheck.
+    # The password is expanded by a shell inside the container (`$$`), not by Compose into argv,
+    # where `/proc/<pid>/cmdline` and `docker inspect` would expose it. `exec` keeps redis as
+    # PID 1. `docker compose config` still prints the value, from `environment:` below.
     command:
       ["sh", "-c", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --save "" --appendonly no']
     healthcheck:
@@ -102,18 +80,14 @@ services:
     tmpfs:
       # Starlette rolls a multipart part over 1 MiB to disk here. Sized above
       # INGEST_MAX_BODY_BYTES so a legitimate upload cannot be refused by the tmpfs rather than
-      # by the cap. (It also used to hold dramatiq's Prometheus directory; dramatiq 2.x dropped
-      # Prometheus, so that half of the reason is gone and the upload is the whole of it.)
+      # by the cap.
       - /tmp:size=128m,mode=1777
     command:
       ["uvicorn", "aegisnet.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
     env_file: [.env]
     environment:
-      # A *runtime* variable, not a build argument. It used to be passed to the build and
-      # baked in through `ENV GIT_SHA=${GIT_SHA}`, which persists a build-time value into
-      # image metadata where `docker history` can read it — the shape SonarCloud rated a
-      # security finding twice in `backend/Dockerfile` (E-96, E-100). Passing it here keeps
-      # `/api/v1/meta/version` honest and lets one image serve any revision.
+      # A runtime variable, not a build argument: baked into the image it would be readable
+      # through `docker history` (see the LABEL note in backend/Dockerfile).
       GIT_SHA: ${GIT_SHA:-unknown}
       POSTGRES_HOST: db
       REDIS_HOST: redis
@@ -138,32 +112,23 @@ services:
       retries: 6
       start_period: 20s
 
-  # Dramatiq worker. Registers four actors — `import_dataset` (Chunk 4, ADR-014),
-  # `import_upload` (Chunk 6, ADR-016), `run_detectors` (Chunk 9, ADR-018) and
-  # `recompute_baselines` (Chunk 11, ADR-019) — plus the three the scheduler below sends:
-  # `scheduled_sweep`, `nightly_baselines` (ADR-020) and `nightly_retention` (ADR-033).
-  # The periodic ones are ordinary actors; only their sending is periodic, and this is the
-  # process that runs all seven. Its healthcheck is process-level liveness only and
-  # deliberately makes no readiness claim.
+  # Dramatiq worker. Runs all seven actors: `import_dataset` (ADR-014), `import_upload`
+  # (ADR-016), `run_detectors` (ADR-018), `recompute_baselines` (ADR-019), and the three the
+  # scheduler below sends — `scheduled_sweep`, `nightly_baselines` (ADR-020) and
+  # `nightly_retention` (ADR-033).
   worker:
     build:
       context: ./backend
       target: runtime
     <<: *hardening
     tmpfs:
-      # Kept, with a smaller claim than it used to make: this held dramatiq's per-process
-      # Prometheus counter files, and dramatiq 2.x has no Prometheus at all. A writable /tmp
-      # stays because the root filesystem is read-only and Python will use one — removing it on
-      # the strength of one `docker diff` would be trading a measurement for an assumption.
+      # A writable /tmp stays because the root filesystem is read-only and Python will use one;
+      # one clean `docker diff` is not reason enough to remove it.
       - /tmp:size=128m,mode=1777
     command: ["dramatiq", "aegisnet.workers.main", "--processes", "1", "--threads", "2"]
     env_file: [.env]
     environment:
-      # A *runtime* variable, not a build argument. It used to be passed to the build and
-      # baked in through `ENV GIT_SHA=${GIT_SHA}`, which persists a build-time value into
-      # image metadata where `docker history` can read it — the shape SonarCloud rated a
-      # security finding twice in `backend/Dockerfile` (E-96, E-100). Passing it here keeps
-      # `/api/v1/meta/version` honest and lets one image serve any revision.
+      # A runtime variable, not a build argument; see the api service.
       GIT_SHA: ${GIT_SHA:-unknown}
       POSTGRES_HOST: db
       REDIS_HOST: redis
@@ -186,27 +151,21 @@ services:
       start_period: 20s
 
   scheduler:
-    # periodiq: sends the three periodic actors (the ten-minute sweep, the nightly baseline
-    # recompute, the nightly retention prune) to the detection queue; the worker runs them
-    # (ADR-020, ADR-033). The retention message is sent every night whether or not
-    # RETENTION_ENABLED is on — the actor reads the setting, so the scheduler holds no opinion
-    # about it. It talks to Redis only, mounts nothing, and if it is down nothing periodic
-    # happens.
+    # periodiq: sends the ten-minute sweep, the nightly baseline recompute and the nightly
+    # retention prune to the detection queue; the worker runs them (ADR-020, ADR-033). Retention
+    # is sent whether or not RETENTION_ENABLED is on: the actor reads the setting. Redis only,
+    # mounts nothing; if it is down, nothing periodic happens.
     build:
       context: ./backend
       target: runtime
     <<: *hardening
     tmpfs:
-      # The same dramatiq import and nothing else; it only sends messages.
+      # Same reason as the worker's, sized smaller: it only sends messages.
       - /tmp:size=16m,mode=1777
     command: ["periodiq", "aegisnet.workers.main"]
     env_file: [.env]
     environment:
-      # A *runtime* variable, not a build argument. It used to be passed to the build and
-      # baked in through `ENV GIT_SHA=${GIT_SHA}`, which persists a build-time value into
-      # image metadata where `docker history` can read it — the shape SonarCloud rated a
-      # security finding twice in `backend/Dockerfile` (E-96, E-100). Passing it here keeps
-      # `/api/v1/meta/version` honest and lets one image serve any revision.
+      # A runtime variable, not a build argument; see the api service.
       GIT_SHA: ${GIT_SHA:-unknown}
       POSTGRES_HOST: db
       REDIS_HOST: redis
@@ -226,10 +185,9 @@ services:
       target: runtime
     <<: *hardening
     tmpfs:
-      # Insurance, and said plainly: seven hours of running wrote nothing here, because
-      # every page is force-dynamic and every fetch is no-store. But Next's file cache
-      # writes under this path and the case actions call revalidatePath, so being wrong
-      # would be a 500 in the middle of an analyst's workflow rather than a boot failure.
+      # Insurance: seven hours of running wrote nothing here (every page is force-dynamic, every
+      # fetch no-store), but Next's file cache writes under this path and the case actions call
+      # revalidatePath, so being wrong would be a 500 mid-workflow rather than a boot failure.
       - /app/.next/cache:size=64m,mode=1777
     environment:
       NODE_ENV: production

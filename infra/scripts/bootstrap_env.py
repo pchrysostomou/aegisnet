@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a local development-only .env from .env.example (decision F-1 / ADR-011).
+"""Generate a local development-only .env from .env.example (ADR-011).
 
 Every ``__REPLACE_ME__`` placeholder is replaced with a cryptographically random,
 URL-safe secret. The file is created with mode 0600 in the ``os.open`` call itself, so

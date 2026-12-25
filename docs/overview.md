@@ -50,5 +50,5 @@ make create-user EMAIL=admin@example.test ROLE=admin     # prompts for a passwor
 ```
 
 Then sign in at <http://127.0.0.1:3000>. [`demo-script.md`](demo-script.md) walks the same three
-minutes with measured timings, and [`STATUS.md`](STATUS.md) carries the evidence for every
-claim above.
+minutes with measured timings. [`STATUS.md`](STATUS.md) says what was verified and what was not,
+and the [evidence log](history/status-log.md#evidence) holds the evidence for every claim above.

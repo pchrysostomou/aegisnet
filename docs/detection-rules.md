@@ -1,6 +1,6 @@
 # Detection rules
 
-Status: **All five rules implemented (Milestone 2, Chunks 8, 10 and 11).** Every rule is a pure,
+Status: **All five rules implemented.** Every rule is a pure,
 versioned, parameterised function over a bounded event window (`backend/src/aegisnet/domain/detectors/`,
 ADR-017). This document is the specification each implementation and each labelled fixture is checked
 against; a parameter change is recorded here with the metric before and after (`docs/evaluation.md` §4).
@@ -150,7 +150,7 @@ as a burst rather than a trickle.
 | Base severity | 3 |
 | Window | 600 s |
 | Entity | `src_ip` (the source of the failures) |
-| Events considered | Suricata `alert` records whose signature or category contains one of the configured patterns, matched case-insensitively (`brute`, `login fail`, `authentication fail`, `auth fail`, `invalid user`, `failed password`, `password guess`, `privilege gain`). Suricata is the sensor of record for auth failures in Milestone 2: EVE does not carry HTTP status codes or SSH outcomes as promoted fields |
+| Events considered | Suricata `alert` records whose signature or category contains one of the configured patterns, matched case-insensitively (`brute`, `login fail`, `authentication fail`, `auth fail`, `invalid user`, `failed password`, `password guess`, `privilege gain`). Suricata is the sensor of record for auth failures: EVE does not carry HTTP status codes or SSH outcomes as promoted fields |
 | MITRE hint | T1110 Brute Force (informational only) |
 
 **Parameters** (`AuthBurstParams`):
@@ -190,7 +190,7 @@ hosts; the targets are aggregated per source so a spray is one alert, not two). 
 **Known limitations (version 1).** The rule sees what Suricata's ruleset labels; a service whose
 failures produce no signature is invisible to it. A slow attack under one failure per twelve
 seconds never bursts. Distributed attempts from many sources against one account are not
-correlated (each source is tallied alone; M3 correlation may group them by target).
+correlated (each source is tallied alone).
 
 ## D-003 DNS anomaly / possible tunnelling — implemented, version 1
 

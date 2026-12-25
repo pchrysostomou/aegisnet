@@ -121,7 +121,7 @@ same way.
 
 ## What is not built yet
 
-Milestone 5 is complete. **No call has been made from this repository to date** — every test
+The feature is complete. **No call has been made from this repository to date** — every test
 runs against committed fixtures through a mock transport, and the offline path is what a
 checkout without a key exercises. Turning it on takes `BRIEF_ENABLED=true` and a key, and
 nothing else in the project changes when you do.

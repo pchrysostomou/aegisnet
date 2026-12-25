@@ -4,7 +4,7 @@
 
 ## Evidence
 
-<!-- The tests that cover it, and the docs/STATUS.md evidence row(s) if this is chunk work. -->
+<!-- The tests that cover it, and how the change was verified: a command's output, a CI run. -->
 
 ## Checklist
 

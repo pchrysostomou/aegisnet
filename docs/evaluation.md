@@ -1,7 +1,7 @@
 # AegisNet — Safe Local Evaluation Plan
 
-Status: **T1, T2 and a first T3 lab run are present (Milestone 2, Chunks 12 – 14), and §10's
-rate limits measured under concurrency (Milestone 6, Chunk 26).** §8 is written by
+Status: **T1, T2 and a first T3 lab run are present, and §10's
+rate limits measured under concurrency.** §8 is written by
 `make eval` from the labelled cases and the benign synthetic corpus, both authored in this repository, and is
 pinned by a test. §9 records what the isolated Suricata lab (ADR-021) found when real sensor output met the
 same pipeline — including two defects that stopped D-003 and D-004 reading real data at all,
@@ -137,7 +137,7 @@ Every published number must be accompanied by: the command, the corpus sha256, t
 and the generator seed. `aegisnet eval-detectors` (ADR-020) emits the provenance line into §8 itself and a test
 pins the block to what the harness produces, so a hand-edited metric fails the suite rather than passing review.
 
-Since Chunk 27 (ADR-034) the line carries all four, and one more: **the commit the corpus was last changed in**.
+The line carries all four (ADR-034), and one more: **the commit the corpus was last changed in**.
 A content hash says *these are the right bytes*; a commit says *here is where to get them*, which is the question
 a reader actually has. It is the last commit to touch `backend/tests/fixtures/labelled/` or the corpus — not
 `HEAD`, which would go stale on the next unrelated push — and `tests/unit/test_provenance.py` asks git whether the
@@ -155,13 +155,12 @@ make eval-lab        # T3: ingest the sanitised capture, sweep it, print what fi
 make test-security   # the security-marked suite, including the lab's own policy tests
 ```
 
-The G-1 … G-8 gates above belong to the AI layer and arrive with it in Milestone 5;
+The G-1 … G-8 gates above belong to the AI layer, which shipped in v1.0.0;
 `make test-security` runs the security-marked tests that exist today.
 
 ## 7. Lab-run pre-flight checklist (T3)
 
-The steps are numbered L-0 … L-5. (They were E-0 … E-5 until Chunk 13; `docs/STATUS.md` numbers
-its evidence rows E-1, E-2, … and the two schemes were colliding on the same identifiers.)
+The steps are numbered L-0 … L-5.
 
 Ticked below as of the run recorded in §9 (2026-09-06). Every step except L-3 has an automated
 check; L-3 is an attestation, which no test can make on an operator's behalf.
@@ -301,9 +300,9 @@ are below, both are fixed (ADR-022), and the section ends with the same capture 
   the authentication burst** (12 failures inside a 120-second span, confidence 1.0). Neither
   shape was tuned to a threshold.
 
-### L-F1 — a flow record is stamped when it is emitted, not when it happened
+### A flow record is stamped when it is emitted, not when it happened (L-F1)
 
-**Defect, fixed in Chunk 14 ([ADR-022](adr/ADR-022-event-time-and-dns-direction.md)).
+**Defect, fixed before v1.0.0 ([ADR-022](adr/ADR-022-event-time-and-dns-direction.md)).
 Before the fix, D-004 could not see a real beacon.**
 
 The generator checked in every five seconds, twelve times, to its own port. Measured from
@@ -329,9 +328,9 @@ is filed under, and a test pins that. The generators had the same assumption ins
 they emitted `flow.start = when - age` — so both were corrected and the corpus and fixtures
 regenerated; the normalised event times did not move, which is why the §8 table did not either.
 
-### L-F2 — a real DNS request carries an `rcode`
+### A real DNS request carries an `rcode` (L-F2)
 
-**Defect, fixed in Chunk 14 ([ADR-022](adr/ADR-022-event-time-and-dns-direction.md)).
+**Defect, fixed before v1.0.0 ([ADR-022](adr/ADR-022-event-time-and-dns-direction.md)).
 Before the fix, D-003 could not read real DNS at all.**
 
 Suricata 8 writes EVE DNS **version 3**: one record per message, `type` of `request` or
@@ -353,7 +352,7 @@ path untested everywhere except the lab: the labelled cases are all v3, and the 
 is about four fifths v3 and one fifth v2, so both shapes stay covered the way a real fleet
 carries both sensor versions.
 
-### L-F3 — alert metadata is a configuration choice, not a given
+### Alert metadata is a configuration choice, not a given (L-F3)
 
 Not a defect; a fact worth writing down. An alert record carries its `flow` counters and its
 `http` block only when the sensor sets `eve-log.types.alert.metadata: yes`. The lab's first
@@ -365,11 +364,11 @@ operator pointing AegisNet at their own sensor should check the same key.
 
 The rule needs 24 sampled hours of outbound history before it will judge anything, and a
 capture is one hour long. Exercising it needs a lab that runs on a schedule across a day.
-`make lab-soak HOURS=24` is that mechanism, added in Chunk 32 — but a mechanism is not a
+`make lab-soak HOURS=24` is that mechanism, added after v1.0.0 — but a mechanism is not a
 measurement: nobody has run it, so D-005 is still the one rule the lab has never tested
 ([#12](https://github.com/pchrysostomou/aegisnet/issues/12)).
 
-### After the fixes (2026-09-06, Chunk 14)
+### After the fixes (2026-09-06)
 
 Both defects are fixed, the same capture re-run through the same rules:
 
@@ -399,7 +398,7 @@ Three things in particular a reader should not conclude from any table above:
 - **D-005 abstained in the September capture.** It had fewer than 24 sampled baseline hours. The November evaluation below exercises that gate on previously recorded real traffic.
 - **One capture is one configuration.** These numbers come from Suricata 8.0.6 with the lab's
   own three rules and alert metadata on. A different version, ruleset or eve-log configuration
-  can change what the pipeline receives — L-F3 above is exactly that, found by accident.
+  can change what the pipeline receives — the alert-metadata setting above is exactly that, found by accident.
 - **The rules were fixed against the data that broke them.** D-003 and D-004 now fire on the
   capture that exposed them, which is the weakest form of evidence there is. What would make it
   stronger is another capture, from another lab run, that nobody has looked at yet.
@@ -478,9 +477,9 @@ uv run --project backend --frozen python tools/compare_beacon_rules.py iot23 < c
 
 ---
 
-## 10. Rate limits under concurrency (2026-09-06, Chunk 26)
+## 10. Rate limits under concurrency (2026-09-06)
 
-`SECURITY.md` publishes four counted limits and two failure modes (Chunk 28 added three more — an upload deadline and two daily brief limits — none of which belongs in a suite that fires whole budgets at once; §10 covers the four that do). Until this chunk every one of them
+`SECURITY.md` publishes four counted limits and two failure modes (three more were added later — an upload deadline and two daily brief limits — none of which belongs in a suite that fires whole budgets at once; §10 covers the four that do). Until this measurement every one of them
 was asserted one request at a time, which is the wrong shape for the question: a fixed-window
 counter is only correct if its increment is atomic, and a serial test cannot tell an atomic
 `INCR` from a read-modify-write that has not raced yet.

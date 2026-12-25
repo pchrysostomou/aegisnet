@@ -1,6 +1,6 @@
-# AegisNet — Milestone 3 API additions
+# AegisNet — Incidents API (v1.0.0)
 
-Status: **Chunk 16 (incidents: list, detail, timeline, notes, status transitions) implemented.**
+Status: **Incidents (list, detail, timeline, notes, status transitions) implemented.**
 Conventions, the error envelope, auth and rate limits are those of
 [`api-milestone-1.md`](api-milestone-1.md). Permissions: `incidents.read` (viewer and above),
 `incidents.write` (analyst and above). The workflow itself is
@@ -85,7 +85,7 @@ words, and it is the one nothing rewrites (ADR-024).
 **`GET /api/v1/incidents/{id}/notes?limit=&cursor=`** — `incidents.read` · newest first,
 keyset-paginated, bodies in full.
 
-### Audit actions this milestone adds
+### Audit actions these routes write
 
 | Action | Result | Written when |
 | --- | --- | --- |
@@ -94,11 +94,11 @@ keyset-paginated, bodies in full.
 | `incident.note_added` | `success` | a note was written; detail carries `note_id` and `length`, never the text |
 | `rbac.denied` | `denied` | a viewer attempted any of the two write routes |
 
-## Acceptance criteria for the M3 API
+## Acceptance criteria
 
 - [x] Every new route has an explicit permission dependency — the route-enumeration test in `tests/security/test_rbac.py` covers all six.
 - [x] Every invalid transition returns `409` and is audit-logged as `denied` — `tests/integration/test_incident_routes.py`.
 - [x] RBAC: `viewer` receives `403` on all mutations — the matrix test runs every route against all four roles.
 - [x] Timeline entries are ordered, typed, and include the status changes made during the test — asserted over HTTP against the real router.
 - [x] Correlation is idempotent and unaffected by the new write path — `tests/db/test_incident_store.py` proves the `ON CONFLICT` still no-ops after `_append_one` was split out.
-- [x] A scripted multi-stage scenario produces exactly one incident with four alerts from four distinct rules — `make demo-scenario` (Chunk 17, ADR-025); asserted in `tests/detectors/test_demo_scenario.py`.
+- [x] A scripted multi-stage scenario produces exactly one incident with four alerts from four distinct rules — `make demo-scenario` (ADR-025); asserted in `tests/detectors/test_demo_scenario.py`.

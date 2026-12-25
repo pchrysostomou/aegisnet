@@ -37,7 +37,12 @@ jobs:
           echo "::add-mask::$token"
           export AEGISNET_LOAD_INGEST_TOKEN="$token"
           make load-test | tee "$RUNNER_TEMP/load-results"
-          grep -Eq '7 passed, [0-9]+ deselected' "$RUNNER_TEMP/load-results"
+          # All seven must run, so a skip fails this job too. Say so rather than exit 1 bare:
+          # on 2026-12-21 a skip with nothing broken read as an outage.
+          if ! grep -Eq '7 passed, [0-9]+ deselected' "$RUNNER_TEMP/load-results"; then
+            echo "::error title=Load tests::expected 7 passed; a skipped test fails this job too (reasons above)"
+            exit 1
+          fi
       - name: Remove the throwaway stack
         if: always()
         run: docker compose down --volumes

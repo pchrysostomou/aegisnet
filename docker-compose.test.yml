@@ -172,7 +172,8 @@ services:
       - /dev/null:/repo/.env:ro
     working_dir: /repo/backend
     networks: [stack]
-    command: ["pytest", "-m", "load"]
+    # `-rs` prints why a test skipped; the weekly job counts a skip as a failure.
+    command: ["pytest", "-m", "load", "-rs"]
 
 networks:
   # The running stack's network, created by `docker-compose.yml`. Declared external so this

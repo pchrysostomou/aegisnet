@@ -41,6 +41,7 @@ pytestmark = [pytest.mark.load, pytest.mark.security]
 
 READS = "/api/v1/incidents"
 WINDOW_SECONDS = 60
+LOGIN_WINDOW_SECONDS = 15 * 60  # `aegisnet.api.v1.auth.LOGIN_WINDOW_SECONDS`
 
 
 def _window(at: float) -> int:
@@ -55,6 +56,19 @@ async def _fire(
     started = _window(time.time())
     responses = await asyncio.gather(*(api.get(path, headers=headers) for _ in range(count)))
     return list(responses), started, _window(time.time())
+
+
+async def _room_in_window(window_seconds: int = WINDOW_SECONDS, room: float = 10) -> None:
+    """Wait for the next window unless at least `room` seconds are left in this one.
+
+    A burst that straddles a boundary is counted against two budgets, so an assertion about one
+    window would be measuring two: too few refusals, or more accepted than the limit. Only the
+    edge test crosses on purpose. Every other burst calls this first, which costs at most `room`
+    seconds and only when a boundary is that close.
+    """
+    left = window_seconds - (time.time() % window_seconds)
+    if left < room:
+        await asyncio.sleep(left + 0.1)
 
 
 @pytest.fixture
@@ -74,6 +88,7 @@ async def test_the_published_read_limit_is_the_limit_under_concurrency(
     limit = load_settings.rate_limit_read_per_min
     headers = {"Authorization": f"Bearer {token}"}
 
+    await _room_in_window()
     responses, started, ended = await _fire(api, READS, headers, int(limit * 1.5))
     if started != ended:
         pytest.skip("the burst crossed a window boundary; the edge has its own test")
@@ -94,6 +109,7 @@ async def test_a_refusal_says_what_it_is_and_when_to_come_back(
     limit = load_settings.rate_limit_read_per_min
     headers = {"Authorization": f"Bearer {token}"}
 
+    await _room_in_window()
     responses, _started, _ended = await _fire(api, READS, headers, limit + 20)
     refused = [r for r in responses if r.status_code == 429]
     assert refused, "the budget was not exhausted"
@@ -150,6 +166,7 @@ async def test_reads_and_writes_are_counted_apart(
     limit = load_settings.rate_limit_read_per_min
     headers = {"Authorization": f"Bearer {token}"}
 
+    await _room_in_window()
     responses, _s, _e = await _fire(api, READS, headers, limit + 10)
     assert any(r.status_code == 429 for r in responses), "the read budget was not exhausted"
 
@@ -171,6 +188,7 @@ async def test_login_fails_closed_when_its_budget_is_spent(
     limit = load_settings.rate_limit_login_per_15min
     body = {"email": "load-probe@example.test", "password": "not-the-password"}
 
+    await _room_in_window(LOGIN_WINDOW_SECONDS)
     try:
         responses = await asyncio.gather(
             *(api.post("/api/v1/auth/login", json=body) for _ in range(limit + 5))
@@ -236,6 +254,7 @@ async def test_the_ingest_request_limit_holds_when_the_budget_arrives_at_once(
     parallel, which is precisely the burst a read-modify-write counter would let through.
     """
     limit = load_settings.rate_limit_ingest_per_min
+    await _room_in_window()
     responses = await asyncio.gather(
         *(_post(api, ingest_token, ONE_LINE) for _ in range(int(limit * 1.5)))
     )
@@ -270,6 +289,7 @@ async def test_a_refused_ingest_leaves_nothing_spooled_behind(
     `ingest.write` only, so it could not have.
     """
     limit = load_settings.rate_limit_ingest_per_min
+    await _room_in_window()
     responses = await asyncio.gather(
         *(_post(api, ingest_token, ONE_LINE) for _ in range(limit + 10))
     )

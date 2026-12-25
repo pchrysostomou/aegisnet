@@ -22,7 +22,8 @@ All notable changes to AegisNet are recorded here. The format follows
   to pass. Every single-window burst in `tests/load/test_rate_limits.py` now starts with at least
   ten seconds left in its window and waits for the next one when a boundary is closer. The other
   five bursts had no guard at all, so on a boundary they would have failed rather than skipped.
-  The edge test still crosses a boundary on purpose.
+  The edge test still crosses a boundary on purpose. The load runner now passes `-rs`, so a skip
+  prints its reason, and the job names the failed check instead of ending on a bare exit code.
 
 ## [2.1.1] — 2026-11-29
 

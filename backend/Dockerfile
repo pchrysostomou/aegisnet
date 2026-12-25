@@ -21,7 +21,7 @@ ARG PY_IMAGE=python:3.12-slim-bookworm
 # and the build context in reach. It is the supply-chain hole that `--frozen` alone does not
 # close, and it is what SonarCloud's `docker:S8541` is about.
 #
-# Safe to require here, checked rather than assumed: of the 67 packages in `uv.lock`, the only
+# Safe to require here, checked rather than assumed: of the 71 packages in `uv.lock`, the only
 # one with no wheel is `aegisnet` itself, and both calls already pass `--no-install-project`, so
 # the project is never built either. `uv pip install --dry-run --no-build` resolves the whole
 # set for `x86_64-manylinux_2_28` and `aarch64-manylinux_2_28` — the CI runner and an Apple

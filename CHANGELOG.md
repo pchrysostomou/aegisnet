@@ -15,6 +15,15 @@ All notable changes to AegisNet are recorded here. The format follows
   `docs/repo-structure.md`, the README and the comments in `backend/Dockerfile` and
   `docker-compose.yml` now say so.
 
+### Fixed
+
+- The weekly load job failed on 2026-12-21 with nothing broken. The read-limit burst happened to
+  straddle a minute boundary, the test skipped as designed, and the job requires all seven tests
+  to pass. Every single-window burst in `tests/load/test_rate_limits.py` now starts with at least
+  ten seconds left in its window and waits for the next one when a boundary is closer. The other
+  five bursts had no guard at all, so on a boundary they would have failed rather than skipped.
+  The edge test still crosses a boundary on purpose.
+
 ## [2.1.1] — 2026-11-29
 
 The incident queue now pairs the case number with its title, shows the severity distribution for the current page and reflows into a single-column list on small screens. Case navigation links directly to alerts, the timeline, the brief and notes. The sign-in page, inventory and audit trail share the new visual design.

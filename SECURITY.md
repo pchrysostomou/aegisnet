@@ -5,7 +5,7 @@ machine under `docker compose` and binds to loopback; no deployment beyond that 
 This document describes the controls in the current release and how to verify them. `THREAT_MODEL.md` carries the threat catalogue this
 maps to. The API contract is `docs/api-milestone-1.md` together with the additions in
 `docs/api-milestone-2.md` (detections), `docs/api-milestone-3.md` (incidents) and
-`docs/api-milestone-5.md` (briefs and the Markdown export); Milestone 4 is the dashboard and
+`docs/api-milestone-5.md` (briefs and the Markdown export); the dashboard
 added no routes.
 
 ## Reporting a vulnerability
@@ -206,7 +206,7 @@ terminates TLS in front of the API.
   named Docker volume shared by the `api` and `worker` services and nothing else.
 - Per-line caps (length, nesting depth, key and item counts), the line budget per batch,
   and the sanitiser that strips control characters from anything that can reach a log or
-  a screen are unchanged from Chunks 3 and 4.
+  a screen are unchanged since ingest was first built.
 - Dataset imports accept a registered dataset id only, never a path.
 
 ## The isolated lab
@@ -249,16 +249,11 @@ and §9 records what the first run found.
   quickstart sends credentials as headers and never relies on the cookie.
 - Password reset, multi-factor authentication, session listing, per-user token revocation
   from the API, user administration over HTTP. **Exponential login backoff is no longer on
-  this list** — it arrived in Chunk 29 and is described above.
-- Image **digest** pinning. Kept as minor tags deliberately, because at the time nothing here
-  bumped a digest and pinning without an updater stops security patches arriving; the image
-  scan is the compensating control and `THREAT_MODEL.md` R-10 records what it does not cover.
-  `.github/dependabot.yml` supplied that updater from Chunk 32 — for the datastore images too,
-  once its `docker` ecosystem was given `/` and not only the two Dockerfile directories — until
-  2026-12-25, when it was removed because the project is finished. Nothing here bumps a digest
-  any more, so the original argument holds again; revisiting it was [#14](https://github.com/pchrysostomou/aegisnet/issues/14).
+  this list** — it arrived before v1.0.0 and is described above.
+- Image **digest** pinning. Base images are pinned by minor tag on purpose, with the image scan as
+  the compensating control; `THREAT_MODEL.md` R-10 gives the reasoning and what the scan does not cover.
   Read-only container filesystems are **no longer** on this list either — every service has
-  one since Chunk 30 (T-5.1).
+  had one since v1.0.0 (T-5.1).
 - Any outbound integration: no Perplexity call has ever been made.
 
 ## Verification

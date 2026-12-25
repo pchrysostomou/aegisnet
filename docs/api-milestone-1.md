@@ -1,21 +1,23 @@
-# AegisNet — API Surface for Milestone 1
+# AegisNet — Core API: conventions, auth, ingest, assets and events (v1.0.0)
 
-Scope: **Milestone 1 only** — foundation, ingest, normalization, asset inventory, event read.
-No detectors, no incidents, no AI in M1. Status: **implemented in Chunks 3 – 6.** The later
-milestones' contracts (`api-milestone-2.md`, `-3.md`, `-5.md`) build on the conventions, error
-envelope, auth and rate limits set out here.
+Scope: foundation, ingest, normalization, asset inventory, event read. Status: **implemented.**
+Detectors and alerts ([`api-milestone-2.md`](api-milestone-2.md)), incidents
+([`api-milestone-3.md`](api-milestone-3.md)), and briefs with the Markdown export
+([`api-milestone-5.md`](api-milestone-5.md)) have their own contracts, which build on the
+conventions, error envelope, auth and rate limits set out here.
 Last updated: 2026-09-06
 
 Base path: `/api/v1`. All responses `application/json`. All request bodies validated with Pydantic v2
 (`model_config = ConfigDict(extra="forbid")` on every DTO).
 
-## Auth model in M1
+## Auth model
 
-M1 ships the *minimum viable* auth so ingest is never anonymous; full RBAC hardening lands in M6.
+Ingest is never anonymous. The credential model and the full permission matrix are in
+[`SECURITY.md`](../SECURITY.md).
 
 - `Authorization: Bearer <jwt>` for user endpoints (HS256, 15 min; ADR-016).
 - `X-Ingest-Token: <token>` for ingest endpoints (service tokens, `ingest_service` role; may also read `/meta/version`).
-- Roles present from M1: `admin`, `analyst`, `viewer`, `ingest_service`. Every route declares a required
+- Roles: `admin`, `analyst`, `viewer`, `ingest_service`. Every route declares a required
   permission via a FastAPI dependency; there is no implicit-allow path.
 
 ## Standard error shape
@@ -32,7 +34,7 @@ M1 ships the *minimum viable* auth so ingest is never anonymous; full RBAC harde
 ```
 No stack traces, no SQL, no internal paths (T-2.7). `correlation_id` matches the server log entry.
 
-## Rate limits (M1 defaults, Redis-backed)
+## Rate limits (defaults, Redis-backed)
 
 | Endpoint group | Limit |
 |---|---|
@@ -144,7 +146,7 @@ assets rejected with `409 network_overlap`; `tags` max 20 items, each ≤32 char
 **`DELETE /api/v1/assets/{asset_id}`** — `admin` · soft delete (`is_active=false`); historical links preserved.
 **`POST /api/v1/assets/bulk`** — `admin` · array of assets (max 500) for seeding, atomic.
 **`GET /api/v1/assets/resolve?ip=192.0.2.10`** — `viewer`+ · returns the matching asset or `{"matched": false}` using
-most-specific-CIDR-wins. Exists so detector/asset-resolution behaviour is testable through the API in M1.
+most-specific-CIDR-wins. Exists so detector/asset-resolution behaviour is testable through the API.
 
 ### Events (read-only)
 
@@ -169,25 +171,19 @@ Returns promoted columns plus a **redaction-aware** `payload`. `payload` is incl
 receives promoted columns only. Response includes `X-Query-Duration-ms` for the latency NFR.
 
 **`GET /api/v1/events/{event_id}`** — `analyst`+ · single event with full validated payload.
-**`GET /api/v1/events/stats`** — `viewer`+ · counts by `event_type` and by hour over the requested window; powers the M1 sanity dashboard.
+**`GET /api/v1/events/stats`** — `viewer`+ · counts by `event_type` and by hour over the requested window.
 
-### Audit (present from M1, read-only)
+### Audit (read-only)
 
 **`GET /api/v1/audit`** — `admin` · paginated, filters `action`, `actor`, `result`, date range. No mutation endpoints exist.
 
 ---
 
-## Not in Milestone 1
-
-`/detections/*`, `/alerts/*`, `/incidents/*`, `/incidents/{id}/brief`, `/incidents/{id}/report.md`, and all
-Perplexity-related routes are specified in later milestones. They are intentionally absent from the M1 OpenAPI
-document so the milestone gate is unambiguous.
-
-## Acceptance criteria for the M1 API
+## Acceptance criteria
 
 - [x] OpenAPI docs generated and reachable at `/docs` (disabled when `ENV=production`) — `tests/integration/test_meta.py`.
-- [x] Every route has an explicit permission dependency; a test enumerates routes and fails on any route without one — `tests/security/test_rbac.py` (Chunk 6).
-- [x] Posting the committed synthetic sample twice yields identical stored-event counts (idempotency test) — `tests/db/test_ingest_store.py`, `make demo-ingest` twice (Chunk 4).
-- [x] Oversized body, oversized line, deep JSON, and traversal attempts all return `4xx` and are audit-logged — an oversized body is refused with `413` and audited as `ingest.refused` (Chunk 6); an oversized line or deep JSON becomes a reject row with a reason code inside an audited batch (Chunk 4); a traversal attempt in `dataset_id` is refused with `422` by validation and audited as `ingest.refused` naming the field, never the value (Chunk 7, `tests/integration/test_ingest_routes.py`).
-- [x] `GET /api/v1/assets/resolve` returns the most specific CIDR match under an overlapping-network fixture — `tests/db/test_asset_store.py` (Chunk 5), `tests/integration/test_asset_routes.py` (Chunk 6).
-- [x] `viewer` cannot read `events[].payload`; `analyst` can. Asserted in the RBAC matrix test — `tests/security/test_rbac.py`, `tests/integration/test_event_routes.py` (Chunk 6).
+- [x] Every route has an explicit permission dependency; a test enumerates routes and fails on any route without one — `tests/security/test_rbac.py`.
+- [x] Posting the committed synthetic sample twice yields identical stored-event counts (idempotency test) — `tests/db/test_ingest_store.py`, `make demo-ingest` twice.
+- [x] Oversized body, oversized line, deep JSON, and traversal attempts all return `4xx` and are audit-logged — an oversized body is refused with `413` and audited as `ingest.refused`; an oversized line or deep JSON becomes a reject row with a reason code inside an audited batch; a traversal attempt in `dataset_id` is refused with `422` by validation and audited as `ingest.refused` naming the field, never the value (`tests/integration/test_ingest_routes.py`).
+- [x] `GET /api/v1/assets/resolve` returns the most specific CIDR match under an overlapping-network fixture — `tests/db/test_asset_store.py`, `tests/integration/test_asset_routes.py`.
+- [x] `viewer` cannot read `events[].payload`; `analyst` can. Asserted in the RBAC matrix test — `tests/security/test_rbac.py`, `tests/integration/test_event_routes.py`.

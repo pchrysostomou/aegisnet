@@ -15,7 +15,7 @@ system: every address is from an RFC 1918 or RFC 5737 range and every name is un
 
 ## How a file gets imported
 
-The import API (`POST /api/v1/ingest/import`, Chunk 4) accepts a **dataset id** from
+The import API (`POST /api/v1/ingest/import`) accepts a **dataset id** from
 [`registry.yml`](registry.yml) and nothing else. The registered relative path is resolved
 under this directory; a symlink anywhere in it, a `..` component, an absolute path, a
 missing or non-regular file, or a sha256 that differs from the registered one each refuse

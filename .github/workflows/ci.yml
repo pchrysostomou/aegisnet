@@ -4,17 +4,13 @@
 # infra/scripts/bootstrap_env.py inside the runner, holds random throwaway values, and is
 # discarded with the runner. No repository or organisation secret is read anywhere here.
 #
-# Every action runs on the Node 24 runtime: GitHub removes Node 20 from hosted runners on
-# 2026-09-16, and the earlier majors would stop executing on that date. Actions are pinned
-# by major tag where the publisher still moves one; astral-sh/setup-uv stopped publishing
-# major tags at v8 and is pinned to an exact release tag instead. Pinning by commit digest
-# is tracked with decision F-5 alongside the container base images.
+# Every action runs on the Node 24 runtime. Actions are pinned by major tag where the publisher
+# still moves one; astral-sh/setup-uv stopped publishing major tags at v8 and is pinned to an
+# exact release tag instead. Pinning by commit digest is tracked with the container base images
+# (THREAT_MODEL.md R-10).
 #
-# Nothing here runs on a tag: the triggers are branch pushes and pull requests, so `git push
-# --tags` starts no workflow. A tag is therefore only as verified as the commit under it, which
-# is why `docs/RELEASE_CHECKLIST.md` requires CI to be green on the exact commit being tagged,
-# and why `docs/STATUS.md` records that it was (E-95 for v1.0.0). That is a procedure where a
-# `tags:` trigger would be an enforcement; the procedure is what exists today.
+# Nothing here runs on a tag, so a tag is only as verified as the commit under it: that is why
+# `docs/RELEASE_CHECKLIST.md` requires CI to be green on the exact commit being tagged.
 
 name: ci
 
@@ -175,10 +171,9 @@ jobs:
         run: docker compose -f docker-compose.test.yml --profile db down --volumes --remove-orphans
 
   stack:
-    # The Milestone 1 gate as stated in ADR-011: `make bootstrap && docker compose up
-    # --build` reaches healthy from a clean clone, then `make migrate` brings the schema
-    # to head. Every service has a healthcheck, so `--wait` only returns once all six
-    # report healthy.
+    # The fresh-clone gate from ADR-011: `make bootstrap && docker compose up --build`
+    # reaches healthy from a clean clone, then `make migrate` brings the schema to head.
+    # Every service has a healthcheck, so `--wait` only returns once all six report healthy.
     name: stack · compose up --build reaches healthy, migrate
     runs-on: ubuntu-latest
     needs: [backend, frontend, manifests, migrations]
@@ -275,8 +270,6 @@ jobs:
           grep -q 'post_ingest_sweep_queued' worker.log
           grep -q 'scheduled_sweep@detection' scheduler.log
           grep -q 'nightly_baselines@detection' scheduler.log
-          # The third one. The step's name said "all three" before this line existed,
-          # which is a green check asserting something it never looked at.
           grep -q 'nightly_retention@detection' scheduler.log
 
       - name: Queue a detection sweep over HTTP and watch the worker record every rule
@@ -313,13 +306,10 @@ jobs:
         run: docker compose down --volumes --remove-orphans
 
   lab:
-    # T-5.5's running half. Every other lab assertion holds the manifests to what they
-    # *declare* — internal network, documentation addresses, no published port — and a file can
-    # be wrong in a way a file cannot detect: Docker could attach a default route anyway, or
-    # the host-side bridge address could answer. `make lab-preflight` has always been able to
-    # ask a running container, and until Chunk 30 nothing ran it except an operator who
-    # remembered to. It is cheap enough not to have been left out: only the lab *target* comes
-    # up, which builds from this project's own runtime image, and Suricata is never pulled.
+    # T-5.5's running half. The policy tests hold the lab manifest to what it *declares*; a
+    # file cannot detect a default route Docker attaches anyway, or a host-side bridge address
+    # that answers, so this asks a running container (ADR-037). Only the lab *target* comes up,
+    # built from this project's own runtime image, and Suricata is never pulled.
     name: lab · the isolation is asked of a running container
     runs-on: ubuntu-latest
     steps:
@@ -356,11 +346,9 @@ jobs:
         run: docker compose -f infra/lab/docker-compose.lab.yml --profile lab down --volumes --remove-orphans
 
   e2e:
-    # The Milestone 4 gate: a real browser against a real stack. The unit tests cannot reach
-    # what this covers — that hostile log content renders inert in a browser, that a viewer is
-    # drawn no control, and that the workflow reaches the API. Chunk 20's own defect (a
-    # non-function export from a "use server" module) passed tsc, ESLint, vitest and
-    # `next build`, and only this job's kind of test caught it.
+    # A real browser against a real stack (ADR-028). The unit tests cannot reach what this
+    # covers: that hostile log content renders inert in a browser, that a viewer is drawn no
+    # control, and that the workflow reaches the API.
     name: e2e · playwright against the running stack
     runs-on: ubuntu-latest
     needs: [stack]

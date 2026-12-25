@@ -1,4 +1,4 @@
-# AegisNet lab rules (Milestone 2, Chunk 13; ADR-021).
+# AegisNet lab rules (ADR-021).
 #
 # Alert-only by construction. Every rule below starts with the `alert` action; `drop`,
 # `reject` and `rejectsrc` are IPS actions and a test asserts that no rule in this file

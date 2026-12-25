@@ -10,21 +10,21 @@ project directory; pointing it at the repository root makes the package unbuilda
 
 ## What this package contains
 
-The whole application, Milestones 1 – 6:
+The whole application:
 
 - `config.py` — settings with `SecretStr` secrets that refuse to load while any value is
   still a `.env.example` placeholder outside the test environment
 - `logging.py` — JSON logging, correlation IDs, secret scrubbing, control-character
   neutralisation for untrusted content
 - `api/errors.py` — one error envelope for every failure, with no internals disclosed; a
-  rejected `dataset_id` on the import route is audited with the field name only (Chunk 7)
+  rejected `dataset_id` on the import route is audited with the field name only
 - `api/v1/health.py` — `/healthz` liveness and `/readyz` readiness, where readiness means
   PostgreSQL and Redis reachability and nothing else
-- `api/v1/meta.py` — `/api/v1/meta/version` (requires `meta.read` since Chunk 6)
+- `api/v1/meta.py` — `/api/v1/meta/version` (requires `meta.read`)
 - `adapters/db/engine.py`, `adapters/cache` — the async PostgreSQL engines (two statement
   budgets, one per workload) and the async Redis client, limiter and token denylist
 - `adapters/db/models.py` — SQLAlchemy 2.0 models for all twenty-one tables: the nine
-  Milestone 1 tables plus the detection, incident and brief tables (revisions 0003 – 0005)
+  tables of the baseline revision (0001) plus the detection, incident and brief tables (revisions 0003 – 0005)
 - `adapters/db/migrations/` — the Alembic environment and revisions, shipped inside the
   package so the runtime image can run `alembic upgrade head` (ADR-012); `alembic.ini`
   at this directory's root points here and carries no URL
@@ -77,7 +77,7 @@ The whole application, Milestones 1 – 6:
 - `api/deps.py` — the deny-by-default `require(permission)` dependency, rate-limit
   dependencies, the `AppServices` container the routes read from; `api/schemas.py` — the
   request and response DTOs; `api/v1/auth.py`, `ingest.py`, `assets.py`, `events.py`,
-  `audit.py` — the Milestone 1 routes
+  `audit.py` — the core routes (`docs/api-milestone-1.md`)
 - `adapters/db/auth_store.py`, `adapters/db/audit_store.py` — the SQL user, refresh-token,
   service-token and audit stores; `adapters/cache/rate_limiter.py` — fixed-window limiter
   and access-token denylist on Redis; `adapters/files/spool.py`, `adapters/files/ndjson.py` — the capped upload spool and

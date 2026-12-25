@@ -10,7 +10,7 @@ requests are welcome; the rules below keep the repository honest about what work
 - **No real telemetry in the tree.** Captures and sensor output are ignored by git;
   fixtures use RFC 1918 / RFC 5737 addresses and `example.test` names only.
 - **Claims need evidence.** A change that says something works points at the test or the
-  `docs/STATUS.md` evidence row that shows it. `STATUS.md`, `CHANGELOG.md` and
+  [evidence log](docs/history/status-log.md#evidence) row that shows it. `STATUS.md`, `CHANGELOG.md` and
   `THREAT_MODEL.md` are updated in the same change as the code, not afterwards.
 
 ## Workflow

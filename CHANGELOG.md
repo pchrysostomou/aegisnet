@@ -10,6 +10,17 @@ All notable changes to AegisNet are recorded here. The format follows
 
 - The README opens with the project's status: complete and no longer maintained. Dependencies
   are frozen, so a new advisory against a pinned version is expected rather than a regression.
+- The documentation reads from outside the project. `docs/STATUS.md` is a one-page summary of what
+  was built, what was measured and what was not; the working log it used to be moved unchanged to
+  `docs/history/status-log.md`, with a key to its vocabulary, because the ADRs and this changelog
+  cite its evidence rows. The README is a landing page of about 3,300 words instead of 7,700: its
+  capability table became a list that links to where each part is explained, and its container
+  notes and three diagrams moved to `ARCHITECTURE.md`. The living documents and the comments in
+  the Compose file, Dockerfiles, Makefile and workflows no longer use internal work labels
+  (chunk, milestone, evidence and decision numbers), and each reason is written once and pointed
+  to: digest pinning in `THREAT_MODEL.md` R-10, the Security-tab alerts in ADR-038. The lab's
+  comments named pre-flight steps by the identifiers they had before the rename to L-0 … L-5, and
+  now use the current ones. `docs/adr/` has an index.
 
 ### Removed
 

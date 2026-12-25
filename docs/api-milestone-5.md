@@ -1,6 +1,6 @@
-# AegisNet — Milestone 5 API additions
+# AegisNet — Investigation briefs and Markdown export API (v1.0.0)
 
-Status: **Chunks 23 and 24 implemented — investigation briefs (generate, list, read one
+Status: **Implemented — investigation briefs (generate, list, read one
 version) and the deterministic Markdown export.**
 Conventions, the error envelope, auth and rate limits are those of
 [`api-milestone-1.md`](api-milestone-1.md). Permissions: `briefs.read` (viewer and above),
@@ -158,6 +158,3 @@ make export REF=AEG-2026-0001 > case.md # the case, as the document above
 Both go through the same services the routes do. `export` writes the document to stdout rather
 than through the CLI's usual JSON wrapper, because the point of it is the bytes: running it
 twice on an unchanged case produces two identical files.
-
-(The delivery plan wrote these as `INCIDENT=`; the repository's neighbouring case-scoped targets
-all use `REF=`, and these match them.)

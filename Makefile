@@ -1,9 +1,8 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/sh
 
-# Targets are added by the commit that introduces the thing they operate on, so this file
-# never advertises a command that cannot work yet. Seed and demo targets arrive with the
-# chunks that introduce them.
+# A target is added by the commit that introduces the thing it operates on, so this file never
+# advertises a command that cannot work yet.
 
 COMPOSE ?= docker compose
 UV ?= uv
@@ -34,11 +33,9 @@ bootstrap-force: ## Regenerate .env, overwriting the existing file
 # These run natively via uv and need no containers, so they work before the stack builds.
 
 backend-install: ## Install the backend's locked dependency set
-	@# Deliberately without `--no-build`, which the image builds and CI do carry. This is the
-	@# *local* install, and a macOS x86_64 Python (Rosetta, platform tag macosx-10.9-x86_64) has
-	@# no wheel here: `uv.lock` ships argon2-cffi-bindings only as macosx_11_0_arm64, so
-	@# `--no-build` refuses outright. The flag is a supply-chain guard on what ships, and what
-	@# ships is built on Linux, where every one of the 67 packages has a manylinux wheel.
+	@# Deliberately without `--no-build`, which the image builds and CI carry: `uv.lock` has no
+	@# argon2-cffi-bindings wheel for an x86_64 macOS Python (Rosetta), so it would refuse there.
+	@# The flag guards what ships, and that is built on Linux, where every dependency has a wheel.
 	cd $(BACKEND) && $(UV) sync --frozen
 
 # ruff covers the backend, the generators in tools/ and the lab's preflight; lint-imports
@@ -111,16 +108,14 @@ compose-config: require-env ## Validate and render every Compose manifest withou
 build: require-env ## Build the api, worker and web images
 	$(COMPOSE) build
 
-# The Milestone 1 gate from ADR-011: `make bootstrap && make up`. Every service has a
+# The fresh-clone gate from ADR-011: `make bootstrap && make up`. Every service has a
 # healthcheck, so --wait returns only once all six report healthy (or fails after the
 # timeout, printing which dependency did not come up).
 up: require-env ## Build if needed, start the stack and wait until every service is healthy
 	@# The database volume is named after the compose project, so it outlives a checkout. Its
 	@# roles were created by infra/postgres/init/01_roles.sh on first initialisation and that
 	@# script never runs again — so a volume from an earlier .env keeps the *old* passwords, and
-	@# the only symptom is asyncpg saying "password authentication failed for user
-	@# aegisnet_migrator" several steps later, in `make migrate`. Found by the fresh-clone
-	@# reproduction in Chunk 31, which is exactly the kind of thing that criterion exists for.
+	@# the only symptom is `make migrate` failing with "password authentication failed".
 	@if docker volume inspect aegisnet_db_data >/dev/null 2>&1; then \
 		echo "note: reusing the existing aegisnet_db_data volume."; \
 		echo "      Its database roles come from the .env that was in force when it was created."; \
@@ -169,10 +164,10 @@ test-db: require-env ## Run the database suite against an ephemeral PostgreSQL 1
 
 ## ---------------------------------------------------------------- datasets
 
-# The Milestone 1 demo path (ADR-014): import the registered synthetic corpus through the
-# api image. Runs synchronously and prints the finished batch; a second run stores zero
-# new events and reports every line as a duplicate. MODE=async enqueues it for the worker
-# instead and prints the batch id to poll with `make batch ID=<uuid>`.
+# Imports the registered synthetic corpus through the api image (ADR-014). Runs synchronously
+# and prints the finished batch; a second run stores zero new events and reports every line as
+# a duplicate. MODE=async enqueues it for the worker instead and prints the batch id to poll
+# with `make batch ID=<uuid>`.
 DATASET ?= synthetic-benign-baseline-01
 LABEL ?= demo-run
 MODE ?= sync
@@ -183,7 +178,7 @@ demo-ingest: require-env ## Ingest the registered synthetic corpus (DATASET=, LA
 batch: require-env ## Show an ingest batch by id (ID=<uuid>)
 	$(COMPOSE) run --rm api python -m aegisnet.cli batch $(ID)
 
-# Upserts the lab inventory by hostname from samples/assets/$(SEED).yml (Chunk 5, ADR-015).
+# Upserts the lab inventory by hostname from samples/assets/$(SEED).yml (ADR-015).
 SEED ?= lab-assets
 seed: require-env ## Seed the asset inventory (SEED=lab-assets)
 	$(COMPOSE) run --rm api python -m aegisnet.cli seed-assets $(SEED)
@@ -202,11 +197,9 @@ LAB_LIMIT ?= 500
 SCENARIOS ?= benign,auth,sweep,beacon,bulk,dns
 HOURS ?= 24
 
-# L-0 is proved from inside a running container, not read off the manifest. Two checks,
-# because the first one alone is not enough: `internal: true` removes the default route,
-# but Docker normally still puts the subnet's first address on the host side of the bridge,
-# and a container can reach that with no default route at all. The lab disables it
-# (`inhibit_ipv4`); this target confirms the result by trying to connect.
+# L-0 is proved from inside a running container, not read off the manifest: `internal: true`
+# removes the default route, but the host side of the bridge can still answer. The lab
+# disables that (`inhibit_ipv4`, ADR-021); this target confirms it by trying to connect.
 lab-preflight: ## L-0/L-1: prove the lab network is internal, unreachable from a container, and holds only lab containers
 	@$(LAB) up -d --build target >/dev/null
 	@echo "L-0 network:"
@@ -223,18 +216,12 @@ lab-traffic: ## Generate the shaped lab traffic (SCENARIOS=benign,auth,sweep,bea
 	$(LAB) run --rm generator python /lab/generate.py --scenarios $(SCENARIOS)
 
 lab-soak: require-env ## Collect a day of lab traffic so D-005 can be exercised (HOURS=24)
-	@# D-005 is the one rule that has never judged real traffic, and no single lab run can change
-	@# that however many packets it generates: the rule abstains until an asset has `min_samples`
-	@# (24) *sampled hours* behind it, so the constraint is wall-clock, not volume. That is why
-	@# `docs/evaluation.md` §9 records D-005 as correctly abstaining rather than as measured.
-	@#
-	@# This is the missing mechanism, not a measurement. It really does take a day: run it under
-	@# `nohup` or in a terminal you can leave, then `make lab-sanitize && make eval-lab`. Read §9
-	@# before believing anything it produces — one lab is not a network.
-	@#
-	@# Deliberately no `$$(MAKE)` recursion: GNU make runs a line containing `$$(MAKE)` even under
-	@# `-n`, so a recursive version could not be dry-run without starting the lab. Found the hard
-	@# way while writing this.
+	@# D-005 abstains until an asset has `min_samples` (24) *sampled hours* behind it, so the
+	@# constraint is wall-clock, not volume. It really does take a day: run it under `nohup`,
+	@# then `make lab-sanitize && make eval-lab`, and read `docs/evaluation.md` §9 before
+	@# believing anything it produces — one lab is not a network.
+	@# Deliberately no `$$(MAKE)` recursion: GNU make runs such a line even under `-n`, so a
+	@# recursive version could not be dry-run without starting the lab.
 	@echo "soaking the lab for $(HOURS) hours; D-005 needs 24 sampled hours before it will judge"
 	$(LAB) up -d --build --force-recreate target suricata
 	@hour=0; \
@@ -247,10 +234,8 @@ lab-soak: require-env ## Collect a day of lab traffic so D-005 can be exercised 
 	  done
 	@echo "soak done; exporting"
 	$(LAB) stop suricata
-	@# The echo above said "exporting" and nothing exported: the capture stayed inside the
-	@# sensor's volume, so `make lab-sanitize` would have read whatever `infra/lab/out/eve.json`
-	@# happened to hold from an earlier run — or refused, finding nothing. Same body as
-	@# `lab-export`, inline rather than recursive for the reason given above.
+	@# Same body as `lab-export`, inline rather than recursive for the reason given above.
+	@# Without it `make lab-sanitize` would read a stale `infra/lab/out/eve.json`, or nothing.
 	@mkdir -p infra/lab/out
 	$(LAB) cp suricata:/capture/eve.json $(LAB_CAPTURE)
 	@$(LAB) cp suricata:/capture/suricata.log infra/lab/out/suricata.log 2>/dev/null || true
@@ -300,9 +285,9 @@ test-security: ## Run the security-marked tests (compose policy, payload limits,
 
 ## ---------------------------------------------------------------- users and tokens
 
-# Users and ingest service tokens are created through the api image (Chunk 6, ADR-016).
+# Users and ingest service tokens are created through the api image (ADR-016).
 # The password never appears in argv: it is prompted without echo on a terminal, or read
-# from a pipe (`printf '%s\n' "$$PW" | make create-user EMAIL=... ROLE=admin`). A service
+# from a pipe (`printf '%s\n' "$PW" | make create-user EMAIL=... ROLE=admin`). A service
 # token is printed exactly once and stored only as a sha256 hash.
 ROLE ?= analyst
 TTL_DAYS ?= 90
@@ -348,7 +333,7 @@ run-detectors: require-env ## Run every detection rule over [FROM, TO) (MODE=syn
 	$(COMPOSE) run --rm api python -m aegisnet.cli run-detectors --from $(FROM) --to $(TO) --mode $(MODE)
 
 # The baseline job behind D-005 (ADR-019): one asset_baselines row per asset with outbound
-# history in the last WINDOW_DAYS. Chunk 12 schedules it; until then run it by hand.
+# history in the last WINDOW_DAYS. The scheduler also runs it nightly (ADR-020).
 WINDOW_DAYS ?= 7
 recompute-baselines: require-env ## Summarise each asset's outbound history into asset_baselines (WINDOW_DAYS=7, MODE=sync|async)
 	$(COMPOSE) run --rm api python -m aegisnet.cli recompute-baselines --window-days $(WINDOW_DAYS) --mode $(MODE)
@@ -357,10 +342,9 @@ gen-scenario: ## Regenerate samples/scenarios/multi-stage-01 from its fixed seed
 	python3 tools/gen_demo_scenario.py
 	@echo "update the sha256 in samples/registry.yml, then run: make eval"
 
-demo-scenario: require-env ## The M3 story end to end: one host, four rules, one escalated case
-	@# Everything the acceptance criterion asks for, in the order an operator would do it:
-	@# the assets exist, a week of history teaches D-005 what normal is, the attack hour is
-	@# swept, and correlation turns what the rules found into cases.
+demo-scenario: require-env ## The multi-stage scenario end to end: one host, four rules, one escalated case
+	@# In the order an operator would do it: the assets exist, a week of history teaches D-005
+	@# what normal is, the attack hour is swept, and correlation turns the findings into cases.
 	$(COMPOSE) run --rm api python -m aegisnet.cli seed-assets demo-scenario
 	$(COMPOSE) run --rm api python -m aegisnet.cli import-dataset demo-scenario-multi-stage-01 \
 	  --source-label demo-scenario
@@ -389,26 +373,20 @@ incident: require-env ## Show one incident by case number or id (REF=AEG-2026-00
 
 load-test: require-env ## Drive the running stack's rate limits under concurrency
 	@# Opt-in and never part of `make test`: it spends real budgets against the real Redis the
-	@# stack is using, and cleans them up afterwards. Needs `make up` first — it joins that
-	@# stack's network rather than starting one — and the two e2e credentials in the
-	@# environment, the same ones the browser suite uses.
-	@#
-	@# AEGISNET_LOAD_INGEST_TOKEN is optional and covers the two ingest limits, which were
-	@# asserted one request at a time until Chunk 32. Without it those two skip and the other
-	@# five still run: `make create-service-token NAME=load-probe` mints one.
+	@# stack is using, and cleans them up afterwards. Needs `make up` first (it joins that
+	@# stack's network) and the two e2e credentials the browser suite uses. Without the optional
+	@# AEGISNET_LOAD_INGEST_TOKEN the two ingest-limit tests skip and the other five still run:
+	@# `make create-service-token NAME=load-probe` mints one.
 	@test -n "$$AEGISNET_E2E_ANALYST" || { echo "set AEGISNET_E2E_ANALYST and AEGISNET_E2E_ANALYST_PASSWORD"; exit 1; }
 	@test -n "$$AEGISNET_LOAD_INGEST_TOKEN" || echo "note: AEGISNET_LOAD_INGEST_TOKEN unset; the two ingest limit tests will skip"
 	$(COMPOSE) -f docker-compose.test.yml --profile load run --rm loadtests
 
 db-roles: require-env ## Create any role a running database predates (restarts db; keeps data)
 	@# `infra/postgres/init/01_roles.sh` runs only when PostgreSQL initialises an empty data
-	@# directory, so a deployment that predates a new role never gets one — the variable is in
-	@# .env and the role does not exist. The script is idempotent (every CREATE ROLE is
-	@# guarded), so re-running it is the documented upgrade step (ADR-033).
-	@#
-	@# `up -d db` first: a container started before the variable existed does not have it in
-	@# its environment, and `exec` reads the running container's. This recreates the container
-	@# against the same volume, so no data moves.
+	@# directory, so a deployment that predates a new role never gets one. The script is
+	@# idempotent, so re-running it is the documented upgrade step (ADR-033). `up -d db` first,
+	@# so the container has the new variable; it is recreated against the same volume, so no
+	@# data moves.
 	$(COMPOSE) up -d db
 	$(COMPOSE) exec db /docker-entrypoint-initdb.d/01_roles.sh
 
@@ -419,9 +397,8 @@ retention: require-env ## Show what the retention policy would remove (APPLY=1 r
 
 export: require-env ## Write one case out as Markdown (REF=AEG-2026-0001, > case.md)
 	@# Deterministic: the same case produces the same bytes, so two exports can be diffed.
-	@# `@`-prefixed because three documents teach `make export REF=… > case.md`, and make echoes
-	@# an unprefixed recipe line to *stdout* — so the docker command landed as the first line of
-	@# the exported Markdown. `demo-script.md` even says "show the top of the file".
+	@# `@`-prefixed because the docs teach `make export REF=… > case.md`, and make echoes an
+	@# unprefixed recipe line to *stdout*, which would put the docker command in the Markdown.
 	@$(COMPOSE) run --rm --no-TTY api python -m aegisnet.cli export $(REF)
 
 test-correlation: ## The correlation and incident suites: the grouping policy, the workflow, the API
@@ -455,8 +432,8 @@ eval: ## Score the rules (T1/T2) and correlation on the scenario; refresh docs/e
 gen-synthetic: ## Regenerate samples/synthetic/benign-baseline-01 from its fixed seed
 	python3 tools/gen_synthetic_eve.py --seed 20260905 --events 2000
 
-# Decision F-5: images are pinned by minor tag, not digest. This prints the digests to paste
-# into docker-compose.yml when F-5 is applied; it does not edit any file.
+# Images are pinned by minor tag, not digest (THREAT_MODEL.md R-10). This prints the digests
+# for anyone who decides otherwise; it does not edit any file.
 pin-digests: ## Print manifest-list digests for the pinned base images
 	@for image in postgres:16-alpine redis:7-alpine python:3.12-slim-bookworm node:22-alpine \
 	              ghcr.io/astral-sh/uv:python3.12-bookworm-slim; do \

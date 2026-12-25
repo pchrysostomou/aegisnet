@@ -1,6 +1,6 @@
 %YAML 1.1
 ---
-# AegisNet lab — Suricata in IDS mode only (ADR-021, docs/evaluation.md §7 E-4).
+# AegisNet lab — Suricata in IDS mode only (ADR-021, docs/evaluation.md §7 L-4).
 #
 # This file is deliberately small. It is not a tuned production configuration; it is the
 # least configuration that reads one container interface, applies the lab's own rules and

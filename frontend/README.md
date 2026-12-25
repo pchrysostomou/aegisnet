@@ -1,10 +1,9 @@
 # AegisNet — analyst dashboard
 
-Next.js App Router, React 19, TypeScript. Built in Milestone 4 and extended in Milestone 5
-(the brief panel and the Markdown export); the decision it rests on is
+Next.js App Router, React 19, TypeScript. The decision it rests on is
 [ADR-026](../docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md).
 
-## What is here today (Chunks 18 – 20 and 24)
+## What is here today
 
 - **Sign in and sign out.** The API's access token and refresh cookie are kept in this app's own
   `HttpOnly` cookies. The browser never holds a credential and never learns the API's address.
@@ -12,7 +11,7 @@ Next.js App Router, React 19, TypeScript. Built in Milestone 4 and extended in M
   minimum severity and open-only, paginated by the API's keyset cursor.
 - **The boundary**: `src/lib/api/schemas.ts` restates the API's DTOs as zod schemas and every
   response is parsed before a component sees it.
-- **The case view** (Chunk 19): the linked alerts, the timeline, and the notes analysts wrote.
+- **The case view**: the linked alerts, the timeline, and the notes analysts wrote.
   An analyst also gets a status control — offering exactly the moves the API listed in
   `allowed_transitions`, never a list computed here — and a note form. A viewer gets neither,
   and is told why.
@@ -20,9 +19,9 @@ Next.js App Router, React 19, TypeScript. Built in Milestone 4 and extended in M
   a small markdown grammar parsed straight into React elements. No HTML string is produced
   anywhere, so hostile markdown cannot become markup. No links and no images, on purpose.
 
-- **The asset inventory** and the **admin-only audit viewer** (Chunk 20).
-- **The investigation brief panel** (Chunk 24,
-  [ADR-032](../docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md)): the
+- **The asset inventory** and the **admin-only audit viewer**.
+- **The investigation brief panel**
+  ([ADR-032](../docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md)): the
   summary, claims, recommendations and sources of the newest brief, with every uncited external
   claim tagged `UNVERIFIED` and the committed offline sample labelled as not-a-model. Model
   prose goes through `SafeMarkdown` like an analyst's note. Only an analyst is offered the
@@ -33,7 +32,7 @@ Next.js App Router, React 19, TypeScript. Built in Milestone 4 and extended in M
   with a line saying why.
 - **The Markdown export**: `/incidents/[id]/report.md` is a route handler in this app, not a
   link to the API. The browser never learns the API's address, so the bytes come through here.
-- **A browser suite** (Chunk 20, [ADR-028](../docs/adr/ADR-028-a-browser-suite-for-what-the-other-tests-cannot-see.md)):
+- **A browser suite** ([ADR-028](../docs/adr/ADR-028-a-browser-suite-for-what-the-other-tests-cannot-see.md)):
   twenty-one Playwright tests against a running stack, covering what the unit tests cannot —
   a stored payload rendering inert, a viewer offered no control, keyboard operation, a brief
   generated and shown as the offline sample it is, and one case exported twice to the same bytes.

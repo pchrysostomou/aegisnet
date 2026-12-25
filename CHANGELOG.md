@@ -6,6 +6,11 @@ All notable changes to AegisNet are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The README opens with the project's status: complete and no longer maintained. Dependencies
+  are frozen, so a new advisory against a pinned version is expected rather than a regression.
+
 ### Removed
 
 - `.github/dependabot.yml`. The project is finished, so the grouped update pull requests it

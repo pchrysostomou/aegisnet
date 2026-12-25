@@ -5,6 +5,10 @@
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
+> **Status: complete.** AegisNet is finished and no longer maintained. The last release is
+> [v2.1.1](https://github.com/pchrysostomou/aegisnet/releases/tag/v2.1.1). Dependencies are no
+> longer updated, so a new advisory against a pinned version is expected, not a regression.
+
 A self-hosted, **defensive-only** platform for ingesting network security telemetry
 (Suricata EVE JSON), detecting suspicious behaviour with deterministic heuristics,
 correlating findings into incidents, and producing evidence-based investigation briefs for

@@ -34,7 +34,6 @@ aegisnet/
 ├── .hadolint.yaml  .sonarcloud.properties  .gitattributes  .gitignore  .dockerignore
 │
 ├── .github/
-│   ├── dependabot.yml                 four ecosystems, grouped weekly, majors on their own
 │   ├── pull_request_template.md
 │   ├── ISSUE_TEMPLATE/                bug report, "a claim is wrong", and a config that routes
 │   │                                  anything exploitable to private reporting

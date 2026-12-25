@@ -8,7 +8,8 @@
 # Base images are pinned by minor version and stay that way: decision F-5, re-examined in
 # Chunk 30 and kept, because at the time nothing in this repository bumped a digest, so pinning
 # without an updater would freeze the images and stop security patches arriving. Chunk 32's
-# `.github/dependabot.yml` is that updater, so half the reason has expired (issue #14). The compensating control
+# `.github/dependabot.yml` was that updater until it was removed on 2026-12-25, when the project
+# was finished, so the reason holds again (issue #14). The compensating control
 # is the `images` job in .github/workflows/security.yml and the record is residual risk R-10.
 # `make pin-digests` prints the digests for anyone who decides otherwise.
 

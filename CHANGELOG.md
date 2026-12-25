@@ -4,6 +4,17 @@ All notable changes to AegisNet are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Removed
+
+- `.github/dependabot.yml`. The project is finished, so the grouped update pull requests it
+  opened every Monday would only pile up unmerged. Dependabot *alerts* are a repository setting,
+  not this file, and are unaffected. With no updater, R-10's original reason for keeping base
+  images on tags holds again; `SECURITY.md`, `THREAT_MODEL.md`, `docs/STATUS.md`,
+  `docs/repo-structure.md`, the README and the comments in `backend/Dockerfile` and
+  `docker-compose.yml` now say so.
+
 ## [2.1.1] — 2026-11-29
 
 The incident queue now pairs the case number with its title, shows the severity distribution for the current page and reflows into a single-column list on small screens. Case navigation links directly to alerts, the timeline, the brief and notes. The sign-in page, inventory and audit trail share the new visual design.

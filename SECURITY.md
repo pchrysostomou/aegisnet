@@ -253,9 +253,10 @@ and §9 records what the first run found.
 - Image **digest** pinning. Kept as minor tags deliberately, because at the time nothing here
   bumped a digest and pinning without an updater stops security patches arriving; the image
   scan is the compensating control and `THREAT_MODEL.md` R-10 records what it does not cover.
-  `.github/dependabot.yml` has since become that updater — for the datastore images too, once
-  its `docker` ecosystem was given `/` and not only the two Dockerfile directories — so the
-  decision now rests on inertia rather than on that argument — revisiting it is [#14](https://github.com/pchrysostomou/aegisnet/issues/14).
+  `.github/dependabot.yml` supplied that updater from Chunk 32 — for the datastore images too,
+  once its `docker` ecosystem was given `/` and not only the two Dockerfile directories — until
+  2026-12-25, when it was removed because the project is finished. Nothing here bumps a digest
+  any more, so the original argument holds again; revisiting it was [#14](https://github.com/pchrysostomou/aegisnet/issues/14).
   Read-only container filesystems are **no longer** on this list either — every service has
   one since Chunk 30 (T-5.1).
 - Any outbound integration: no Perplexity call has ever been made.

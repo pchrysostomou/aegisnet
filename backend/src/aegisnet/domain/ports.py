@@ -10,6 +10,7 @@ domain) holds in both directions (ADR-014). The ingest service writes through
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final, Protocol
@@ -545,6 +546,12 @@ class IncidentFilter:
 
 
 class IncidentStore(Protocol):
+    def exclusive(self) -> AbstractAsyncContextManager[None]:
+        """Held for a whole correlation run, so that runs take turns. Whether to open a case is
+        a question about what is already there; two runs asking it at once would both be told
+        that nothing is, and one of them would open a case with no alert in it."""
+        ...
+
     async def open_case(
         self,
         incident: NewIncident,

@@ -13,7 +13,8 @@ The case number comes from a sequence rather than from a count, because two runs
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
@@ -49,6 +50,7 @@ from aegisnet.domain.ports import (
 )
 
 CASE_SEQUENCE = "incident_case_seq"
+CORRELATION_LOCK = 0x41454749  # "AEGI": any constant will do, as long as nothing else uses it
 _CLOSED = tuple(status.value for status in sorted(CLOSED_STATUSES, key=lambda s: s.value))
 
 
@@ -100,6 +102,15 @@ def _entry(row: IncidentTimelineEntry) -> TimelineEntryRecord:
 class SqlIncidentStore:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = session_factory
+
+    @asynccontextmanager
+    async def exclusive(self) -> AsyncIterator[None]:
+        """An advisory lock tied to its own transaction, so PostgreSQL releases it when the run
+        ends however it ends, a killed worker included. Waiting is bounded by the statement
+        timeout of the engine the caller chose."""
+        async with self._sessions() as session, session.begin():
+            await session.execute(select(func.pg_advisory_xact_lock(CORRELATION_LOCK)))
+            yield
 
     async def open_case(
         self,

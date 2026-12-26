@@ -8,6 +8,7 @@ described by its newest alerts alone.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,7 @@ from aegisnet.domain.ports import (
     NewTimelineEntry,
 )
 from aegisnet.services.correlation_service import CorrelationService
+from aegisnet.workers import actors
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
 
@@ -109,6 +111,33 @@ async def test_a_case_that_grows_in_a_later_run_keeps_everything_it_already_knew
     assert grown.severity == 5
     assert grown.severity_rationale["escalated"] is True
     assert grown.title == f"4 rules on {HOST}: D-001, D-002, D-004, D-005"
+
+
+async def test_runs_that_start_together_take_turns_and_open_one_case(sessions) -> None:  # type: ignore[no-untyped-def]
+    """A scheduled sweep and a post-ingest sweep may finish at the same moment. Each run asks
+    whether the host has an open case; asked together, both would hear no."""
+    alerts = SqlAlertStore(sessions)
+    await alerts.create_many([_alert("D-001", 0), _alert("D-002", 5)], NOW)
+    runs = [CorrelationService(SqlIncidentStore(sessions), alerts) for _ in range(4)]
+
+    outcomes = await asyncio.gather(*(r.correlate(T0, T0 + timedelta(hours=1)) for r in runs))
+
+    assert sum(outcome.cases_opened for outcome in outcomes) == 1
+    [case] = (await SqlIncidentStore(sessions).list(IncidentFilter(limit=10))).items
+    detail = await SqlIncidentStore(sessions).get(case.id)
+    assert detail is not None and len(detail.alert_ids) == 2
+
+
+async def test_a_sweep_in_the_worker_files_what_it_raised(
+    sessions, db_settings, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(actors, "get_settings", lambda: db_settings)
+    await SqlAlertStore(sessions).create_many([_alert("D-001", 0)], NOW)
+
+    await actors.run_sweep(T0, T0 + timedelta(hours=1))
+
+    [case] = (await SqlIncidentStore(sessions).list(IncidentFilter(limit=10))).items
+    assert case.title == f"D-001 on {HOST}"
 
 
 # ---------------------------------------------------------------- an alert that goes on (ADR-039)

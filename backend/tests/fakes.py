@@ -4,8 +4,10 @@ the real FastAPI app. The routes under test are the production routes; only the 
 
 from __future__ import annotations
 
+import asyncio
 import math
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -691,9 +693,15 @@ class FakeIncidentStore:
         self.timeline: dict[UUID, list[TimelineEntryRecord]] = {}
         self.notes: dict[UUID, list[NoteRecord]] = {}
         self.ordinal = 0
+        self._turn = asyncio.Lock()
         self._alert_store = alert_store
         """Where the linked alerts come from on a detail; ``None`` means the detail carries
         their ids only, which is all the correlation tests ever look at."""
+
+    @asynccontextmanager
+    async def exclusive(self) -> AsyncIterator[None]:
+        async with self._turn:
+            yield
 
     async def open_case(
         self,

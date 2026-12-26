@@ -13,10 +13,11 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import Connection, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from aegisnet.adapters.db.engine import not_migrated
 from aegisnet.adapters.db.models import ALL_TABLES, Base
 from aegisnet.config import Settings
 from aegisnet.domain import enums
@@ -187,6 +188,24 @@ async def test_uuid_and_timestamp_defaults_are_server_generated(app_engine: Asyn
     assert row.tags == []
     assert row.is_active is True
     assert row.created_at.tzinfo is not None
+
+
+@pytest.mark.parametrize(
+    ("statement", "expected"),
+    [
+        ("SELECT 1 FROM no_such_table", True),
+        ("SELECT no_such_column FROM users", True),
+        ("SELECT NULL::no_such_type", True),
+        ("SELECT 1 / 0", False),
+    ],
+)
+async def test_a_table_that_is_not_there_is_told_from_every_other_error(
+    app_engine: AsyncEngine, statement: str, expected: bool
+) -> None:
+    async with app_engine.connect() as connection:
+        with pytest.raises(DBAPIError) as refused:
+            await connection.execute(text(statement))
+    assert not_migrated(refused.value) is expected
 
 
 def test_downgrade_to_base_leaves_nothing_behind(db_settings: Settings, migrated: Config) -> None:

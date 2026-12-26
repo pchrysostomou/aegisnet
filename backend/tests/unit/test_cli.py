@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from aegisnet.cli import EXIT_FAILED, EXIT_USAGE, build_parser, main
 from aegisnet.domain.enums import AuditResult, BriefSource, BriefStatus
@@ -122,6 +123,29 @@ def test_a_stack_that_is_not_running_is_one_line_and_not_a_traceback(
         assert main(argv) == EXIT_FAILED
     answer = json.loads(capsys.readouterr().out)
     assert answer["error"].startswith(f"{missing} cannot be reached")
+
+
+@pytest.mark.parametrize(("sqlstate", "one_line"), [("42703", True), ("23505", False)])
+def test_a_database_without_this_versions_tables_says_what_to_run(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sqlstate: str,
+    one_line: bool,
+) -> None:
+    from aegisnet import cli
+
+    def _raise(*_: object) -> int:
+        raise DBAPIError("SELECT mfa_salt FROM users", {}, SimpleNamespace(sqlstate=sqlstate))
+
+    monkeypatch.setattr(cli, "get_settings", lambda: make_settings(secret_key=TEST_SECRET_KEY))
+    monkeypatch.setattr(cli, "dispatch", _raise)
+    if not one_line:  # a fault of the program keeps its traceback
+        with pytest.raises(DBAPIError):
+            main(["users"])
+        return
+    assert main(["users"]) == EXIT_FAILED
+    said = json.loads(capsys.readouterr().out)["error"]
+    assert "make migrate" in said and "mfa_salt" not in said
 
 
 # ---------------------------------------------------------------- the report export

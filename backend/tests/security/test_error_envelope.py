@@ -203,6 +203,29 @@ def test_a_store_that_is_not_there_is_a_service_unavailable(
         assert told not in response.text
 
 
+def test_tables_of_another_version_are_named_and_nothing_of_the_statement_is(
+    app: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """After an update without `make migrate`. Whoever runs the stack has to know it, and the
+    name of the table that was asked for is no part of that."""
+
+    class _NoSuchTable:
+        sqlstate = "42P01"
+
+    @app.get("/_test/not-migrated")
+    async def _ask() -> None:
+        raise DBAPIError("SELECT … FROM users", {"secret": "value"}, _NoSuchTable())
+
+    with caplog.at_level("ERROR"):
+        response = client.get("/_test/not-migrated")
+
+    assert response.status_code == 503 and int(response.headers["retry-after"]) >= 1
+    assert _error(response.json())["code"] == "database_not_migrated"
+    assert "users" not in response.text and "secret" not in response.text
+    (record,) = [r for r in caplog.records if r.getMessage() == "database_not_migrated"]
+    assert record.__dict__["remedy"] == "make migrate"
+
+
 def test_every_other_database_error_is_still_a_generic_500(
     app: FastAPI, client: TestClient
 ) -> None:

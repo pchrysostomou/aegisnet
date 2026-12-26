@@ -37,6 +37,16 @@ TAKES_NOBODY: Final = ("08", "53300", "57P03")
 connection is taken, or it is starting or stopping. A wrong password is not one of them."""
 
 
+NOT_MIGRATED: Final = frozenset({"42P01", "42703", "42704"})
+"""The SQLSTATE of a table, a column and a type that does not exist. Every statement is written
+from the models, so one of these says that the tables are another version's, or not there yet."""
+
+
+def not_migrated(error: BaseException) -> bool:
+    """Whether the database refused a statement because nobody has run `make migrate`."""
+    return getattr(getattr(error, "orig", None), "sqlstate", None) in NOT_MIGRATED
+
+
 def _connect(dialect: Dialect, _record: object, args: Any, options: Any) -> Any:
     """What goes wrong on the way to a connection arrives as several unrelated types, some from
     the socket and some from the driver. Everything above has to know one thing (ADR-042)."""

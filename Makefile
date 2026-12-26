@@ -126,6 +126,8 @@ up: require-env ## Build if needed, start the stack and wait until every service
 	$(COMPOSE) up --build --detach --wait --wait-timeout 240
 	@echo "api:  http://127.0.0.1:8000/healthz  /readyz  /docs"
 	@echo "web:  http://127.0.0.1:3000/"
+	@$(COMPOSE) exec -T api alembic current 2>/dev/null | grep -q '(head)' || \
+		echo "next: make migrate, because the database does not have this version's tables yet"
 
 down: ## Stop the stack and remove the database volume
 	$(COMPOSE) down --volumes --remove-orphans

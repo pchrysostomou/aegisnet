@@ -22,7 +22,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as NoFreeConnectionError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from aegisnet.adapters.db.engine import DatabaseUnreachableError
+from aegisnet.adapters.db.engine import DatabaseUnreachableError, not_migrated
 from aegisnet.adapters.files.registry import (
     ChecksumMismatchError,
     DatasetNotFoundError,
@@ -59,6 +59,7 @@ from aegisnet.services.event_read_service import EventNotFoundError, EventQueryE
 from aegisnet.services.incident_service import IncidentNotFoundError
 from aegisnet.services.ingest_service import BatchNotFoundError, IngestLimitExceededError
 from aegisnet.services.report_service import ReportIncidentNotFoundError
+from aegisnet.version import schema_revision
 
 logger = get_logger(__name__)
 
@@ -165,19 +166,32 @@ STATEMENT_TIMEOUT_SQLSTATE: Final = "57014"
 
 async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """A statement the database gave up on is a `503`, not a `500`, and so is one whose
-    connection was lost.
+    connection was lost, or that found the tables of another version.
 
     Every other driver error keeps the generic 500 path, delegated to explicitly rather than
     re-raised so nothing depends on middleware ordering. The distinction is worth drawing
     because each means something else to the caller: a cancelled statement is a query that asked
     for too much, so a narrower one may work; a lost connection says to send the same one again;
-    and anything else is a fault that no repetition will cure.
+    missing tables wait for whoever runs AegisNet; and anything else is a fault that no
+    repetition will cure.
 
     Nothing about the statement reaches the response or the log line. The engine is built with
     `hide_parameters=True`, so the bound values are not in the exception's string form either.
     """
     if getattr(exc, "connection_invalidated", False):
         return await unreachable_handler(request, exc)
+    if not_migrated(exc):
+        logger.error(
+            "database_not_migrated",
+            extra={**_where(request), "expected": schema_revision(), "remedy": "make migrate"},
+            exc_info=exc,
+        )
+        return _respond(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "database_not_migrated",
+            "The database does not have this version's tables yet.",
+            headers={"Retry-After": "30"},
+        )
     sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
     if sqlstate != STATEMENT_TIMEOUT_SQLSTATE:
         return await unhandled_exception_handler(request, exc)

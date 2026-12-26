@@ -65,6 +65,7 @@ import yaml
 from pydantic import ValidationError
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
+from sqlalchemy.exc import DBAPIError
 
 from aegisnet.adapters.cache import redis_client
 from aegisnet.adapters.db import engine as db_engine
@@ -1238,6 +1239,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_FAILED
     except (RedisConnectionError, RedisTimeoutError) as error:
         _emit({"error": f"Redis cannot be reached ({type(error).__name__})."})
+        return EXIT_FAILED
+    except DBAPIError as error:
+        if not db_engine.not_migrated(error):
+            raise
+        _emit(
+            {"error": "The database does not have this version's tables yet. Run `make migrate`."}
+        )
         return EXIT_FAILED
     except ValidationError as error:
         _emit({"error": "invalid input", "details": error.errors(include_url=False)})

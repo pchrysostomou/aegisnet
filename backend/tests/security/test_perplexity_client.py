@@ -144,6 +144,7 @@ def test_the_model_is_told_what_the_filter_will_refuse() -> None:
         "Never put a link, an address, an e-mail, a telephone number or a command",
         "Name only the tokens, rules and case number that are in the packet.",
         "cannot show who owns an address",
+        "names, in the same sentence, the measurement it rests on.",
         'begin every sentence of "detail" with',
         "Before a case may be closed something has to be confirmed.",
     ):

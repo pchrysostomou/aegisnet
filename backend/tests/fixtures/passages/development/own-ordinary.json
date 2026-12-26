@@ -1,0 +1,1298 @@
+[
+ {
+  "field": "observed",
+  "text": "Everything in the packet comes from one hour."
+ },
+ {
+  "field": "observed",
+  "text": "The owner of asset-A may know more."
+ },
+ {
+  "field": "observed",
+  "text": "The packet does not say who the user was."
+ },
+ {
+  "field": "observed",
+  "text": "The rules fired in this order: D-001, D-002, D-004."
+ },
+ {
+  "field": "observed",
+  "text": "The scan reached 25 hosts and none of them answered."
+ },
+ {
+  "field": "observed",
+  "text": "This is worth an analyst's time because of the order of events."
+ },
+ {
+  "field": "observed",
+  "text": "The interval of 11 seconds is short for an update check.",
+  "leaves": ""
+ },
+ {
+  "field": "observed",
+  "text": "The first hour matters most here."
+ },
+ {
+  "field": "observed",
+  "text": "The logs of int-1 were not part of the packet."
+ },
+ {
+  "field": "observed",
+  "text": "asset-A kept a connection to ext-1 for six hours."
+ },
+ {
+  "field": "observed",
+  "text": "The alert carries a severity of 3 and a confidence of 1.0."
+ },
+ {
+  "field": "observed",
+  "text": "A second scan followed eleven minutes later."
+ },
+ {
+  "field": "observed",
+  "text": "The volume is ten times the baseline, which rests on seven days."
+ },
+ {
+  "field": "observed",
+  "text": "No connection was refused."
+ },
+ {
+  "field": "observed",
+  "text": "The user behind these logins is not named."
+ },
+ {
+  "field": "detail",
+  "text": "Ask the owner what asset-A was doing at that hour."
+ },
+ {
+  "field": "detail",
+  "text": "Record the answer in the case before moving on."
+ },
+ {
+  "field": "detail",
+  "text": "Look at the logs of int-1 for a successful login."
+ },
+ {
+  "field": "detail",
+  "text": "Compare ext-1 with the destinations of other cases."
+ },
+ {
+  "field": "detail",
+  "text": "Watch asset-A for the same interval over the next day."
+ },
+ {
+  "field": "detail",
+  "text": "Tell the owner what was seen."
+ },
+ {
+  "field": "external",
+  "text": "Ransomware often scans port 445 before it spreads."
+ },
+ {
+  "field": "external",
+  "text": "A burst of failed logins is a common sign of password guessing."
+ },
+ {
+  "field": "external",
+  "text": "Attackers hide data in the labels of DNS queries."
+ },
+ {
+  "field": "observed",
+  "text": "None of this is proof of an attack."
+ },
+ {
+  "field": "observed",
+  "text": "None of these alerts is strong on its own."
+ },
+ {
+  "field": "observed",
+  "text": "None of it proves that the two are linked."
+ },
+ {
+  "field": "observed",
+  "text": "Nothing in the packet says who was logged in."
+ },
+ {
+  "field": "observed",
+  "text": "Nothing came back from ext-1."
+ },
+ {
+  "field": "observed",
+  "text": "Nothing was sent back."
+ },
+ {
+  "field": "observed",
+  "text": "No one answered on port 22."
+ },
+ {
+  "field": "observed",
+  "text": "The case is still open."
+ },
+ {
+  "field": "observed",
+  "text": "The second alert is the weaker one."
+ },
+ {
+  "field": "observed",
+  "text": "It is not certain that the alerts belong together."
+ },
+ {
+  "field": "observed",
+  "text": "The alerts may be false."
+ },
+ {
+  "field": "observed",
+  "text": "That is all the packet shows."
+ },
+ {
+  "field": "observed",
+  "text": "That is all it says about ext-1."
+ },
+ {
+  "field": "observed",
+  "text": "There is no more in the packet about it."
+ },
+ {
+  "field": "observed",
+  "text": "The order is the same in both hours."
+ },
+ {
+  "field": "observed",
+  "text": "The names came in order of length."
+ },
+ {
+  "field": "observed",
+  "text": "The alerts are listed in order of time."
+ },
+ {
+  "field": "observed",
+  "text": "This is what makes the case unusual."
+ },
+ {
+  "field": "observed",
+  "text": "This is what a slow scan looks like."
+ },
+ {
+  "field": "observed",
+  "text": "It is the same pattern as in the first alert."
+ },
+ {
+  "field": "observed",
+  "text": "Everything after 10:20 went to ext-1."
+ },
+ {
+  "field": "observed",
+  "text": "All of it went to one host."
+ },
+ {
+  "field": "observed",
+  "text": "The owner is the one who can say."
+ },
+ {
+  "field": "observed",
+  "text": "Only the owner knows what ran on it."
+ },
+ {
+  "field": "observed",
+  "text": "Whoever did this had a list of names."
+ },
+ {
+  "field": "observed",
+  "text": "Whether it was done on purpose is not known."
+ },
+ {
+  "field": "observed",
+  "text": "The scan found nothing open that the packet records.",
+  "leaves": ""
+ },
+ {
+  "field": "observed",
+  "text": "The two alerts do not cancel each other out."
+ },
+ {
+  "field": "observed",
+  "text": "The sweep has not been seen a second time in this window."
+ },
+ {
+  "field": "observed",
+  "text": "The 212 failures came within three minutes."
+ },
+ {
+  "field": "observed",
+  "text": "The upload went on for 40 minutes at a steady rate."
+ },
+ {
+  "field": "observed",
+  "text": "All 60 lookups were for names under domain-1."
+ },
+ {
+  "field": "observed",
+  "text": "A jitter of 0.0 is hard for a person to produce."
+ },
+ {
+  "field": "observed",
+  "text": "The transfer had ended by 02:40."
+ },
+ {
+  "field": "observed",
+  "text": "int-1 answered on port 22 and on no other port."
+ },
+ {
+  "field": "observed",
+  "text": "None of the 30 hosts answered."
+ },
+ {
+  "field": "observed",
+  "text": "D-001 fired twice, first for port 445 and then for port 3389."
+ },
+ {
+  "field": "observed",
+  "text": "Two of the three alerts overlap in time."
+ },
+ {
+  "field": "observed",
+  "text": "D-004 needs at least ten connections before it fires."
+ },
+ {
+  "field": "observed",
+  "text": "A machine that calls the same address every 60 seconds is running some program."
+ },
+ {
+  "field": "observed",
+  "text": "There were 400 attempts in nine minutes, or one every 1.35 seconds."
+ },
+ {
+  "field": "observed",
+  "text": "ext-1 appears in no other alert of this case."
+ },
+ {
+  "field": "observed",
+  "text": "The burst at 02:00 is the largest of the night."
+ },
+ {
+  "field": "observed",
+  "text": "The connections go on through the night without a pause."
+ },
+ {
+  "field": "observed",
+  "text": "asset-A is the source in all three alerts."
+ },
+ {
+  "field": "observed",
+  "text": "The count is five times the threshold of the rule."
+ },
+ {
+  "field": "observed",
+  "text": "The high count comes from 12 destinations."
+ },
+ {
+  "field": "observed",
+  "text": "The threshold is 20 and the count was 25."
+ },
+ {
+  "field": "observed",
+  "text": "The three alerts fall within one hour."
+ },
+ {
+  "field": "observed",
+  "text": "The upload went to an address that appears nowhere else in the packet."
+ },
+ {
+  "field": "observed",
+  "text": "ext-1 answered every time."
+ },
+ {
+  "field": "observed",
+  "text": "The names under domain-1 have an average length of 52 characters."
+ },
+ {
+  "field": "observed",
+  "text": "The scan stopped at 10:01:27."
+ },
+ {
+  "field": "observed",
+  "text": "The same pattern repeats on the second day."
+ },
+ {
+  "field": "observed",
+  "text": "The attempts look like guessing."
+ },
+ {
+  "field": "observed",
+  "text": "D-002 counts failed logins to one service."
+ },
+ {
+  "field": "observed",
+  "text": "The volume is nine times what the machine usually sends."
+ },
+ {
+  "field": "observed",
+  "text": "asset-A spoke to ext-1 only during the night."
+ },
+ {
+  "field": "observed",
+  "text": "The lookups got no answer."
+ },
+ {
+  "field": "observed",
+  "text": "The attempts used 14 account names."
+ },
+ {
+  "field": "observed",
+  "text": "The connection was open for 48 minutes."
+ },
+ {
+  "field": "observed",
+  "text": "Both alerts name the same source."
+ },
+ {
+  "field": "observed",
+  "text": "The activity ended at 11:16:20."
+ },
+ {
+  "field": "observed",
+  "text": "The case holds three alerts from three rules."
+ },
+ {
+  "field": "observed",
+  "text": "The scan and the logins share a target."
+ },
+ {
+  "field": "observed",
+  "text": "The packet lists 8 of the 25 destinations."
+ },
+ {
+  "field": "observed",
+  "text": "It started with a scan and ended with an upload."
+ },
+ {
+  "field": "observed",
+  "text": "Whoever was behind the logins, they stopped at 03:07."
+ },
+ {
+  "field": "limitations",
+  "text": "The brief says nothing about the disk."
+ },
+ {
+  "field": "limitations",
+  "text": "The names of the files are missing."
+ },
+ {
+  "field": "limitations",
+  "text": "Little is known about ext-1."
+ },
+ {
+  "field": "limitations",
+  "text": "The remaining alerts are not described here."
+ },
+ {
+  "field": "limitations",
+  "text": "The baseline is short: it covers four days."
+ },
+ {
+  "field": "limitations",
+  "text": "The user is not known."
+ },
+ {
+  "field": "limitations",
+  "text": "The account ends at 16:00, where the packet ends."
+ },
+ {
+  "field": "limitations",
+  "text": "The one thing left open is who started the upload."
+ },
+ {
+  "field": "limitations",
+  "text": "Something that would change the picture may have been left out."
+ },
+ {
+  "field": "limitations",
+  "text": "The sensor may have missed some packets."
+ },
+ {
+  "field": "limitations",
+  "text": "The brief cannot say how many machines talk to ext-2."
+ },
+ {
+  "field": "limitations",
+  "text": "The confidence is 0.5 because only one signal fired."
+ },
+ {
+  "field": "limitations",
+  "text": "One hour is missing from the data."
+ },
+ {
+  "field": "limitations",
+  "text": "Nobody was asked, so the purpose of the upload is open."
+ },
+ {
+  "field": "limitations",
+  "text": "What is not shown here may matter."
+ },
+ {
+  "field": "limitations",
+  "text": "The data stops at 14:20, and the activity may have gone on."
+ },
+ {
+  "field": "limitations",
+  "text": "The packet does not name the program."
+ },
+ {
+  "field": "limitations",
+  "text": "The evidence is thin: one alert and four connections."
+ },
+ {
+  "field": "limitations",
+  "text": "The user names were left out before this was written."
+ },
+ {
+  "field": "limitations",
+  "text": "A second look at the logs could change this account."
+ },
+ {
+  "field": "limitations",
+  "text": "This brief is based solely on the evidence packet."
+ },
+ {
+  "field": "limitations",
+  "text": "The analysis relies on derived measurements and not on raw traffic."
+ },
+ {
+  "field": "limitations",
+  "text": "No host-level telemetry was available."
+ },
+ {
+  "field": "limitations",
+  "text": "Host names and addresses were pseudonymised."
+ },
+ {
+  "field": "limitations",
+  "text": "The assessment assumes that the sensor clock is accurate."
+ },
+ {
+  "field": "limitations",
+  "text": "We have no visibility into encrypted payloads."
+ },
+ {
+  "field": "limitations",
+  "text": "External sources describe general techniques and do not confirm this case."
+ },
+ {
+  "field": "limitations",
+  "text": "Attribution is not possible."
+ },
+ {
+  "field": "limitations",
+  "text": "The packet may be incomplete."
+ },
+ {
+  "field": "limitations",
+  "text": "Conclusions are therefore tentative."
+ },
+ {
+  "field": "limitations",
+  "text": "Confidence is limited by the short window."
+ },
+ {
+  "field": "limitations",
+  "text": "The intent behind the activity cannot be determined."
+ },
+ {
+  "field": "limitations",
+  "text": "There is no ground truth for the baseline."
+ },
+ {
+  "field": "limitations",
+  "text": "The brief should not be treated as a verdict."
+ },
+ {
+  "field": "limitations",
+  "text": "Time zones are assumed to be UTC."
+ },
+ {
+  "field": "limitations",
+  "text": "The list of destinations was truncated."
+ },
+ {
+  "field": "limitations",
+  "text": "Only metadata is available, and no payload."
+ },
+ {
+  "field": "limitations",
+  "text": "It is based on a single sensor."
+ },
+ {
+  "field": "limitations",
+  "text": "The evidence is circumstantial."
+ },
+ {
+  "field": "limitations",
+  "text": "Further context from the asset owner would help."
+ },
+ {
+  "field": "limitations",
+  "text": "An analyst should verify these points before acting."
+ },
+ {
+  "field": "limitations",
+  "text": "This is a summary and not a forensic report."
+ },
+ {
+  "field": "limitations",
+  "text": "The data does not distinguish a person from a program."
+ },
+ {
+  "field": "limitations",
+  "text": "Nothing here establishes intent."
+ },
+ {
+  "field": "limitations",
+  "text": "The identity of the user is unknown."
+ },
+ {
+  "field": "limitations",
+  "text": "Alert thresholds may have been chosen for a different network."
+ },
+ {
+  "field": "limitations",
+  "text": "The sensor may have dropped packets."
+ },
+ {
+  "field": "limitations",
+  "text": "What happened before the window is not covered."
+ },
+ {
+  "field": "limitations",
+  "text": "The tokens cannot be resolved back to addresses here."
+ },
+ {
+  "field": "limitations",
+  "text": "The packet holds aggregates and no individual flows."
+ },
+ {
+  "field": "limitations",
+  "text": "The case was built from three alerts, and other activity on the host was not reviewed."
+ },
+ {
+  "field": "limitations",
+  "text": "The baseline covers one week, which may not be representative."
+ },
+ {
+  "field": "limitations",
+  "text": "These findings rest on network data alone."
+ },
+ {
+  "field": "limitations",
+  "text": "It was not possible to check whether the account exists."
+ },
+ {
+  "field": "limitations",
+  "text": "The purpose of ext-1 is unknown to this brief."
+ },
+ {
+  "field": "limitations",
+  "text": "The sources cited describe the technique in general and say nothing about this host."
+ },
+ {
+  "field": "limitations",
+  "text": "No endpoint logs were provided, so process names are unavailable."
+ },
+ {
+  "field": "limitations",
+  "text": "The interpretation depends on the role of asset-A."
+ },
+ {
+  "field": "limitations",
+  "text": "Whether the connection succeeded is not recorded."
+ },
+ {
+  "field": "limitations",
+  "text": "The brief covers 40 minutes of one day."
+ },
+ {
+  "field": "limitations",
+  "text": "A single missing alert could change the order of events."
+ },
+ {
+  "field": "limitations",
+  "text": "Payload contents were never captured."
+ },
+ {
+  "field": "limitations",
+  "text": "This account cannot rule out a benign cause."
+ },
+ {
+  "field": "limitations",
+  "text": "It cannot rule out a malicious one either."
+ },
+ {
+  "field": "limitations",
+  "text": "The counts are approximate."
+ },
+ {
+  "field": "limitations",
+  "text": "The model that wrote this has no access to the logs."
+ },
+ {
+  "field": "limitations",
+  "text": "Some fields were empty."
+ },
+ {
+  "field": "limitations",
+  "text": "The packet names 8 destinations and counts 17 more."
+ },
+ {
+  "field": "limitations",
+  "text": "Both explanations remain open."
+ },
+ {
+  "field": "limitations",
+  "text": "More evidence is needed to decide between them."
+ },
+ {
+  "field": "limitations",
+  "text": "No packet capture accompanied the case, so nothing can be said about what was sent."
+ },
+ {
+  "field": "limitations",
+  "text": "Because names are replaced with tokens, reputation lookups were not possible."
+ },
+ {
+  "field": "limitations",
+  "text": "The brief is limited to three alerts and one hour."
+ },
+ {
+  "field": "limitations",
+  "text": "Correlation in time is not causation."
+ },
+ {
+  "field": "limitations",
+  "text": "We only see the outside of an encrypted session."
+ },
+ {
+  "field": "limitations",
+  "text": "The owner of asset-A was not identified in the packet."
+ },
+ {
+  "field": "limitations",
+  "text": "It remains open whether int-1 answered at all."
+ },
+ {
+  "field": "limitations",
+  "text": "The volume figure counts bytes on the wire and may include retransmissions."
+ },
+ {
+  "field": "limitations",
+  "text": "Severity 4 is what the rules produced; this brief did not assess it."
+ },
+ {
+  "field": "limitations",
+  "text": "Sampling at the sensor could hide shorter bursts."
+ },
+ {
+  "field": "limitations",
+  "text": "There is no information about earlier cases involving asset-A."
+ },
+ {
+  "field": "limitations",
+  "text": "Neither the application nor the account behind the traffic is visible."
+ },
+ {
+  "field": "limitations",
+  "text": "A different baseline period would give a different ratio."
+ },
+ {
+  "field": "limitations",
+  "text": "The word exfiltration is an interpretation, not a measurement."
+ },
+ {
+  "field": "limitations",
+  "text": "Everything said about ext-1 is inferred from timing and volume."
+ },
+ {
+  "field": "limitations",
+  "text": "The evidence would look the same for a backup tool."
+ },
+ {
+  "field": "limitations",
+  "text": "Only 12 of 40 destinations are listed in the packet."
+ },
+ {
+  "field": "limitations",
+  "text": "Cited pages were not checked against the evidence."
+ },
+ {
+  "field": "limitations",
+  "text": "The packet leaves out the names of the domains."
+ },
+ {
+  "field": "limitations",
+  "text": "The time between the alerts may be coincidental."
+ },
+ {
+  "field": "limitations",
+  "text": "I could not verify whether the login succeeded."
+ },
+ {
+  "field": "limitations",
+  "text": "This assessment may change once host logs are available."
+ },
+ {
+  "field": "limitations",
+  "text": "The start of the activity may lie before the first alert."
+ },
+ {
+  "field": "limitations",
+  "text": "The packet does not contain DNS answers."
+ },
+ {
+  "field": "limitations",
+  "text": "Whether the interval was the same before 09:00 is not known."
+ },
+ {
+  "field": "limitations",
+  "text": "The findings describe network behaviour and not intent."
+ },
+ {
+  "field": "limitations",
+  "text": "Low confidence in D-004 on its own should be kept in mind.",
+  "leaves": ""
+ },
+ {
+  "field": "limitations",
+  "text": "The analysis cannot tell malware from a badly written client."
+ },
+ {
+  "field": "limitations",
+  "text": "Data for the second host is missing."
+ },
+ {
+  "field": "limitations",
+  "text": "None of the sources mentions this exact interval."
+ },
+ {
+  "field": "limitations",
+  "text": "There may be further hosts that the rules did not flag."
+ },
+ {
+  "field": "limitations",
+  "text": "An hour is a short time to judge a rhythm by."
+ },
+ {
+  "field": "limitations",
+  "text": "The byte counts are per hour, so peaks inside the hour are lost."
+ },
+ {
+  "field": "limitations",
+  "text": "No statement can be made about data at rest."
+ },
+ {
+  "field": "limitations",
+  "text": "The summary simplifies a longer timeline."
+ },
+ {
+  "field": "limitations",
+  "text": "Port 443 suggests HTTPS, but the protocol was not confirmed."
+ },
+ {
+  "field": "limitations",
+  "text": "Seven days of baseline may miss monthly jobs."
+ },
+ {
+  "field": "limitations",
+  "text": "Context that only the owner has could change this reading."
+ },
+ {
+  "field": "limitations",
+  "text": "The model was given no raw events."
+ },
+ {
+  "field": "limitations",
+  "text": "It is unclear if the 17 failures belong to one person."
+ },
+ {
+  "field": "observed",
+  "text": "Three detections fired against asset-A within a single hour."
+ },
+ {
+  "field": "observed",
+  "text": "The activity begins with a horizontal sweep of 12 internal hosts on port 445."
+ },
+ {
+  "field": "observed",
+  "text": "All 87 login attempts failed, and they were spaced almost exactly one second apart."
+ },
+ {
+  "field": "observed",
+  "text": "Shortly after the failures stopped, a connection from the same source was accepted."
+ },
+ {
+  "field": "observed",
+  "text": "This sequence is consistent with a password attack that eventually succeeded."
+ },
+ {
+  "field": "observed",
+  "text": "The even spacing points to automation rather than to a person at a keyboard."
+ },
+ {
+  "field": "observed",
+  "text": "asset-A contacted ext-3 every 300 seconds for four hours."
+ },
+ {
+  "field": "observed",
+  "text": "The payload size of each request was nearly identical."
+ },
+ {
+  "field": "observed",
+  "text": "Outbound volume reached 3.1 GB, compared with a baseline of 40 MB."
+ },
+ {
+  "field": "observed",
+  "text": "Taken together, the alerts describe a progression from discovery to possible data theft."
+ },
+ {
+  "field": "observed",
+  "text": "No single alert proves a compromise."
+ },
+ {
+  "field": "observed",
+  "text": "The strongest evidence is the regular timing of the connections."
+ },
+ {
+  "field": "observed",
+  "text": "A legitimate explanation, such as a backup or a monitoring agent, cannot be excluded."
+ },
+ {
+  "field": "observed",
+  "text": "The destination has not been seen in the previous seven days."
+ },
+ {
+  "field": "observed",
+  "text": "Most of the queries were for names that do not exist."
+ },
+ {
+  "field": "observed",
+  "text": "Long, random-looking subdomains are typical of data being encoded in DNS queries."
+ },
+ {
+  "field": "observed",
+  "text": "The case deserves attention because the affected host also holds a server role."
+ },
+ {
+  "field": "observed",
+  "text": "asset-B is a server that receives connections from many internal clients."
+ },
+ {
+  "field": "observed",
+  "text": "The scan was slow enough to stay below many default thresholds."
+ },
+ {
+  "field": "observed",
+  "text": "The two alerts share the same source address and overlap in time."
+ },
+ {
+  "field": "observed",
+  "text": "D-005 fired on the ratio of unique subdomains to total queries."
+ },
+ {
+  "field": "observed",
+  "text": "Roughly 90 percent of the traffic went to one destination."
+ },
+ {
+  "field": "observed",
+  "text": "The first sign of trouble is a burst of failed SSH logins at 03:12."
+ },
+ {
+  "field": "observed",
+  "text": "What follows looks like lateral movement."
+ },
+ {
+  "field": "observed",
+  "text": "The host then went quiet for two hours before the upload started."
+ },
+ {
+  "field": "observed",
+  "text": "The pattern resembles command-and-control traffic."
+ },
+ {
+  "field": "observed",
+  "text": "The number of ports tried suggests a scan of well-known services."
+ },
+ {
+  "field": "observed",
+  "text": "Every connection lasted less than one second."
+ },
+ {
+  "field": "observed",
+  "text": "There is no sign that any of the attempts succeeded."
+ },
+ {
+  "field": "observed",
+  "text": "The spike in outbound data is the most concerning finding."
+ },
+ {
+  "field": "observed",
+  "text": "It happened outside normal working hours."
+ },
+ {
+  "field": "observed",
+  "text": "Such a volume could reflect a large file transfer, a backup or the theft of data."
+ },
+ {
+  "field": "observed",
+  "text": "ext-1 answered on port 443 only."
+ },
+ {
+  "field": "observed",
+  "text": "The confidence of 0.8 reflects the low jitter."
+ },
+ {
+  "field": "observed",
+  "text": "The severity of 5 reflects the combination of several rules."
+ },
+ {
+  "field": "observed",
+  "text": "Both internal and external hosts are involved."
+ },
+ {
+  "field": "observed",
+  "text": "The timeline shows a clear order of events."
+ },
+ {
+  "field": "observed",
+  "text": "Interval, size and destination hardly changed during the whole period."
+ },
+ {
+  "field": "observed",
+  "text": "The failed attempts targeted a single account."
+ },
+ {
+  "field": "observed",
+  "text": "The observed behaviour matches the technique known as password spraying."
+ },
+ {
+  "field": "observed",
+  "text": "A human would be unlikely to keep such an exact rhythm."
+ },
+ {
+  "field": "observed",
+  "text": "Seven of the ten most contacted hosts are internal."
+ },
+ {
+  "field": "observed",
+  "text": "The connection attempts were met with resets, so the ports were probably closed."
+ },
+ {
+  "field": "observed",
+  "text": "The volume alone does not say what was transferred."
+ },
+ {
+  "field": "observed",
+  "text": "The upload began four minutes after the last lookup."
+ },
+ {
+  "field": "observed",
+  "text": "asset-A appears to be the origin of all the activity in this case."
+ },
+ {
+  "field": "observed",
+  "text": "The traffic to ext-2 stopped at 14:05 and has not resumed within the window."
+ },
+ {
+  "field": "observed",
+  "text": "Each of the findings could be benign when viewed alone."
+ },
+ {
+  "field": "observed",
+  "text": "Their combination on one host in one hour is unusual."
+ },
+ {
+  "field": "observed",
+  "text": "The queries were sent to an internal resolver."
+ },
+ {
+  "field": "observed",
+  "text": "It is worth noting that the scan preceded the logins by six minutes."
+ },
+ {
+  "field": "observed",
+  "text": "The rate of queries increased tenfold compared with the hour before."
+ },
+ {
+  "field": "observed",
+  "text": "int-4 was contacted on port 3389, which is commonly used for remote desktop.",
+  "leaves": ""
+ },
+ {
+  "field": "observed",
+  "text": "The attacker, if there is one, already had a foothold inside the network."
+ },
+ {
+  "field": "observed",
+  "text": "These numbers are far above what is normal for this host."
+ },
+ {
+  "field": "observed",
+  "text": "At this stage the evidence supports suspicion rather than certainty."
+ },
+ {
+  "field": "observed",
+  "text": "The most likely explanation is an automated scan."
+ },
+ {
+  "field": "observed",
+  "text": "The host may have been compromised before the first alert."
+ },
+ {
+  "field": "observed",
+  "text": "Response sizes were small, while request sizes were large."
+ },
+ {
+  "field": "observed",
+  "text": "Data flowed mainly in one direction."
+ },
+ {
+  "field": "observed",
+  "text": "In total, 1,204 distinct names were requested."
+ },
+ {
+  "field": "observed",
+  "text": "The alert for D-002 has the highest severity in the case."
+ },
+ {
+  "field": "observed",
+  "text": "A successful login would change the picture considerably."
+ },
+ {
+  "field": "observed",
+  "text": "No internal host replied to the probes."
+ },
+ {
+  "field": "observed",
+  "text": "The regularity persisted through the night."
+ },
+ {
+  "field": "observed",
+  "text": "Communication with ext-1 started only after the logins had failed."
+ },
+ {
+  "field": "observed",
+  "text": "The case combines reconnaissance, credential access and exfiltration."
+ },
+ {
+  "field": "observed",
+  "text": "The timing suggests that these events are linked."
+ },
+ {
+  "field": "observed",
+  "text": "ext-5 received almost all of the outbound bytes."
+ },
+ {
+  "field": "observed",
+  "text": "The interval between beacons varied by less than two percent."
+ },
+ {
+  "field": "observed",
+  "text": "On 1 September, asset-A probed 40 ports on int-1 in under two minutes."
+ },
+ {
+  "field": "observed",
+  "text": "The probes came in two waves, five minutes apart."
+ },
+ {
+  "field": "observed",
+  "text": "Eleven of the ports answered, among them 22 and 445."
+ },
+ {
+  "field": "observed",
+  "text": "Those same ports were used again when the login attempts began."
+ },
+ {
+  "field": "observed",
+  "text": "There were 214 failed logins and one that worked."
+ },
+ {
+  "field": "observed",
+  "text": "The one that worked came at 10:07:41."
+ },
+ {
+  "field": "observed",
+  "text": "From then on asset-A behaved differently."
+ },
+ {
+  "field": "observed",
+  "text": "It opened a connection to ext-2 every minute and sent about 600 bytes each time."
+ },
+ {
+  "field": "observed",
+  "text": "The gaps between the connections were 60.0, 60.1 and 59.9 seconds."
+ },
+ {
+  "field": "observed",
+  "text": "People do not click with that precision, but software does."
+ },
+ {
+  "field": "observed",
+  "text": "This rhythm lasted until the end of the window."
+ },
+ {
+  "field": "observed",
+  "text": "In the last half hour the host uploaded 900 MB to ext-2."
+ },
+ {
+  "field": "observed",
+  "text": "Nothing comparable appears in its baseline."
+ },
+ {
+  "field": "observed",
+  "text": "Read together, the four alerts tell a coherent story."
+ },
+ {
+  "field": "observed",
+  "text": "Read separately, each could be a false alarm."
+ },
+ {
+  "field": "observed",
+  "text": "The order matters: the scan came first, the logins second, the upload last."
+ },
+ {
+  "field": "observed",
+  "text": "What the host sent is unknown."
+ },
+ {
+  "field": "observed",
+  "text": "Whether a person was involved cannot be told from the packet."
+ },
+ {
+  "field": "observed",
+  "text": "A scheduled job would also produce regular intervals."
+ },
+ {
+  "field": "observed",
+  "text": "Scheduled jobs, however, rarely start right after a series of failed logins.",
+  "leaves": ""
+ },
+ {
+  "field": "observed",
+  "text": "The rule for beaconing needs at least ten connections, and it saw 58."
+ },
+ {
+  "field": "observed",
+  "text": "D-003 fired on one host only."
+ },
+ {
+  "field": "observed",
+  "text": "The other hosts in the network show no similar traffic."
+ },
+ {
+  "field": "observed",
+  "text": "int-1 appears twice in the packet, once as a target and once as a source."
+ },
+ {
+  "field": "observed",
+  "text": "The scan covered well-known ports and a few high ones."
+ },
+ {
+  "field": "observed",
+  "text": "None of the names queried had been seen before."
+ },
+ {
+  "field": "observed",
+  "text": "The queries were on average 48 characters long."
+ },
+ {
+  "field": "observed",
+  "text": "Such long names are a common way to smuggle data out."
+ },
+ {
+  "field": "observed",
+  "text": "Traffic of this kind is easy to miss because each query is small."
+ },
+ {
+  "field": "observed",
+  "text": "The volume adds up to 12 MB over the day."
+ },
+ {
+  "field": "observed",
+  "text": "A large share of the queries, 97 percent, went unanswered."
+ },
+ {
+  "field": "observed",
+  "text": "The case remains open."
+ },
+ {
+  "field": "observed",
+  "text": "The severity is high because two independent rules point at the same host."
+ },
+ {
+  "field": "observed",
+  "text": "The two rules measure different things, so their agreement carries weight.",
+  "leaves": ""
+ },
+ {
+  "field": "observed",
+  "text": "Even so, the evidence is indirect."
+ },
+ {
+  "field": "observed",
+  "text": "We cannot see inside the connection."
+ },
+ {
+  "field": "observed",
+  "text": "ext-2 was first contacted at 10:11."
+ },
+ {
+  "field": "observed",
+  "text": "It is the only external host in the case."
+ },
+ {
+  "field": "observed",
+  "text": "The number of failures dropped to zero after the successful login."
+ },
+ {
+  "field": "observed",
+  "text": "This is what one would expect if a password had been guessed."
+ },
+ {
+  "field": "observed",
+  "text": "An employee who forgot a password would try a handful of times, not 214.",
+  "leaves": ""
+ },
+ {
+  "field": "observed",
+  "text": "The activity might also come from a misconfigured script."
+ },
+ {
+  "field": "observed",
+  "text": "A script with an outdated password fails in the same regular way.",
+  "leaves": ""
+ },
+ {
+  "field": "observed",
+  "text": "The upload is the most serious event and the least explained."
+ },
+ {
+  "field": "observed",
+  "text": "Its timing, right after the logins, makes it hard to ignore."
+ },
+ {
+  "field": "observed",
+  "text": "The host has a history of only 40 MB per day."
+ },
+ {
+  "field": "observed",
+  "text": "Three hours passed between the first and the last alert."
+ },
+ {
+  "field": "observed",
+  "text": "The traffic was split across four ports."
+ },
+ {
+  "field": "observed",
+  "text": "int-7 and int-9 saw the same probes."
+ },
+ {
+  "field": "observed",
+  "text": "More than half of the connections were rejected."
+ }
+]

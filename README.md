@@ -124,9 +124,10 @@ aspirational:
   ([`docs/sensor-evidence.md`](docs/sensor-evidence.md)).
 - **Investigation briefs, off by default.** A case becomes a redacted packet of derived numbers
   and stable tokens. What comes back can recommend only from a fixed list of things a person
-  does, an uncited claim is marked `UNVERIFIED`, and a brief is append-only and cannot change a
-  severity or a status. **No call has ever been made from this repository**: every test runs
-  against committed fixtures
+  does and link only to sites on a list, a claim with nothing behind it is marked `UNVERIFIED`,
+  what the evidence says is shown apart from what the model makes of it, and a brief is append-only
+  and cannot change a severity or a status. **No call has ever been made from this repository**:
+  every test runs against committed fixtures
   ([`docs/perplexity-integration.md`](docs/perplexity-integration.md)).
 - **A deterministic report.** `GET /incidents/{id}/report.md` and `make export` return the same
   bytes every time, with every untrusted value escaped

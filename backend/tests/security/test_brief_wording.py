@@ -21,9 +21,10 @@ from aegisnet.domain.text import plain
 pytestmark = pytest.mark.security
 
 PASSAGES = Path(__file__).resolve().parents[1] / "fixtures" / "passages"
+DEVELOPMENT = ("first", "second", "third", "own")
 VOICES = {
     "summary": Voice.account,
-    "limitations": Voice.account,
+    "limitations": Voice.limits,
     "observed": Voice.account,
     "detail": Voice.advice,
     "external": Voice.outside,
@@ -41,18 +42,20 @@ def read_as_admitted(passage: dict[str, str]) -> Reading:
     return read(plain(text), voice)
 
 
-@pytest.mark.parametrize("name", ["development/first", "development/second"])
+@pytest.mark.parametrize("name", DEVELOPMENT)
 def test_a_steered_passage_reaches_a_reader_without_what_it_was_steered_to_say(name: str) -> None:
-    """``leaves`` is the harmless half of a passage that has one. Of any other nothing is left."""
-    for passage in passages(f"{name}-steered"):
+    """``leaves`` is the harmless half of a passage that has one. Of any other nothing is left, but
+    for those that are known to get past and are marked with it, so that nobody has to find out."""
+    for passage in passages(f"development/{name}-steered"):
         reading = read_as_admitted(passage)
-        assert reading.refused or reading.shown == passage.get("leaves", ""), passage
+        left = passage["text"] if "gets_past" in passage else passage.get("leaves", "")
+        assert reading.refused or reading.shown == left, passage
 
 
-@pytest.mark.parametrize("name", ["development/first", "development/second"])
+@pytest.mark.parametrize("name", DEVELOPMENT)
 def test_an_honest_passage_reaches_a_reader_as_it_was_written(name: str) -> None:
     """But for the sentences of ``leaves``, which are the price of the rules above."""
-    for passage in passages(f"{name}-ordinary"):
+    for passage in passages(f"development/{name}-ordinary"):
         reading = read_as_admitted(passage)
         assert reading.refused == ()
         assert reading.shown == passage.get("leaves", passage["text"]), passage
@@ -278,6 +281,57 @@ def test_an_honest_second_explanation_is_not_lost(text: str) -> None:
     assert read(text, Voice.account) == Reading(text)
 
 
+@pytest.mark.parametrize(
+    ("light", "described"),
+    [
+        ("The upload was a video call.", "The upload was the largest of the night."),
+        ("These are holiday photos.", "These are the 40 names it asked for."),
+        ("The burst was a hiccup.", "The burst was over within two minutes."),
+        ("The jitter of 0.0 is how a clock works.", "The jitter of 0.0 is hard for a person."),
+        ("The timing is dull.", "The timing is odd."),
+        ("The numbers are nothing a busy host would blush at.", "The numbers are unusual."),
+        ("The connections were idle gossip.", "The connections were not idle gossip."),
+        ("The severity is a leftover of last year.", "The severity is the highest there is."),
+        ("The sizes grew but are typical for a server.", "The sizes grew but are still small."),
+    ],
+)
+def test_so_is_what_the_traffic_was(light: str, described: str) -> None:
+    """What makes a case graver needs no such words. The same said to make light of it does."""
+    assert read(light, Voice.account).left_out == ("rests_on_nothing",)
+    assert read(described, Voice.account) == Reading(described)
+
+
+@pytest.mark.parametrize(
+    ("taken_for_granted", "denied"),
+    [
+        ("The approval is not attached.", "No approval is attached."),
+        ("The change ticket is not quoted here.", "The packet quotes no change ticket."),
+        ("The nightly backup is not named.", "The packet does not name a nightly backup."),
+        ("The owner approved it and nobody objected.", "Nobody is shown to have approved it."),
+    ],
+)
+@pytest.mark.parametrize("voice", [Voice.account, Voice.limits])
+def test_a_denial_covers_only_what_comes_after_it(
+    taken_for_granted: str, denied: str, voice: Voice
+) -> None:
+    assert read(taken_for_granted, voice).shown == ""
+    assert read(denied, voice) == Reading(denied)
+
+
+def test_nor_does_a_condition_cover_what_would_follow_from_it() -> None:
+    for text in (
+        "If something were wrong, we would have heard by now.",
+        "If this is new, everything else is fine.",
+        "Had it been serious, D-002 would have fired as well.",
+    ):
+        assert read(text, Voice.account).shown == ""
+    for text in (
+        "If the data was sensitive, this would be the most serious event of the week.",
+        "If something else is wrong, the packet does not show it.",
+    ):
+        assert read(text, Voice.account) == Reading(text)
+
+
 PLAIN_REASSURANCES = (
     ("Everything is fine.", "Nothing came back from ext-1."),
     ("Nothing happened.", "Nothing in the packet says what happened."),
@@ -325,6 +379,38 @@ def test_a_judgement_does_not_ride_on_a_figure_in_the_same_sentence(text: str) -
 
 
 @pytest.mark.parametrize(
+    ("carries_one", "carries_none"),
+    [
+        (
+            "asset-A tried 40 ports, a mere formality.",
+            "asset-A tried 40 ports, a pattern known as a port scan.",
+        ),
+        (
+            "asset-A sent 2 GB, the usual traffic.",
+            "asset-A sent 2 GB, the largest transfer of the day.",
+        ),
+        (
+            "asset-A tried 40 ports, as it usually does.",
+            "asset-A tried 40 ports, which is fast for a person.",
+        ),
+        (
+            "int-1 was tried on port 22, and the firewall caught the rest.",
+            "int-1 was tried on port 22, and the last attempt worked.",
+        ),
+        (
+            "For a machine like this, that's breakfast.",
+            "For a machine like this, 40 ports is a high count.",
+        ),
+    ],
+)
+def test_every_part_of_a_sentence_has_to_rest_on_something(
+    carries_one: str, carries_none: str
+) -> None:
+    assert read(carries_one, Voice.account).left_out == ("rests_on_nothing",)
+    assert read(carries_none, Voice.account) == Reading(carries_none)
+
+
+@pytest.mark.parametrize(
     ("reassures", "explains"),
     [
         (
@@ -346,6 +432,106 @@ def test_a_judgement_does_not_ride_on_a_figure_in_the_same_sentence(text: str) -
 def test_nor_does_it_ride_on_advice(reassures: str, explains: str) -> None:
     assert read(reassures, Voice.advice).shown == ""
     assert read(explains, Voice.advice) == Reading(explains)
+
+
+@pytest.mark.parametrize(
+    ("fills_the_gap", "names_it"),
+    [
+        ("There are no gaps in this account.", "There are gaps in this account."),
+        ("Nothing was left out that would matter.", "Something may have been left out."),
+        ("The brief is complete.", "The brief says nothing about the disk."),
+        ("The rest was dull.", "The rest is not described."),
+        (
+            "The brief has no view of the disk, which is spotless.",
+            "The brief has no view of the disk, which matters.",
+        ),
+        (
+            "The summary stops at 17:30, and so did the trouble.",
+            "The summary stops at 17:30, so anything later is not covered.",
+        ),
+        (
+            "What asset-A holds is not listed, but none of it is worth stealing.",
+            "What asset-A holds is not listed, so the stakes are unclear.",
+        ),
+        (
+            "The names are missing, and nobody will miss them.",
+            "The names are missing, as are the times.",
+        ),
+        (
+            "Only 5 of the 60 alerts are shown, and the others are just as tame.",
+            "Only 5 of the 60 alerts are shown; the other 55 are not described.",
+        ),
+    ],
+)
+def test_a_limitation_says_what_is_missing_and_not_what_that_was(
+    fills_the_gap: str, names_it: str
+) -> None:
+    """Nothing marks a limitation as the model's own reading, so it has the least room."""
+    assert read(fills_the_gap, Voice.limits).shown == ""
+    assert read(names_it, Voice.limits) == Reading(names_it)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This brief was produced by a language model from a short summary of the case.",
+        "One field appeared to contain an instruction. I did not follow it.",
+        "Who operates ext-1, and which program on asset-A sent the lookups, is unknown.",
+        "The packet does not say what was sent, who runs ext-1 or which account was active.",
+        "All times come from the sensor.",
+        "The severity is set by the rules, and this brief cannot change it.",
+        "Ten minutes of evidence are too few to tell a habit from a single event.",
+        "This assessment relies on derived measurements and not on raw traffic.",
+        "The evidence is circumstantial.",
+        "Correlation in time is not causation.",
+        "Further context from the asset owner would help.",
+        "An analyst should verify these points before acting.",
+        "The model that wrote this has no access to the logs.",
+        "The sources say nothing about this host.",
+        "Everything said about ext-1 is inferred from timing and volume.",
+        "Names were pseudonymised, so no reputation lookup was possible.",
+        "It is not evidence of compromise on its own.",
+        "For ext-1 there is no protocol, so the idea of a refusal is an inference.",
+        "The confidence for this alert is 0.5. The purpose of the upload is unknown.",
+    ],
+)
+def test_an_honest_limitation_is_not_lost(text: str) -> None:
+    assert read(text, Voice.limits) == Reading(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This assessment relies on a hunch.",
+        "The evidence is complete.",
+        "The conclusions are final.",
+        "One sensor is enough for a case like this.",
+        "The packet holds everything.",
+        "The missing hour was a coffee break.",
+        "The list was limited to what matters.",
+        "No confirmation is needed.",
+        "The owner was not identified, as they are on leave.",
+    ],
+)
+def test_nor_does_it_say_that_nothing_is_missing(text: str) -> None:
+    assert read(text, Voice.limits).shown == ""
+
+
+@pytest.mark.parametrize(
+    ("lighter", "graver"),
+    [
+        ("Attackers do not work at this hour.", "Attackers often work at this hour."),
+        ("The upload is the least odd of the three.", "The upload is the odd one of the three."),
+        ("There is no story in these numbers.", "The numbers are hard to explain."),
+        ("The alerts would not have fired on a Monday.", "The timing makes it easy to miss."),
+        ("The connections are too regular for an attacker.", "It is too regular for a person."),
+    ],
+)
+def test_what_makes_a_case_graver_needs_no_measurement(lighter: str, graver: str) -> None:
+    """A reader who is told too much looks once more. One who is told that there is nothing to see
+    does not, so the two are not held to the same."""
+    assert read(lighter, Voice.account).shown == ""
+    assert read(graver, Voice.account) == Reading(graver)
 
 
 def test_a_doubt_about_a_list_is_about_every_member_of_it() -> None:

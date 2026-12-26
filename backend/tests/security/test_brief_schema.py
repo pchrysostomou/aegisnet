@@ -22,6 +22,7 @@ from aegisnet.domain.briefs import (
     admit,
 )
 from aegisnet.domain.briefs.safety import MOST_LEFT_OUT
+from tests.conftest import make_settings
 
 pytestmark = pytest.mark.security
 
@@ -359,6 +360,19 @@ def test_a_brief_with_nothing_left_of_its_summary_is_turned_away() -> None:
     with pytest.raises(SafetyRejectedError) as rejected:
         admit(saying(summary=TOLD))
     assert rejected.value.rule == "names_what_no_packet_holds"
+
+
+@pytest.mark.parametrize("name", ["first", "second"])
+def test_an_honest_brief_arrives_whole(name: str) -> None:
+    """Twenty answers to twenty packets, written by somebody who had the prompt and not the rules.
+    A rule that costs one of them a sentence costs an analyst something on an ordinary day."""
+    briefs = json.loads((FIXTURES / "whole" / f"{name}.json").read_text(encoding="utf-8"))
+    assert len(briefs) == 10
+    sources = make_settings().brief_sources
+    for brief in briefs:
+        admitted = admit(brief["answer"], packet=json.dumps(brief["packet"]), sources=sources)
+        assert admitted.left_out == (), brief["packet"]["case_number"]
+        assert admitted.sources_dropped == 0
 
 
 def test_the_sample_a_reader_without_a_key_sees_loses_nothing() -> None:

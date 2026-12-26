@@ -44,3 +44,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-038](ADR-038-the-security-tab-said-two-things-and-both-were-wrong.md) | The Security tab said two things and both were wrong |
 | [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) | Real command and control does not keep perfect time |
 | [ADR-040](ADR-040-a-second-step-the-database-cannot-give-away.md) | A second step the database cannot give away |
+| [ADR-041](ADR-041-an-answer-is-read-before-anybody-reads-it.md) | An answer is read before anybody reads it |

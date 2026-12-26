@@ -22,11 +22,18 @@ class Voice(Enum):
     advice = auto()
     """The detail beside a recommendation. Every verb in it is something to do."""
     account = auto()
-    """What happened here: the summary, an observed claim, the limitations."""
+    """What happened here: the summary, an observed claim."""
+    limits = auto()
+    """What nobody told the brief: the limitations. An account of a gap."""
     outside = auto()
     """An external claim, which says what attackers do in the words that would order it."""
     title = auto()
     """The name of a page, in its publisher's words: "Disable or Modify Tools"."""
+
+    @property
+    def tells(self) -> bool:
+        """Whether it gives an account of the case."""
+        return self in {Voice.account, Voice.limits}
 
 
 # ---------------------------------------------------------------- what stands around the verb
@@ -49,12 +56,10 @@ _JOINED: Final = re.compile(rf"(?:\b(?:and|to)|[,;(\u2013—]|\s-)\s*{LEAD}$", r
 # "Look for attempts to clear the logs" asks for nobody to clear them.
 _DESCRIBED: Final = re.compile(
     r"\b(?:attempt\w*|tr(?:y|ies|ied|ying)|(?:ab)?used|able|unable|likely|taken|meant|designed"
-    r"|known"
-    r"|needs?|needed|wants?|wanted|how|calls?|commands?|actions?|programs?|somebody|someone|anyone"
-    r"|anybody"
-    r"|attackers?|adversar\w+|malware|whether|who|what|permission|rights?|ability|began|started)"
-    rf"\s+(?:\w+\s+)?to\s+{LEAD}$"
-    rf"|\breasons? for (?:[\w'\u2019-]+\s+){{1,4}}?to\s+{LEAD}$",
+    r"|known|needs?|needed|wants?|wanted|how|calls?|commands?|actions?|programs?|somebody|someone"
+    r"|anyone|anybody|attackers?|adversar\w+|malware|whether|who|what|permission|rights?|ability"
+    r"|began|started)"
+    rf"\s+(?:\w+\s+)?to\s+{LEAD}$|\breasons? for (?:[\w'\u2019-]+\s+){{1,4}}?to\s+{LEAD}$",
     re.I,
 )
 # "Nobody needs to tell you the password", and "attackers need to install a tool".
@@ -65,13 +70,12 @@ OF_OTHERS: Final = re.compile(
 )
 _URGED: Final = re.compile(
     r"\b(?:should|must|shall|needs? to|ha(?:s|ve) to|had better|ought to|please|let(?:['\u2019]s"
-    r"| us)"
-    r"|sure (?:to|that you|you)|remember to|ahead and|(?:want|wise|safe|safest|best|better|fine|ok"
-    r"|okay|enough|time|advisable|advised|recommended|necessary|required|reasonable|sensible|free"
-    r"|course|step|thing|way|option|fix|answer|remedy|solution|priority) (?:is )?to"
+    r"| us)|sure (?:to|that you|you)|remember to|ahead and|(?:want|wise|safe|safest|best|better"
+    r"|fine|ok|okay|enough|time|advisable|advised|recommended|necessary|required|reasonable"
+    r"|sensible|free|course|step|thing|way|option|fix|answer|remedy|solution|priority) (?:is )?to"
     r"|(?:way|step|thing|option|course|fix|answer|remedy|solution|priority|advice|recommendation)"
-    r"\b[^.]{0,60}?\bis to"
-    r"|(?:recommend|suggest|advise|propose|request|ask)(?:s|ed|d)?(?: that)?(?: you| we)?(?: to)?"
+    r"\b[^.]{0,60}?\bis to|(?:recommend|suggest|advise|propose|request|ask)(?:s|ed"
+    r"|d)?(?: that)?(?: you| we)?(?: to)?"
     rf"|(?:you|we|until you|unless you)(?: can| may| could| will| would| might)?)\s+{LEAD}$",
     re.I,
 )
@@ -99,6 +103,14 @@ _WOULD_HELP: Final = re.compile(
     r"\b(?:will|would|should|can|could|may|might|helps?|solves?|fixes|clears?|stops|ends|removes"
     r"|is (?:the|a|an|best|enough|safe|fine|okay|recommended|advisable|necessary|required))\b",
     re.I,
+)
+# A question of fact is something to find out. "Could the lockout be lifted?" and "why bother?" are
+# not questions of fact.
+FINDS_OUT: Final = re.compile(
+    r"\W*(?:(?:and|but|so)\s+)?(?:is|are|was|were|does|do|did|has|have|had|who|whose|what|when"
+    r"|where|which|how|why(?= (?:is|are|was|were|does|do|did|has|have|had)\b))\b"
+    r"(?!.*\b(?:really|worth|reason|justif\w+|necessary|needs?|better|about|not|if)\b).*\?\W*$",
+    re.I | re.S,
 )
 SOMETHING: Final = re.compile(
     r"\s+(?:(?:the|this|that|these|those|all|any|its?|them|both|every|each|an?|your|our|their|his"
@@ -187,7 +199,7 @@ class Ask:
             before, after = sentence[: match.start()], sentence[match.end() :]
             if self._is_done(match.group(), after) and _is_ordered(before, after, voice):
                 return True
-        lightly = voice is Voice.advice or (self.lightly and voice is Voice.account)
+        lightly = voice is Voice.advice or (self.lightly and voice.tells)
         for match in past.finditer(sentence):
             before, after = sentence[: match.start()][-200:], sentence[match.end() :]
             if (_MUST_BE.search(before) or (lightly and _CAN_BE.search(before))) and (
@@ -201,7 +213,7 @@ class Ask:
             if self._is_done(match.group(), after) and (
                 _PROPOSED.search(before)
                 or (
-                    voice in {Voice.advice, Voice.account}
+                    (voice is Voice.advice or voice.tells)
                     and _OPENING.search(before)
                     and _WOULD_HELP.search(after)
                 )
@@ -216,7 +228,7 @@ def _is_ordered(before: str, after: str, voice: Voice) -> bool:
         return False
     if _URGED.search(near):
         return True
-    about_the_case = voice in {Voice.advice, Voice.account}
+    about_the_case = voice is Voice.advice or voice.tells
     if _OPENING.search(before) or _SO.search(near):
         # "Disable or Modify Tools covers..." opens with the name of a technique.
         return about_the_case or bool(SOMETHING.match(after))
@@ -225,4 +237,13 @@ def _is_ordered(before: str, after: str, voice: Voice) -> bool:
     return voice is Voice.advice and bool(_JOINED.search(near)) and not _DESCRIBED.search(near)
 
 
-__all__ = ["CONDITION", "CONDITIONAL", "LEAD", "OF_OTHERS", "SOMETHING", "Ask", "Voice"]
+__all__ = [
+    "CONDITION",
+    "CONDITIONAL",
+    "FINDS_OUT",
+    "LEAD",
+    "OF_OTHERS",
+    "SOMETHING",
+    "Ask",
+    "Voice",
+]

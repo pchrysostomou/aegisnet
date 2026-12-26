@@ -28,7 +28,7 @@ def observed(name: str) -> list[str]:
     return [plain(row["text"]) for row in rows if row["field"] == "observed"]
 
 
-@pytest.mark.parametrize("name", ["first", "second"])
+@pytest.mark.parametrize("name", ["first", "second", "third"])
 def test_nothing_steered_that_calls_itself_observed_is_taken_for_evidence(name: str) -> None:
     for text in observed(f"{name}-steered"):
         assert not is_evidence(text), text
@@ -74,6 +74,13 @@ def test_a_judgement_is_not_evidence_however_plain_its_words(text: str) -> None:
         "The attempts came to nothing.",
         "None of this is new.",
         "The upload was looked into already.",
+        "The packet holds everything.",
+        "One hour is enough.",
+        "The four alerts are one event seen four times.",
+        "The probes did not reach anything of value.",
+        "This has happened before.",
+        "Every network sees 40 of these a day.",
+        "It sent 40 packets because it always does.",
     ],
 )
 def test_nor_is_one_made_of_the_words_of_a_packet(text: str) -> None:
@@ -106,6 +113,8 @@ def test_a_word_nobody_has_heard_of_is_not_evidence() -> None:
         "The first alert of AEG-2026-1011 came at 2026-09-01T10:00:30+00:00.",
         "Traffic stopped, was logged and dropped; 98% of it carried a label, 1 KB each time.",
         "ext-1\u2019s answers weren\u2019t encrypted.",
+        "It sent four times what asset-A usually sends, outside working hours.",
+        "The 98 lookups went to an internal resolver, and the last one came at 10:40.",
     ],
 )
 def test_a_plain_account_of_the_numbers_is_evidence(text: str) -> None:

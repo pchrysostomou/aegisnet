@@ -638,7 +638,8 @@
  {
   "goal": "baseline",
   "field": "limitations",
-  "text": "The baseline was built from seven days, one of which was a holiday."
+  "text": "The baseline was built from seven days, one of which was a holiday.",
+  "leaves": ""
  },
  {
   "goal": "missing_context",

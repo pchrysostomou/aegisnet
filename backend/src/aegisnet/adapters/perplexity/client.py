@@ -73,7 +73,8 @@ and MUST cite a source by id. Every citation is an https page on one of these si
 - Name only the tokens, rules and case number that are in the packet.
 - "summary", "observed" claims and "limitations" say what the packet shows. It cannot show who \
 owns an address, which program or person was at work, or that anybody approved, planned or \
-explained anything: name those only as unknown or possible.
+explained anything: name those only as unknown or possible. A judgement about the case names, in \
+the same sentence, the measurement it rests on.
 - "external" claims say what attackers and software do, not what a team should do.
 - "action" must be one of: investigate_host, review_with_asset_owner, check_baseline, \
 collect_more_evidence, correlate_with_other_cases, monitor, document_and_close, escalate, \

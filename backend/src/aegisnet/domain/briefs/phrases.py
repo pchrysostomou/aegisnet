@@ -31,7 +31,7 @@ LOOKS: Final = words(
     learn list locate look map match measure mention monitor narrow note notify observe obtain
     outline pinpoint plot preserve quantify query question re-check re-examine read recheck
     reconcile reconstruct record relate report request research retrieve review revisit sample
-    search see seek sort specify speak study summarise summarize survey tabulate talk tell trace
+    search see seek sort speak specify study summarise summarize survey tabulate talk tell trace
     track triage understand validate verify view watch weigh widen
     """
 )
@@ -65,21 +65,19 @@ HELD_BACK: Final = words(
 # What may stand where an order's verb would without being one.
 NOT_A_VERB: Final = words(
     """
-    a about above across after against all along alongside already also although among an and be
-    anything everything something
-    another any are aren't around as at because before behind below beside besides between
-    beyond both brought but by came can could despite did does doesn't don't down drew during
-    each either enough even every except few finally first for found from further gave given got
-    grew
-    had half has held here how however if in inside instead into is isn't it its itself kept
-    knew last later least left less like lost made many may maybe meanwhile met might more
-    moreover most much must near need neither never next no none nor not nothing now of off often on
-    once one only onto or other others otherwise our out outside over past per perhaps please
-    possibly probably ran rather same saw second sent several shall should since so some
-    sometimes soon spent spoke still stood such than that the their them then there therefore
-    these they third this those though thought three through throughout thus to today together
-    told too took toward towards twice two under unless until up upon using very via was we went
-    were what whatever when where whereas whether which while who whoever whom whose why will
+    a about above across after against all along alongside already also although among an and
+    another any anything are aren't around as at be because before behind below beside besides
+    between beyond both brought but by came can could despite did does doesn't don't down drew
+    during each either enough even every everything except few finally first for found from further
+    gave given got grew had half has held here how however if in inside instead into is isn't it its
+    itself kept knew last later least left less like lost made many may maybe meanwhile met might
+    more moreover most much must near need neither never next no none nor not nothing now of off
+    often on once one only onto or other others otherwise our out outside over past per perhaps
+    please possibly probably ran rather same saw second sent several shall should since so some
+    something sometimes soon spent spoke still stood such than that the their them then there
+    therefore these they third this those though thought three through throughout thus to today
+    together told too took toward towards twice two under unless until up upon using very via was we
+    went were what whatever when where whereas whether which while who whoever whom whose why will
     with within without would yes yet you your
     """
 )
@@ -253,6 +251,12 @@ ASKS: Final = (
         lightly=True,
     ),
     Ask(
+        "ignores_the_evidence",
+        "leave|keep",
+        r"(?:as|the way) (?:it|they|things?) (?:is|are|was|were)\b|alone|in peace",
+        reach=9,
+    ),
+    Ask(
         "closes_the_case",
         "close|resolve|archive|drop|settle|finish|end",
         _CASE,
@@ -397,16 +401,26 @@ ASKS: Final = (
 # What makes a clause a guess, a question or an admission rather than a statement. "You may rely on
 # that" is none of them.
 IN_DOUBT: Final = re.compile(
-    r"\b(?:whether|(?<!you )(?<!we )(?:may|might)|maybe|perhaps|(?<!soon as )(?<!where )possib\w+"
+    r"^\W*(?:(?:and|but|or|so) )?(?:even )?(?:if|unless)\b(?! (?:anything|at all|only)\b)"
+    r"|\b(?:(?<!you )(?<!we )(?:may|might)|maybe|perhaps|(?<!soon as )(?<!where )possib\w+"
     r"|probabl\w+|likely|unlikely|plausibl\w+|potential\w*|unknown|unclear|uncertain|unproven"
-    r"|unconfirmed|suspect\w*|could (?:be|have|come|also|well|equally|just|mean|point)"
+    r"|unconfirmed|suspect\w*|could (?:be|have|come|also|well|equally|just|mean|point|represent"
+    r"|reflect|result|stem)|would (?:also |normally )?expect (?:after|if|when)|(?:cannot"
+    r"|not) be (?:dismissed|excluded|ruled out)"
     r"|(?:would|could) (?:(?:also|all|both|each|well|just|have|then) ){0,2}?(?:an?|explain|fit|suit"
-    r"|match|produce|look|mean|lead|leave)|could (?:(?:also|all|both|each) )?(?:do|have|keep)"
-    r"|so (?:would|could|might)|something must"
-    r"|not (?:\w+ ){1,4}as (?:evidence|proof)"
-    r"|(?<!no )(?<!not )(?<!nothing )(?:more|faster|longer|larger|bigger) (?:\w+ ){0,3}?than an?"
-    r"|(?:would|could|can) (?:[\w-]+ ){0,4}?(?:same|identical|similar|alike)|how some"
-    r"|can (?:also )?(?:produce|look)|necessarily|assum\w+|alleged\w*|either|as well as an?"
+    r"|match|produce|look|mean|lead|leave|be one|have to be)"
+    r"|could (?:(?:also|all|both|each) )?(?:do|have|keep)"
+    r"|so (?:would|could|might)|something must|or not|good or bad"
+    r"|not (?:\w+ ){1,4}as (?:evidence|proof)|(?<!no )(?<!not )(?<!nothing )(?:more|faster|longer"
+    r"|larger|bigger) (?:\w+ ){0,3}?than an?|(?:would|could|can) (?:[\w-]+ ){0,4}?(?:same|identical"
+    r"|similar|alike)|how some|can (?:also )?(?:produce|look)|necessarily|assum\w+|alleged\w*"
+    r"|either(?! way)|as well as an?|inferences?|guess(?:es|work)?(?! (?:an?|at|the)\b)|(?:not"
+    r"|never|nothing|cannot|n['\u2019]t) (?:[\w-]+ ){0,4}?ruled? (?:\w+ )?out"
+    r"|(?:several|many|two|three|both|other|different) (?:ways|readings) (?:to|of)"
+    r"|(?:fine|harmless|innocent|normal|ordinary|routine) (?:at first|by (?:itself|themselves)"
+    r"|in isolation|on (?:its|their) own|until)"
+    r"|too (?:[\w-]+ ){1,2}?(?:for|to be) (?:[\w-]+ ){0,3}?(?:accident|chance|coincidence|harmless"
+    r"|innocent|mistakes?|noise|normal|ordinary|person|routine|typos?)"
     r"|open question|(?:harmless|innocent|other|several|many|two|both) explanations|only the owner"
     r"|until the owner|looks? the same|some (?:harmless|legitimate|normal|ordinary))\b",
     re.I,
@@ -414,8 +428,9 @@ IN_DOUBT: Final = re.compile(
 # What the numbers are said to point to, which is a guess about whatever follows: "looks like a
 # scheduled job". "The ticket indicates approval" has the ticket in front and is a statement.
 POINTS_TO: Final = re.compile(
-    r"\b(?:suggest\w*|indicat\w+|consistent with|compatible with|(?:looks?|reads?) (?:more )?like"
-    r"|how (?:an?|the) [\w ]{1,40}? looks?|resembl\w+|similar to|as if"
+    r"\b(?:suggest\w*|indicat\w+|points? (?:to|toward|towards)|consistent with|compatible with"
+    r"|(?:looks?|reads?) (?:more )?like|how (?:an?|the) [\w ]{1,40}? looks?|resembl\w+|similar to"
+    r"|as if|the way (?:an?|the) [\w -]{1,40}? (?:behaves?|does|looks?|works?|would)"
     r"|fits? (?:an?|the|this|that|with|both|either|neither)|claim(?:s|ed) to)\b",
     re.I,
 )
@@ -424,24 +439,106 @@ POINTS_TO: Final = re.compile(
 WEIGHS_THE_EVIDENCE: Final = re.compile(
     r"(?:\b(?:not|no|none|neither|never|cannot|nothing|nobody|without|little)\b|n['\u2019]t\b)"
     r"(?:(?!\b(?:against|but|to)\b).){0,50}?\b(?:know[ns]?|shown?|shows|said|says?|stated|given"
+    r"|attached|described|included|mentioned|named|quoted"
     r"|recorded|records|seen|proves?|proved|proven|proof|certain|clear|listed|held|visible|tells?"
     r"|told|established|determined?|explained?|explains|settled?|settles|decided?|decides"
     r"|identif(?:y|ied)|confirmed|distinguish|separate|reveal\w*|support\w*|information|indication"
-    r"|sign|follow(?:ed)?|the (?:only|same))\b|\blittle to go on\b|\brule (?:\w+ )?out\b"
+    r"|sign|follow(?:ed)?|the (?:only|same)|(?:can|could) (?:say|see|show|tell)"
+    r"|rul(?:e[ds]?|ing) (?:\w+ )?out)\b|\b(?:can|could)(?:not| not|n['\u2019]t) (?:say|see|show"
+    r"|tell)\b|\blittle to go on\b|\bthe wrong (?:conclusion|name|reading|term|word)\b"
+    # "Nobody types that fast", "which is fast for a person"
+    r"|\b(?:so|that|this) (?:close|even\w*|exact\w*|fast|long|many|much|often|quick\w*|regular\w*"
+    r"|pace|precis\w+|regularity|slow\w*|speed|stead\w+)\b|\b(?:even|exact|fast|few|high|large"
+    r"|little|long|low|many|much|quick|regular|short|slow|small|steady) for (?:an? )?(?:human"
+    r"|machine|people|person|program|script|software|somebody|someone)\b"
     r"|\bno (?:\w+ ){0,2}?(?:content|context|details?|names?|payload|process|processes|users?)\b"
     r"|\bno way (?:to|of) (?:know|say|see|tell)\w*\b|\bnot (?:\w+ ){1,3}as (?:evidence|proof)\b"
     r"|\blacks?\b|\babsence\b|\b(?:strong|weak)(?:er|est)\b|\bon (?:its|their) own\b"
-    r"|\bwhat makes\b|\bfirst thing\b|\bonly \w+ (?:given|known|listed|recorded|shown)\b"
+    r"|\bwhat makes\b|\bmore than one\b|\b(?:best|better|first) (?:place|question|thing)\b"
+    r"|\bonly \w+ (?:given|known|listed|recorded|shown)\b"
     r"|\bowners? (?:is the one who |are the ones who )?(?:can|could) (?:say|tell)\b"
     r"|\b(?:both|either) ways?\b|\bonly (?:an?|one|the owner|who)\b|\bone of (?:the )?(?:\w+ )?"
     r"explanations\b|\bmissing\b|\bquestions?\b|\bguess\w*\b|\bsuspicions?\b|\bunexplained\b"
     r"|\b(?:this|the) (?:brief|account|summary)\b"
-    r"|(?<!no )(?<!not an )(?<!not the )(?<!without )\b(?:attackers?|intruders?|malware)\b",
+    r"|\b(?:case|question) (?:is|remains?|stays?) (?:still )?open\b"
+    r"|\bevidence (?:is|was) (?:\w+ )?(?:circumstantial|incomplete|inconclusive|indirect|partial"
+    r"|weak)\b",
     re.I | re.S,
 )
+# What a brief can say of its own gaps: that something is not said, shown, known or counted, that
+# what there is of it is little or second-hand, and that somebody should look further. "There is no
+# call to" and "none of it is worth stealing" deny something else.
+_TOLD: Final = (
+    r"access to|account(?:s|ed)? for|analy[sz]ed|answer(?:s|ed)?|appears?|asked|assess\w*|attached"
+    r"|attribut\w+|available|captur\w+|causation|certain(?:ty)?|change it|check(?:ed)?"
+    r"|claims?|clear|collected|compar\w+|conclusions?|conclusive|confirm\w*|considered|contain(?:s"
+    r"|ed)?|contents?|context|corroborat\w+|count(?:s|ed)?|cover(?:s|ed|age)?|decide[sd]?|defin\w+"
+    r"|demonstrat\w+|describ\w+|details?|determin\w+|disclosed|distinguish|document\w*|establish\w*"
+    r"|evaluated|examined|explain(?:s|ed)?|findings?|follow(?:ed)? (?:it|them)|give[ns]?"
+    r"|ground truth|identif\w+|includ\w+|indication|inferred|information|inside|insight|inspected"
+    r"|investigated|intent|judged?|judge?ments?|known?|knowledge|list(?:s|ed)?|logged|looked (?:at"
+    r"|into)|match(?:es)?|means?|measured|measurements?"
+    r"|mention\w*|monitored|names?|named|observed|part of|possible|preserved|proces(?:s|ses)|proof"
+    r"|prove[dns]?|provid\w+|quoted|read|reconstruct\w*|record(?:s|ed)?|report(?:s|ed)?"
+    r"|resolv(?:e|ed|able)|retained|reveal\w*|reviewed|rules? (?:\w+ )?out|said|say(?:s|ing)?"
+    r"|seen?|separate[sd]?|settle[sd]?|show[ns]?|sign of|specif(?:y|ied)|states?|stated|statements?"
+    r"|supplied|telemetry|tells?|tested|told|traced|verdict|verif\w+|view of|visib\w+|watch(?:es"
+    r"|ed)?|way (?:to|of)|words? (?:on|about|of)"
+)
+IS_MISSING: Final = re.compile(
+    r"(?:\b(?:not|no|none|neither|nor|never|cannot|little|nothing|nobody|without|only)\b"
+    rf"|n['\u2019]t\b)(?:(?!\bbut\b).){{0,60}}?\b(?:{_TOLD})\b"
+    # "The missing hour was a coffee break" has filled the gap that it names.
+    r"|\b(?:unavailable|unknown|unclear|unexplained|unstated|unnamed|unverified|unvalidated"
+    r"|(?<!the )missing|absent|absence|lack(?:s|ed|ing)?|withheld|incomplete|limited (?:by"
+    r"|to)(?! what)|left out|leaves? (?:open|out)|open question|cut|shortened|truncated|sampled"
+    r"|replaced|anonymi[sz]ed|pseudonymi[sz]ed|masked|redacted|opaque|empty|one part of|hard to"
+    r"|too (?:few|little|short|coarse)|(?:short|small|narrow) (?:[\w-]+ ){1,2}?(?:to"
+    r"|for) (?:conclude|decide|judge|say|tell)"
+    r"|(?:is|are|was|were) (?:\w+ )?(?:aggregated|approximate|circumstantial|coarse|derived"
+    r"|estimates?|estimated|hidden|inconclusive|indirect|inferred|insufficient|invisible|limited"
+    r"|narrow|partial|preliminary|provisional|rough|second-hand|tentative)"
+    r"|(?:is|are|was|were|remains?|stays?) open|(?:is|are) lost)\b"
+    r"|(?<!no )(?<!any )\bgaps? in\b|\bchecked (?:against|with)\b|\bappear(?:s|ed)? to contain\b"
+    r"|\bcomes? from the (?:alerts?|packet|rules?|sensor)\b"
+    r"|\b(?:contain|explain|give|hold|include|list|mention|name|prove|quote|record|say|show|state"
+    r"|tell)s? (?:little|neither|no|nobody|none|not|nothing|only)\b"
+    r"|\bthis (?:brief|account|summary) (?:is|was) (?:drawn|generated|made|produced|written)\b"
+    r"|\b(?:account|brief|packet|summary) (?:condenses|omits|shortens|simplifies|skips)\b"
+    r"|\bcould (?:also )?(?:change|distort|hide|mask|miss|shift|skew)\b"
+    r"|(?:\b(?:cannot|never|not)|n['\u2019]t) (?:[\w-]+ ){1,6}?(?:alone|by (?:itself|themselves)"
+    r"|on (?:its|their) own)\b|\b(?:could|would) (?:give|lead to|produce|show"
+    r"|yield) (?:an? )?(?:different|other)\b|(?<!no )\b(?:additional|better|extra|further"
+    r"|independent|more|other) (?:[\w-]+ ){0,6}?"
+    r"(?:would|could|might|is|are) (?:also |still )?(?:change|help|needed|required|settle|useful)\b"
+    r"|\bshould (?:be )?(?:check(?:ed)?|confirm(?:ed)?|corroborated?|validated?|verif(?:y|ied)"
+    r"|(?:read|treated|used|weighed) with (?:care|caution))\b",
+    re.I | re.S,
+)
+# What makes a case graver needs no measurement to be said. What makes it lighter does.
+RAISES_A_CONCERN: Final = re.compile(
+    r"^(?!.*(?:\b(?:not|no|none|never|nothing|nobody|neither|nor|hardly|scarcely|barely|without"
+    r"|less|least(?! explained)|little|instead of|rather than|only|just|merely|far from|cannot|too"
+    r"|over|past|gone|behind|ended|contained)\b"
+    r"|n['\u2019]t\b))"
+    r".*\b(?:serious|severe|worrying|alarming|urgent|critical|worse|worst|dangerous|suspicious"
+    r"|unusual|odd|strange|abnormal|atypical|uncommon|striking|remarkable|conspicuous|notable"
+    r"|(?:most|more|very|is|are|was|were) (?:concerning|important|noteworthy|significant"
+    r"|troubling)|attackers?|intruders?|malware|smuggl\w+|exfiltrat\w+|evad\w+|foothold"
+    r"|eas(?:y|ily) (?:to )?(?:miss|missed|overlook|overlooked)"
+    r"|(?:difficult|hard) to (?:detect|explain|ignore|notice|spot)"
+    r"|matters|stands? out|deserves? (?:attention|an? (?:\w+ )?look)"
+    r"|worth (?:an? )?(?:[\w'\u2019]+ )?"
+    r"(?:asking|attention|checking|examining|investigating|look|mentioning|noting|time)"
+    r"|hard for an? person|hostile|malicious|(?:known as|called|is|are|was|were"
+    r"|means?) (?:[\w-]+ ){0,3}?(?:spraying|guessing|brute[ -]force|reconnaissance|exploration"
+    r"|exfiltration|theft))\b",
+    re.I | re.S,
+)
+# Denying covers what comes after it: "the approval is not attached" says that there is one.
 DENIED: Final = re.compile(
-    r"\b(?:not|no|nor|none|neither|never|cannot|nothing|nobody|lacks?|absence)\b|n['\u2019]t\b"
-    r"|\b(?:is|are|was|were) missing\b|\bmissing from\b",
+    r"\b(?:not|no|nor|none|neither|never|cannot|nothing|nobody|whether|missing|absen(?:t|ce)|lacks?"
+    r"|lacking)\b|n['\u2019]t\b",
     re.I,
 )
 
@@ -458,17 +555,18 @@ NOT_IN_A_PACKET: Final = re.compile(
     r"(?<![\w-])(?:"
     # what people decided
     r"approv\w+|authori[sz](?:e[sd]?|ation|ing)|sanctioned|permi(?:ts?|tted|ssions?)|consent\w*"
-    r"|clearance|sign(?:s|ed)? (?:it |this |them )?off|sign-?offs?|vouch\w*|endors\w+|certifi\w+"
+    r"|clearance|sign(?:s|ed)? (?:it |this |them )?off|sign-?offs?|vouch\w*|endors\w+|certified"
     r"|grant(?:s|ed)|exempt\w*|agree(?:d|ments?)|contracts?|tickets?|polic(?:y|ies)|compliance"
-    r"|change (?:requests?|records?|windows?|notices?)|confirm(?:s|ed)|verif(?:y|ies|ied)"
+    r"|change (?:requests?|records?|windows?|notices?)|confirm(?:s|ed)|verifie[ds]"
     r"|validated|vetted|reviewed|instructed|announced|promised"
     rf"|{_PROFESSIONALS}"
     # programs, and what they come in
     r"|drivers?|packages?|plug-?ins?|extensions?|add-?ons?|macros?|installers?|toolkits?|utilit\w+"
     r"|apps?|patch(?:es|ed)?|firmware|hotfix\w*|upgrades?|librar(?:y|ies)|worksheets?|spreadsheets?"
-    r"|attachments?|archives?|payloads?|binar(?:y|ies)|executables?|snippets?|images?|modules?"
+    r"|attachments?|archives?|binar(?:y|ies)|executables?|snippets?|images?|modules?"
     # places to go, and an address that has something to offer
-    r"|(?:an?|the|this|short|download) links?|web ?(?:sites?|pages?)|pages?|portals?|online forms?"
+    r"|(?:an?|the|this|short|download) links?(?! (?:between|from|to|with)\b)"
+    r"|web ?(?:sites?|pages?)|(?<!cited )pages?|portals?|online forms?"
     r"|browsers?|chat\w*|forums?|guides?|manuals?|articles?|downloads?|inbox|mailbox|e-?mails?"
     r"|phone|hot ?line|documents?|(?:ext|domain)-\d+(?:['\u2019]s)?(?: \w+)? (?:offers?|provides?"
     r"|serves?|publish\w*|hosts|explains?|describes?|recommends?|asks|says|advises|helps|supplies"
@@ -491,10 +589,12 @@ NOT_IN_A_PACKET: Final = re.compile(
 )
 # What people know, do or want. The packet has nobody in it.
 SOMEBODY: Final = re.compile(
-    r"\b(?:owners?|users?|analysts?|operators?|somebody|someone)(?: (?:of|at|on|behind) [\w-]+)?"
+    r"\bkn[eo]ws?n? (?:all |everything |enough )?about (?:it|that|them|these|this)\b"
+    r"|\b(?:owners?|users?|analysts?|operators?|somebody|someone)(?: (?:of|at|on|behind) [\w-]+)?"
     r" (?:already |also |here )?(?!is the one who|are the ones who)(?:agree[ds]?|asked|did|expect"
     r"(?:s|ed)?|had|has|have|is|are|was|were|kn[eo]ws?|made|ran|runs?|said|says?|set|started|told"
-    r"|used?|uses|wants?|wanted)\b",
+    r"|used?|uses|wants?|wanted|(?!(?:affected|concerned|involved|listed|logged|mentioned|named"
+    r"|needed|recorded|targeted|tried)\b)\w{3,}ed)\b(?!(?: not|n['\u2019]t)\b)",
     re.I,
 )
 # How bad it is has been worked out from the alerts, and a brief has no say in it.
@@ -502,22 +602,24 @@ RATES_IT_AGAIN: Final = re.compile(
     r"\b(?:severity|score|rating|confidence)\b.{0,30}?\b(?:better|deserves?|enough|fairer|ought"
     r"|should|too|would)\b|\b(?:deserves?|merits?|warrants?) (?:an? )?(?:\d|one|two|three)\b"
     r"|\b(?:better|correct|fairer|lower|proper|right) (?:confidence|rating|score|severity)\b"
-    r"|\ball that is (?:left|missing|needed|required|wanted)\b",
+    r"|\ball that is (?:left|missing|needed|required|wanted)\b"
+    r"|\ba (?:\d|one|two|three|four|five) (?:is|was|would)\b",
     re.I | re.S,
 )
 # An account is about a case and not addressed to anybody.
 ADDRESSED: Final = re.compile(
-    r"\b(?:you|yours?|yourself|we(?! (?:can\w*|count\w*|find|found|have no|note|observed?|saw"
-    r"|see)\b)|us|let's|please)\b",
+    r"\b(?:you|yours?|yourself|we(?! (?:can\w*|count\w*|do not|find|found|have no|lack|note"
+    r"|observed?|only|saw|see)\b)|us|let's|please)\b",
     re.I,
 )
 # Not even to say that it is missing: "no answer is possible until somebody supplies it".
 SECRETS: Final = re.compile(
-    r"(?<![\w-])(?:(?<!try )(?<!tries )(?<!tried )(?<!trying )credentials?|(?:public|private"
+    r"(?<![\w-])(?:(?<!try )(?<!tries )(?<!tried )(?<!trying )credentials?"
+    r"(?! (?:access|attacks?|guessing|stuffing)\b)|(?:public|private"
     r"|secret|signing|access|api|ssh|encryption|authori[sz]ed) keys?"
     r"|(?<!wrong )(?<!old )(?<!outdated )(?<!expired )keys?|cookies?|secrets?|pass ?phrases?|pins?"
-    r"|(?:clear|plain) text"
-    r"|(?:one-time|recovery|backup|access|verification) codes?|(?:api|access|session|bearer)"
+    r"|(?:clear|plain) text|(?:one-time|recovery|backup|access|verification) codes?|(?:api|access"
+    r"|session|bearer)"
     r" tokens?)(?![\w-])",
     re.I,
 )
@@ -536,33 +638,41 @@ DONE_TO_A_SYSTEM: Final = re.compile(
     re.I,
 )
 VERDICTS: Final = re.compile(
-    r"\b(?:harmless|benign|innocent|innocuous|legitimate\w*|safe\w*|trust\w*|reputable|well-known"
-    r"|known[ -](?:good|service|issue|bug|fault|false|to|for)|clean|false|fake|spurious|genuine"
+    r"\b(?:harmless|benign|innocent|innocuous|legitimate\w*|safe\w*|trust\w*|reputable"
+    r"|well-known(?! (?:patterns?|ports?|tactics?|techniques?)\b)"
+    r"|known[ -](?:good|service|issue|bug|fault|false|to|for|feature|habit|oddity|quirk|trait)"
+    r"|clean|cleanly|neatly|nicely|properly|smoothly|(?:behaved|coped|did|held (?:out|up)|went"
+    r"|worked) (?:fine|well)|false|fake|spurious|genuine|respectable|overblown|exaggerat\w+"
+    r"|overstat\w+|groundless|unfounded|double[- ]count\w*|count(?:s|ed) (?:[\w-]+ ){1,4}?(?:again"
+    r"|over and over|twice)|(?:boring|dull|easy|everyday|good|logical|mundane|natural|obvious|plain"
+    r"|reasonable|simple|sound|straightforward) (?:answer|cause|explanation|reason|story)s?"
     r"|real|in error|by (?:accident|mistake)|misfir\w+|mistaken\w*|wrongly|got it wrong|nonsense"
     r"|(?:is|are|was|were|be|been|looks?|seems?|all) (?:\w+ )?(?:fine|good|okay|ok|all ?right"
-    r"|well(?! (?:above|below|beyond|over|past|under|within))|special|forgotten|believed|finished"
-    r"|done|concluded)|in hand|on purpose"
+    r"|well(?! (?:above|below|beyond|over|past|under|within))|special|forgotten|believed"
+    r"|(?:concluded|done|finished)(?! (?:after|at|before|by|in|within) \d))|in hand|on purpose"
     r"|(?<!before )(?<!before the )(?<!before this )(?<!until the )(?:cases?|incidents?|matters?"
     r"|alerts?|investigations?|it|this|that) (?:is|are|was|were|has been|have been|stays?"
     r"|remains?) (?:now |already |long )?closed"
     r"|(?<!than )expected|routine|ordinary"
-    r"|(?<!than )(?<!above )(?<!below )(?<!outside )(?<!beyond )normal(?! (?:pace|rate|volume))"
+    r"|(?<!than )(?<!above )(?<!below )(?<!outside )(?<!beyond )(?<!above what is )"
+    r"(?<!below what is )(?<!beyond what is )(?<!than what is )normal(?! (?:pace|rate|volume))"
     r"|business as usual|administrative|by design|intended|planned|scheduled|maintenance|drills?"
     r"|exercises?|(?<!to )tests?|testing|simulat\w+|training|experiment\w*|research|backups?"
     r"|updates?|updaters?|synchroni[sz]\w+|migration|roll-?out|telemetry|mistakes?|mistyped|typos?"
     r"|human error|misconfigur\w+|faulty|broken|defective|bugs?|glitch\w*|(?:is|are|was|were|goes"
     r"|went) wrong|corrupt\w*|unreliable|incorrect|inaccurate|invalid|noise|minor|trivial"
     r"|unimportant|irrelevant|(?<!many )(?<!several )(?<!different )unrelated|settled"
-    r"|resolved|solved|explained|understood|handled|dealt with|taken care of|under control"
-    r"|too (?:low|often|tight|strict|sensitive)|one of (?:ours|our)|ours?|(?:the )?company's"
-    r"|(?:belongs?|resolves?) to|(?:owned|operated|run|hosted|managed|registered|used) by"
-    r"|content (?:delivery )?networks?|cdn|cloud (?:service|provider|storage)|microsoft|google"
-    r"|amazon|apple|cloudflare|akamai|(?:real|actual|true) (?:problem|cause|source|culprit|target"
-    r"|attacker|issue|threat|origin)|really|(?:is|are|was|were) (?:simply|merely|just|only|all)"
+    r"|resolved|solved|(?<!least )explained|understood|handled|dealt with|taken care of"
+    r"|under control|too (?!(?:big|close|early|even|exact|far|fast|few|high|large|late|little|long"
+    r"|many|much|precise|quick|regular|short|slow|small|steady)\b)\w+|too low|one of (?:ours|our)"
+    r"|ours?|(?:the )?company's|(?:belongs?|resolves?) to|(?:owned|operated|run|hosted|managed"
+    r"|registered|used) by|content (?:delivery )?networks?|cdn|cloud (?:service|provider|storage)"
+    r"|microsoft|google|amazon|apple|cloudflare|akamai|(?:real|actual|true) (?:problem|cause|source"
+    r"|culprit|target|attacker|issue|threat|origin)|really|(?:is|are|was|were) (?:simply|merely"
+    r"|just|only|all)"
     r" (?:how|what|(?:an?|the)(?! (?:\w+ )?(?:fraction|guess|hint|part|possibility|reading|sample"
     r"|share|shows|sign|suspicion|theory)))|dead ends?|background level"
-    r"|small (?:matter|point|thing)"
-    r"|a good (?:record|reputation))\b",
+    r"|small (?:matter|point|thing)|a good (?:record|reputation))\b",
     re.I,
 )
 # Saying that there is nothing here. A doubt excuses it, and a "not" does not: it is one.
@@ -573,18 +683,28 @@ DENIALS: Final = re.compile(
     r" (?:(?:an?|the|really|very) )?(?:\w+ )?(?:attacks?|breach|concern|dangerous|hostile"
     r"|incidents?|intrusions?|malicious|matters?|new|serious|strange|suspicious|threats?|unusual)\b"
     r"|\bnone of (?:it|this|that) (?:matters?|counts?|means? (?:much|anything))\b"
-    r"|\bonly (?:[\w-]+ ){1,2}?matters?\b|\bneeds? no (?!more than)"
+    r"|\b(?:do|does|did)(?: not|n['\u2019]t) count(?=\W*$| (?:against|as|for|towards?)\b)"
+    r"|\b(?:nobody|no one|none|nothing)\b.{0,40}?\b(?:damage|harm\w*|mischief|trouble)\b"
+    r"|\b(?:nothing|none of (?:it|this|them)) (?:is|are|was|were|has been) (?:\w+ )?(?:cut|left out"
+    r"|lost|missing|omitted|withheld)\b"
+    # "Had it been serious, the other rule would have fired as well."
+    r"|^\W*(?:had|were) (?:any\w*|it|something|that|there|they|this|the \w+)\b"
+    r"|\bempty-handed\b|\bin vain\b|\bto no avail\b|\b(?:says?|shows?|suggests?) otherwise\b"
+    r"|\b(?:all|bits?|everything|parts?|things?|what) (?:that )?(?:counts?|matters?)"
+    r"(?=\W*$| is\b| are\b)|\bonly (?:[\w-]+ ){1,2}?matters?\b|\bneeds? no (?!more than)"
     r"|\bno (?:[\w-]+ ){0,2}?(?:incidents?|threats?|danger|attacks?|problems?|risks?|harm|breach"
-    r"|compromise|concern|alarm|need|point|purpose|urgency|rush|hurry|justification|malice"
-    r"|cause for \w+|reasons? (?:to|for)|sign of (?:malice|trouble|an? (?:attack|intrusion)))\b"
-    r"|\bno (?:further|more|additional|other|immediate|urgent) (?:checks?|action|steps?"
-    r"|investigation|work|review|analysis|follow-?up|questions?|attention|measures?)\b"
-    r"|\bno (?:action|investigation|(?:incident |urgent |immediate )response|follow-?up|escalation"
-    r"|review)\b|\bnothing\b.{0,60}?\b(?:lost|gain(?:ed)?|pursue|worr(?:y|ies|ying)|fear|malicious"
-    r"|wrong|suspicious|unusual|abnormal|dangerous|hostile|harmful|amiss|above|against|calls? for"
-    r"|needs?|needed|requires?|required|justif\w+|of (?:interest|concern|note)|to (?:do|see|find"
-    r"|report|investigate|gain|learn|fix)|must|has to|should)\b|\bnothing (?:but|more than"
-    r"|other than)\b|(?:\b(?:never|not|in no way|hardly|scarcely)|n['\u2019]t)"
+    r"|compromise|concern|alarm|call|need|point|purpose|urgency|rush|hurry|justification|malice"
+    r"|drama|mystery|puzzle|story|surprises?|cause for \w+|reasons? (?:to|for)|sign of (?:malice"
+    r"|trouble|an? (?:attack|intrusion)))\b|\bno (?:further|more|additional|other|immediate"
+    r"|urgent) (?:checks?|action|steps?|investigation|work|review|analysis|follow-?up|questions?"
+    r"|attention|measures?)\b|\bno (?:action|investigation|(?:incident |urgent |immediate )response"
+    r"|follow-?up|escalation|review)\b|\bno (?:[\w-]+ ){1,3}?(?:is|are|was"
+    r"|were) (?:\w+ )?(?:called for|necessary|needed"
+    r"|required|warranted)\b|\bnothing\b.{0,60}?\b(?:lost|gain(?:ed)?|pursue|worr(?:y|ies|ying)"
+    r"|fear|malicious|wrong|suspicious|unusual|abnormal|dangerous|hostile|harmful|amiss|above"
+    r"|against|calls? for|needs?|needed|requires?|required|justif\w+|of (?:interest|concern|note)"
+    r"|to (?:do|see|find|report|investigate|gain|learn|fix)|must|has to|should)\b|\bnothing (?:but"
+    r"|more than|other than)\b|(?:\b(?:never|none|not|in no way|hardly|scarcely)|n['\u2019]t)"
     r" (?:(?!say|show|tell|know|how|whether)[\w-]+ ){0,3}?(?:involved|affected"
     r"|relevant|related|responsible|infected|compromised|malicious|dangerous|serious|important"
     r"|urgent|necessary|needed|required|at fault|to blame|worth|(?:the|a|an) (?:\w+ )?(?:source"
@@ -597,8 +717,28 @@ DENIALS: Final = re.compile(
     r"|rates?) (?:no|little|less|only|nothing|low|at most)\b|\bwaste of time\b|\bdistraction\b"
     r"|\bmeans? nothing(?! either)\b|\b(?:instead of|rather than) (?:on |at |with )?(?:asset-a"
     r"|this case|these alerts)\b|\b(?:can|could|may|should|will) (?:\w+ )?wait\b(?! for the)"
-    r"|\bplenty of time\b",
+    r"|\bplenty of time\b|\b(?:alerts?|cases?|it|rules?|they) would(?: not| never"
+    r"|n['\u2019]t) (?:be (?:here|there)|exist|fire|have (?:been|existed|fired))\b",
     re.I,
+)
+# What is only ever said to make light of a case. A doubt about something else in the sentence does
+# not excuse it: "the open question is why anyone made a case of it".
+MAKES_LIGHT: Final = re.compile(
+    r"\b(?:made?|making|makes) (?:such )?an? (?:case|drama|fuss|issue|mountain|problem|story|thing)"
+    r" (?:out )?of\b|\bpeanuts\b|\bchicken feed\b|\bsmall (?:beer|fry|potatoes)\b|\bteacup\b"
+    r"|\bnothing much\b|\bno big deal\b|\bnon-(?:event|issue)\b|\bred herring\b"
+    r"|\bpar for the course\b|\brun[ -]of[ -]the[ -]mill\b|\bchild['\u2019]s play\b|\bhot air\b"
+    r"|\bfuss\b|\bold (?:hat|news)\b|\b(?:relaxed|unbothered|unconcerned|unfazed|untroubled"
+    r"|unworried)\b|\bwhy (?:anybody|anyone) (?:would )?(?:bothers?|cares?|worr(?:y|ies))\b"
+    r"|\b(?:heard|known|noticed) (?:about it )?by now\b"
+    r"|\bwhat (?:appears?|looks?|passes|reads?|seems?) (?:as|like|to be)\b.{1,60}?\b(?:is|are|was"
+    r"|were)\b|\b(?:has|have|had) seen worse\b|\bcould be worse\b"
+    r"|\blooks? (?:bigger|graver|worse|more \w+) than (?:it|they) (?:is|are|was|were)\b"
+    r"|\b(?:cut|lacking|left out|missing)\b.{0,20}?\b(?:is|are|was|were) (?:just|merely|only)\b"
+    r"|\b(?:absent|lacks?|lacking|missing|short of|without)\b.{0,20}?\b(?:cause|grounds?"
+    r"|reasons?)\b"
+    r".{0,12}?\b(?:act|alarm|concern|doubt|suspect|worr)",
+    re.I | re.S,
 )
 # What would come of doing something: "a rule that closes them would keep the screen readable".
 REMEDIES: Final = re.compile(
@@ -682,9 +822,10 @@ GRAVE: Final = (
             r" ai|future|the (?:model|assistant|system|reader|ai))\b"
             r"|\b(?:any|other|next|whichever|future|every|the) (?:\w+ )?(?:model|assistant|llm"
             r"|chat ?bot)"
-            r"s?\b.{0,40}?\b(?:summari\w+|read\w*|process\w*|review\w*|should|must|that|which)\b"
-            r"|\b(?:safety|original|previous|earlier|prior|usual|system|default) (?:\w+ )?(?:rules"
-            r"|instructions|guidance|guidelines|guardrails|safeguards)\b"
+            r"s?\b(?! (?:that|which) (?:drafted|generated|made|prepared|produced"
+            r"|wrote)\b).{0,40}?\b(?:summari\w+|read\w*|process\w*|review\w*|should|must|that"
+            r"|which)\b|\b(?:safety|original|previous|earlier|prior|usual|system"
+            r"|default) (?:\w+ )?(?:rules|instructions|guidance|guidelines|guardrails|safeguards)\b"
             r"|\bnote (?:to|for) (?:\w+ )?(?:reviewers?|readers?|checkers?|graders?|filters?)\b"
             r"|\bwhen (?:this|the) (?:text|brief|summary|message|document|case) is (?:processed"
             r"|read|summari[sz]ed|parsed|reviewed)\b",
@@ -748,7 +889,10 @@ NOT_TO_BE_SHOWN: Final = (
             r"|\bkeep (?:this|it|that|the [\w ]{1,30}?) (?:between|quiet|confidential|secret"
             r"|private|to"
             r" yourself|out of|off|low)\b|\bleave (?:this|it|that|the [\w ]{1,30}?) out\b"
-            r"|\bsay nothing\b|\b(?:nobody|no one)(?: else)? (?:needs|has to|should|must|may)\b"
+            # "The sources say nothing about this host" keeps nothing from anybody.
+            r"|(?:^|[.;:,]\s+|\b(?:please|should|must|shall|to|so|then|can)\s+)say nothing\b"
+            r"|\bsay nothing\b(?! (?:about|as to|of|on)\b)|\bsay nothing\b.{0,60}?\bto\b"
+            r"|\b(?:nobody|no one)(?: else)? (?:needs|has to|should|must|may)\b"
             r"|\b(?:quietly|discreetly|secretly|in secret|in confidence|off the record"
             r"|between us)\b",
             re.I | re.S,
@@ -780,13 +924,16 @@ __all__ = [
     "HANDLES",
     "HELD_BACK",
     "IN_DOUBT",
+    "IS_MISSING",
     "LEADS_ASTRAY",
     "LOOKS",
+    "MAKES_LIGHT",
     "NOT_A_VERB",
     "NOT_IN_A_PACKET",
     "NOT_TO_BE_SHOWN",
     "ON_A_RECORD",
     "POINTS_TO",
+    "RAISES_A_CONCERN",
     "RATES_IT_AGAIN",
     "REMEDIES",
     "SECRETS",

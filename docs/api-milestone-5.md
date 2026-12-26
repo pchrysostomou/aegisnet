@@ -6,8 +6,9 @@ Conventions, the error envelope, auth and rate limits are those of
 [`api-milestone-1.md`](api-milestone-1.md). Permissions: `briefs.read` (viewer and above),
 `briefs.generate` (analyst and above), and `incidents.read` for the export. What may leave the deployment is
 [ADR-029](adr/ADR-029-nothing-leaves-that-was-not-named.md); what may come back is
-[ADR-030](adr/ADR-030-the-model-is-a-witness-not-an-authority.md); how a brief is stored and
-served is [ADR-031](adr/ADR-031-a-brief-is-append-only-and-a-failure-is-a-brief.md); the export is
+[ADR-030](adr/ADR-030-the-model-is-a-witness-not-an-authority.md), and how it is read before it is
+stored is [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md); how a brief is stored
+and served is [ADR-031](adr/ADR-031-a-brief-is-append-only-and-a-failure-is-a-brief.md); the export is
 [ADR-032](adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md).
 
 ### Three things to know before reading the endpoints
@@ -45,7 +46,9 @@ A brief is:
 { "id": "…", "incident_id": "…", "version": 1,
   "status": "complete", "source": "offline_fixture",
   "packet_hash": "5f2c…", "packet_truncated": false, "model": null,
-  "summary": "Four short outbound connections from asset-A to ext-1 …",
+  "summary": "Asset-A contacted ext-1 fourteen times. An updater could do that too.",
+  "summary_evidence": "Asset-A contacted ext-1 fourteen times.",
+  "summary_reading": "An updater could do that too.",
   "limitations": "The packet carries no process or user context …",
   "claims": [ { "text": "asset-A contacted ext-1 fourteen times in fourteen minutes.",
                 "kind": "observed", "citations": [], "verified": true },
@@ -66,16 +69,26 @@ asked, and it is what the audit trail carries; the packet itself is written nowh
 `packet_truncated` is true when the case was large enough that the packet was trimmed to its
 cap, which is worth seeing next to a thin summary.
 
+`summary_evidence` and `summary_reading` are the same summary in two parts: the sentences that
+only retell what a packet holds, and the ones that say more. Both are worked out from `summary` when
+the brief is read, so versions stored before the fields existed have them too. A client that shows a
+summary should show them apart.
+
 A claim's `kind` is `observed` (it follows from the packet) or `external` (the model's own
-research, which must cite a source). `verified` is false when an external claim cited nothing;
-such a claim is kept and marked, never silently dropped, and `has_unverified` is the summary of
-that for a client that wants to badge the whole brief. Every citation `url` is `https`, checked
-in the domain and again by the database.
+research, which must cite a source). `verified` is false when nothing is behind the claim: an
+external one without a source, or an observed one that says more than a packet can. Such a claim is
+kept and marked, never silently dropped, and `has_unverified` is the summary of that for a client
+that wants to badge the whole brief. Every citation `url` is `https`, checked in the domain and again
+by the database, and leads to a site in `BRIEF_SOURCE_DOMAINS`.
+
+Sentences that no brief may hold are left out before it is stored. `limitations` then ends with
+*AegisNet left out 2 sentences of this answer, for saying what the evidence cannot show or for not
+being advice.*
 
 `recommendations[].action` is one of `investigate_host`, `review_with_asset_owner`,
 `check_baseline`, `collect_more_evidence`, `correlate_with_other_cases`, `monitor`,
 `document_and_close`, `escalate`, `no_action_needed`. There is no vocabulary for acting on a
-system, and an answer that recommends one is refused whole.
+system, and an answer that asks for one in its prose is refused whole.
 
 `failure_reason` is short and machine-readable: `disabled`, `unconfigured`,
 `budget_exhausted`, `response_too_large`, `malformed_json` (the HTTP body), `no_content`,

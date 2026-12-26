@@ -7,11 +7,14 @@ import asyncio
 import base64
 import dataclasses
 import json
+from collections.abc import Callable
 from datetime import timedelta
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import jwt
 import pytest
+from argon2 import PasswordHasher
 
 from aegisnet.adapters.db.auth_store import EmailTakenError
 from aegisnet.domain.auth import (
@@ -68,15 +71,19 @@ class Harness:
         self.refresh = FakeRefreshTokenStore()
         self.service = FakeServiceTokenStore()
         self.denylist = FakeDenylist()
-        self.auth = AuthService(
+        self.policy = policy
+        self.auth = self.service_with(TEST_HASHER)
+
+    def service_with(self, hasher: PasswordHasher) -> AuthService:
+        return AuthService(
             self.users,
             self.refresh,
             self.service,
             self.denylist,
             secret=SECRET,
-            policy=policy,
+            policy=self.policy,
             clock=self.clock,
-            hasher=TEST_HASHER,
+            hasher=hasher,
         )
 
     async def register(self, email: str = EMAIL, role: UserRole = UserRole.analyst) -> UserRecord:
@@ -162,6 +169,32 @@ async def test_unknown_users_and_wrong_passwords_look_the_same_to_the_caller(h: 
     assert unknown.reason == "unknown_user" and unknown.user_id is None
     assert wrong.reason == "wrong_password" and wrong.user_id == user.id and not wrong.locked
     assert (await h.user(user.id)).failed_login_count == 1
+
+
+async def test_an_address_nobody_has_costs_what_a_wrong_password_costs(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer is the same for both, and so is the work behind it. Whoever asked with a watch in
+    hand would otherwise learn which addresses have an account here."""
+    work: list[str] = []
+
+    def counted(name: str) -> Callable[..., object]:
+        def call(*args: object) -> object:
+            work.append(name)
+            return getattr(TEST_HASHER, name)(*args)
+
+        return call
+
+    counting = SimpleNamespace(hash=counted("hash"), verify=counted("verify"))
+    monkeypatch.setattr(h, "auth", h.service_with(counting))  # type: ignore[arg-type]
+    await h.register()
+
+    spent = {}
+    for email in ("nobody@example.test", EMAIL):
+        work.clear()
+        await h.rejected(email, "wrong password here")
+        spent[email] = tuple(work)
+    assert set(spent.values()) == {("verify",)}, spent
 
 
 async def test_the_account_locks_after_max_failures_and_releases_after_the_window(

@@ -197,6 +197,9 @@ class AuthService:
         self._policy = policy
         self._clock = clock
         self._hasher = hasher or PasswordHasher()
+        # Checked for an address nobody has, so that this takes as long as a wrong password does.
+        # Made here, because making it takes as long again.
+        self._nobody = self._hasher.hash(_DUMMY_PASSWORD)
 
     # ---------------------------------------------------------------- users
     async def unlock_user(self, email: str) -> UserRecord | None:
@@ -229,7 +232,7 @@ class AuthService:
     async def _check_password(self, email: str, password: str, now: datetime) -> UserRecord:
         user = await self._users.get_by_email(email)
         if user is None:
-            self._verify(self._hasher.hash(_DUMMY_PASSWORD), password)
+            self._verify(self._nobody, password)
             raise LoginRejectedError(LoginFailure("unknown_user"))
         if not user.is_active:
             self._verify(user.password_hash, password)

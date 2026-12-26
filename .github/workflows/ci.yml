@@ -313,6 +313,23 @@ jobs:
           echo "$cases"
           echo "$cases" | grep -q '"title":"D-001 on '
 
+      - name: A backup brings back what was lost, and a file that was cut short is refused
+        run: |
+          set -euo pipefail
+          in_db() { docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
+          rows() { echo 'select count(*) from events; select count(*) from alerts;' | in_db; }
+          before=$(rows)
+          make backup
+          head -c 20000 aegisnet.dump > cut.dump
+          if make restore FILE=cut.dump; then exit 1; fi
+          test "$(rows)" = "$before"
+          echo 'truncate events, alerts cascade;' | in_db
+          make restore
+          test "$(rows)" = "$before"
+          # The token from before the backup still opens the API, so the session came back as well.
+          curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS" \
+            'http://127.0.0.1:8000/api/v1/incidents?limit=5' | grep -q '"title":"D-001 on '
+
       - name: Show service state and logs
         if: always()
         run: |

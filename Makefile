@@ -155,6 +155,26 @@ migrate-status: require-env ## Show the revision the database holds and the head
 	$(COMPOSE) run --rm api alembic current
 	$(COMPOSE) run --rm api alembic heads
 
+# One file with everything AegisNet has stored: Redis only holds what is on its way, and the images
+# come from the checkout. Keep .env beside it. The phones of everybody who signs in with a second
+# step are tied to its SECRET_KEY (ADR-040), and a new .env makes a new one. Only you can read the
+# file: it holds every account's password hash.
+FILE ?= aegisnet.dump
+.PHONY: backup restore
+backup: require-env ## Write the whole database to one file, while everything runs (FILE=aegisnet.dump)
+	@umask 077; $(COMPOSE) exec -T db sh -c 'pg_dump -U "$$POSTGRES_USER" -Fc "$$POSTGRES_DB"' > "$(FILE).part" \
+	    && mv "$(FILE).part" "$(FILE)" && echo "wrote $(FILE)" || { rm -f "$(FILE).part"; exit 1; }
+
+# The file is read to its end before anything is dropped, so that a copy that was cut short is
+# refused while the database is still there.
+restore: require-env ## Replace the database with a file from `make backup` (FILE=aegisnet.dump)
+	@test -s "$(FILE)" || { echo "there is no $(FILE): FILE=<a file from make backup> is required"; exit 2; }
+	$(COMPOSE) up --detach --wait db
+	@$(COMPOSE) exec -T db pg_restore -f /dev/null < "$(FILE)"
+	$(COMPOSE) stop web api worker scheduler
+	@$(COMPOSE) exec -T db sh -c 'pg_restore -U "$$POSTGRES_USER" -d postgres --clean --if-exists --create --exit-on-error' < "$(FILE)"
+	@$(MAKE) --no-print-directory up
+
 # The database suite: migrations, grants and schema/ORM agreement against an ephemeral
 # PostgreSQL 16 (docker-compose.test.yml, profile db). Tears down the database and its
 # anonymous volume whether the suite passes or fails, and preserves the exit status.

@@ -19,6 +19,7 @@ through as itself, however short it is and whatever it looks like.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
@@ -76,8 +77,8 @@ NUMERIC_KEYS: Final[frozenset[str]] = frozenset(
         "distinct_destinations",
         "top_domain_suspicious",
         # A count of distinct names under the busiest domain, not a name. It sat in
-        # ADDRESS_KEYS until Chunk 33, where `Pseudonymizer.tokens` turned the integer
-        # into `[]` for every real D-003 alert — the one number saying how large the
+        # ADDRESS_KEYS until Chunk 33, where an integer is no list of names and became
+        # `[]` for every real D-003 alert — the one number saying how large the
         # suspected tunnel is, silently emptied, with `dropped_fields` reporting nothing
         # withheld. The canary test had only ever fed it a *list*, a shape the detector
         # does not produce (`dns_anomaly.py:244` sends `len(names)`).
@@ -88,14 +89,12 @@ NUMERIC_KEYS: Final[frozenset[str]] = frozenset(
 # Keys whose value is an address or a hostname: topology, and in the DNS rules' case attacker
 # chosen. Pseudonymised, never sent as themselves (T-3.2).
 ADDRESS_KEYS: Final[frozenset[str]] = frozenset(
-    {
-        "destination",
-        "beaconing_destinations",
-        "sample_targets",
-        "sample_dest_hosts",
-        "sample_destinations",
-        "top_domain",
-    }
+    {"sample_dest_hosts", "sample_destinations", "top_domain"}
+)
+
+# The same with a port behind the address, which is sent.
+ENDPOINT_KEYS: Final[frozenset[str]] = frozenset(
+    {"destination", "beaconing_destinations", "sample_targets"}
 )
 
 # Words from closed lists: the rules' own, and the protocols Suricata can name.
@@ -204,11 +203,9 @@ def _classify(
         numbers = _numeric(value, limits)
         return numbers, "not a number" if numbers is None else None
     if key in ADDRESS_KEYS:
-        if isinstance(value, str):
-            # A rule with nothing to name says so with an empty string, and a token for it
-            # would tell the reader about a name that was never there.
-            return names.token(value) if value else "", None
-        return names.tokens(value)[: limits.max_list_items], None
+        return _named(value, names.token, limits), None
+    if key in ENDPOINT_KEYS:
+        return _named(value, names.endpoint, limits), None
     if key in TIME_KEYS:
         moment = _moment(value)
         return moment, "not a time" if moment is None else None
@@ -236,6 +233,17 @@ def _evidence(
         if withheld is not None:
             dropped.append(f"{where}.{key}: {withheld}")
     return out
+
+
+def _named(value: object, token: Callable[[str], str], limits: PacketLimits) -> str | list[str]:
+    """An address, or a list of them, as tokens."""
+    if isinstance(value, str):
+        # A rule with nothing to name says so with an empty string, and a token for it would tell
+        # the reader about a name that was never there.
+        return token(value) if value else ""
+    if not isinstance(value, list | tuple):
+        return []
+    return [token(str(item)) for item in value[: limits.max_list_items]]
 
 
 def _numeric(value: object, limits: PacketLimits) -> object | None:

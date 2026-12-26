@@ -187,13 +187,47 @@ def test_a_destination_with_a_port_is_named_by_its_address() -> None:
     was sent as a `domain-`, under another name than the same host had in D-005."""
     names = Pseudonymizer(subject=SUBJECT)
     outside = names.token("203.0.113.44")
-    assert names.token("203.0.113.44:443") == f"{outside}:443"
-    assert names.token("10.10.0.30:22") == "int-1:22"
-    assert names.token("evil.example.test:443") == "domain-1"
-    assert names.token(f"{SUBJECT}:443") == "asset-A:443"
+    assert names.endpoint("203.0.113.44:443") == f"{outside}:443"
+    assert names.endpoint("10.10.0.30:22") == "int-1:22"
+    assert names.endpoint("evil.example.test:443") == "domain-1"
+    assert names.endpoint(f"{SUBJECT}:443") == "asset-A:443"
+    assert names.endpoint("203.0.113.44") == outside, "D-002 may have no port to give"
     assert set(names.mapping.values()) == {
         *("203.0.113.44", "10.10.0.30", "evil.example.test:443", SUBJECT)
     }
+
+
+def test_an_ipv6_host_keeps_one_name_whatever_the_port() -> None:
+    """`2001:db8::5:443` is an address as well. Read as one, a host had a name of its own for every
+    port, and none of them was the one it had in the rules that write no port."""
+    evidence = {
+        "destination": "2001:db8::5:443",
+        "beaconing_destinations": ["2001:db8::5:443", "2001:db8::5:80", "2001:db8::9:443"],
+        "sample_targets": ["[2001:db8::5]:22", "2001:db8:1:2:3:4:5:6:22"],
+        "sample_dest_hosts": ["2001:db8::5", "2001:db8::9", "2001:db8:1:2:3:4:5:6"],
+        "sample_destinations": ["2001:db8::5:443"],
+    }
+    alert = {**poisoned_alert(), "evidence": evidence}
+    packet, names = build(alerts=[alert])
+    sent = packet.as_dict()["alerts"][0]["evidence"]
+    host = sent["sample_dest_hosts"][0]
+    other, third = sent["sample_dest_hosts"][1:]
+    assert sent["destination"] == f"{host}:443"
+    assert sent["beaconing_destinations"] == [f"{host}:443", f"{host}:80", f"{other}:443"]
+    assert sent["sample_targets"] == [f"{host}:22", f"{third}:22"]
+    assert names.mapping[host] == "2001:db8::5"
+    # Under a key for whole addresses, the same letters are an address and nothing else.
+    assert names.mapping[sent["sample_destinations"][0]] == "2001:db8::5:443"
+
+
+def test_what_is_not_sent_is_not_named_either() -> None:
+    """The names are counted, so one that nobody sees would leave a gap for the reader."""
+    hosts = [f"198.51.100.{n}" for n in range(PacketLimits().max_list_items + 5)]
+    evidence = {"sample_dest_hosts": hosts, "sample_destinations": ["203.0.113.9"]}
+    packet, _names = build(alerts=[{**poisoned_alert(), "evidence": evidence}])
+    sent = packet.as_dict()["alerts"][0]["evidence"]
+    assert sent["sample_dest_hosts"] == [f"ext-{n + 1}" for n in range(8)]
+    assert sent["sample_destinations"] == ["ext-9"]
 
 
 def test_a_rule_with_nothing_to_name_does_not_get_a_token_for_it() -> None:

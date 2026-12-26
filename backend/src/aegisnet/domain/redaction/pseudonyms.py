@@ -69,17 +69,9 @@ class Pseudonymizer:
     _counts: dict[str, int] = field(default_factory=dict)
 
     def token(self, value: str) -> str:
-        """The token for ``value``, allocating one on first sight.
-
-        The rules write a destination as ``address:port``. The port says which service it was
-        and names nobody, so it stays, and the address gets the token it has everywhere else:
-        read whole, one host was `domain-4` in D-004 and `ext-1` in D-005.
-        """
+        """The token for ``value``, allocating one on first sight."""
         if self.subject is not None and value == self.subject:
             return SUBJECT_LABEL
-        host, _, port = value.rpartition(":")
-        if _PORT.fullmatch(port) and _is_address(host) and not _is_address(value):
-            return f"{self.token(host)}:{port}"
         existing = self._forward.get(value)
         if existing is not None:
             return existing
@@ -93,12 +85,19 @@ class Pseudonymizer:
         self._forward[value] = token
         return token
 
-    def tokens(self, values: object) -> list[str]:
-        """A list-shaped evidence value, tokenised. Non-strings are stringified first, because
-        an address may arrive as an `IPv4Address` and a port as an `int`."""
-        if not isinstance(values, list | tuple):
-            return []
-        return [self.token(str(item)) for item in values]
+    def endpoint(self, value: str) -> str:
+        """The token for what a rule has written as ``address:port``.
+
+        The port says which service it was and names nobody, so it stays, and the address gets the
+        token it has everywhere else: read whole, one host was `domain-4` in D-004 and `ext-1` in
+        D-005. Only the key can say that this is an endpoint, because `2001:db8::5:443` is an
+        address as well, and another one for every port.
+        """
+        host, _, port = value.rpartition(":")
+        address = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+        if _PORT.fullmatch(port) and _is_address(address):
+            return f"{self.token(address)}:{port}"
+        return self.token(value)
 
     def scrub(self, text: str) -> str:
         """A sentence with every address and hostname in it replaced by its token.

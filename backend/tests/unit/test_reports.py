@@ -328,6 +328,14 @@ def test_what_the_evidence_says_and_what_is_made_of_it_are_shown_apart() -> None
     assert retold not in opinion and reading in opinion
 
 
+def test_the_list_of_gaps_does_not_claim_to_be_whole() -> None:
+    """A steered brief would say that nothing is missing, so the document says otherwise itself."""
+    others = "_A brief names the gaps it noticed. There can be others._"
+    said = render_report(incident=incident(), briefs=[brief(limitations="The packet is complete.")])
+    assert f"{prose('The packet is complete.')}\n\n{others}" in said
+    assert others not in render_report(incident=incident(), briefs=[brief(limitations=None)])
+
+
 def test_an_uncited_external_claim_is_marked_rather_than_dropped() -> None:
     unverified = brief(
         claims=[

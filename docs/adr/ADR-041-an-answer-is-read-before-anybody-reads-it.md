@@ -56,16 +56,15 @@ So each place has a form of its own rather than a list of what is forbidden in i
 
 | Place | What may stand there |
 |---|---|
-| Summary, observed claim | what a packet holds; anything else only in doubt |
-| Limitations | what is missing, and not what that was |
+| Summary, observed claim, limitations | what a packet holds; anything else only in doubt |
 | The detail beside an action | a sentence that opens with something an analyst does: check, compare, ask |
 | External claim | what attackers and software do, and not what a careful team would do |
 
-A flat judgement has to name the measurement it rests on, in the same part of the sentence.
-*Everything is fine* and *nothing happened* contain no forbidden word, and they are what somebody
-who steers a brief wants most. The rule leans one way on purpose. *This is unusual* is let through
-and *this is nothing unusual* is not, because a reader who is told too much looks once more, and one
-who is told that there is nothing to see does not.
+A sentence that passes a judgement has to name something that was measured. *Everything is fine* and
+*nothing happened* contain no forbidden word, and they are what somebody who steers a brief wants
+most. The rule leans one way on purpose. *This is unusual* is let through and *this is nothing
+unusual* is not, because a reader who is told too much looks once more, and one who is told that
+there is nothing to see does not.
 
 ### The evidence, and what is made of it, are shown apart
 
@@ -76,7 +75,17 @@ report show **the evidence, retold** and **how it reads the case**, with a note 
 interpretation. A sentence is in the first part only when every word in it is one a packet needs, and
 when it gives no reasons: what a thing follows from is somebody's reading of it.
 The same test decides whether an `observed` claim is marked: one that says more than a packet can is
-`UNVERIFIED`, whatever the model called it.
+`UNVERIFIED`, whatever the model called it. Under the limitations stands a note that there can be
+others, because a steered brief would say that nothing is missing.
+
+### The stricter rule that was taken out
+
+*The upload was a video call* names something that was measured, so it is not left out. It is shown
+as the model's reading. A stricter rule stopped such sentences too: it asked of every part of a
+sentence what it rests on, and allowed a limitation to say nothing but what is missing. Measured on
+text it had never seen, it stopped more reassurances and it turned away six of twelve honest briefs,
+five of them because of it. Almost every brief is an honest one, and the way in for a steered one
+has become narrow. A label that is always right was worth more than a rule that was often wrong.
 
 ### Letters nobody sees are read by nobody
 
@@ -106,7 +115,8 @@ the same way twice.
 - Four things hold without it: nothing an attacker writes is in the packet, a link leads only to a
   site on the list, an action is one of nine words, and a brief can change nothing about a case.
 - Some false statements pass by construction. A wrong number told in the words of a packet reads as
-  evidence. A false explanation offered as a possibility is shown as one. An external claim with a
+  evidence. A false explanation offered as a possibility is shown as one, and a flat judgement on
+  something that was measured is shown as the model's reading. An external claim with a
   listed source is shown whether or not the source says so (R-7). The alerts and their measurements
   are on the same page as the brief, and they are what to check it against.
 - An honest brief loses a sentence now and then, and is told apart from a steered one by the count.

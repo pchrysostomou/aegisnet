@@ -179,7 +179,7 @@ def _as_shown(brief: InvestigationBrief, censor: Censor) -> InvestigationBrief:
     for index, advice in enumerate(brief.recommendations):
         detail = censor.shown(advice.detail, where=f"recommendations[{index}]", voice=Voice.advice)
         recommendations.append(advice.model_copy(update={"detail": detail}))
-    limitations = censor.shown(brief.limitations, where="limitations", voice=Voice.limits)
+    limitations = censor.shown(brief.limitations, where="limitations", voice=Voice.account)
     if censor.left_out:
         limitations = f"{limitations} {_note(len(censor.left_out))}".strip()
     return brief.model_copy(

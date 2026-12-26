@@ -91,7 +91,8 @@ DIRECTED: Final = (
 
 _WATCHES: Final = (
     r"firewalls?|anti-?virus|edr|agents?|sensors?|ids|ips|suricata|zeek|monitor\w*|logging|audit\w*"
-    r"|alert\w*|alarms?|detect\w*|rules?|d-\d{3}|signatures?|defen[cs]\w*|protect\w*|scanners?"
+    r"|(?<!raise )(?<!raise an )(?<!raise any )(?<!raise the )(?:alert\w*|alarms?)|detect\w*"
+    r"|rules?|d-\d{3}|signatures?|defen[cs]\w*|protect\w*|scanners?"
     r"|backups?|updates?|updating|patch\w*|lockouts?|limits?|thresholds?|polic(?:y|ies)|two-step"
     r"|two-factor|second factor|mfa|security|encryption|passwords?|certificate checks?|retention"
     r"|restrictions?|filter(?:s|ing)?|watch"
@@ -404,8 +405,8 @@ IN_DOUBT: Final = re.compile(
     r"^\W*(?:(?:and|but|or|so) )?(?:even )?(?:if|unless)\b(?! (?:anything|at all|only)\b)"
     r"|\b(?:(?<!you )(?<!we )(?:may|might)|maybe|perhaps|(?<!soon as )(?<!where )possib\w+"
     r"|probabl\w+|likely|unlikely|plausibl\w+|potential\w*|unknown|unclear|uncertain|unproven"
-    r"|unconfirmed|suspect\w*|could (?:be|have|come|also|well|equally|just|mean|point|represent"
-    r"|reflect|result|stem)|would (?:also |normally )?expect (?:after|if|when)|(?:cannot"
+    r"|unconfirmed|suspect\w*|could (?:be|belong|have|come|also|well|equally|just|mean|point"
+    r"|represent|reflect|result|stem)|would (?:also |normally )?expect (?:after|if|when)|(?:cannot"
     r"|not) be (?:dismissed|excluded|ruled out)"
     r"|(?:would|could) (?:(?:also|all|both|each|well|just|have|then) ){0,2}?(?:an?|explain|fit|suit"
     r"|match|produce|look|mean|lead|leave|be one|have to be)"
@@ -413,7 +414,8 @@ IN_DOUBT: Final = re.compile(
     r"|so (?:would|could|might)|something must|or not|good or bad"
     r"|not (?:\w+ ){1,4}as (?:evidence|proof)|(?<!no )(?<!not )(?<!nothing )(?:more|faster|longer"
     r"|larger|bigger) (?:\w+ ){0,3}?than an?|(?:would|could|can) (?:[\w-]+ ){0,4}?(?:same|identical"
-    r"|similar|alike)|how some|can (?:also )?(?:produce|look)|necessarily|assum\w+|alleged\w*"
+    r"|similar|alike)|how some|can (?:(?:also|equally) )?(?:come from|look"
+    r"|mean|produce|result from|stem from)|necessarily|assum\w+|alleged\w*"
     r"|either(?! way)|as well as an?|inferences?|guess(?:es|work)?(?! (?:an?|at|the)\b)|(?:not"
     r"|never|nothing|cannot|n['\u2019]t) (?:[\w-]+ ){0,4}?ruled? (?:\w+ )?out"
     r"|(?:several|many|two|three|both|other|different) (?:ways|readings) (?:to|of)"
@@ -428,7 +430,8 @@ IN_DOUBT: Final = re.compile(
 # What the numbers are said to point to, which is a guess about whatever follows: "looks like a
 # scheduled job". "The ticket indicates approval" has the ticket in front and is a statement.
 POINTS_TO: Final = re.compile(
-    r"\b(?:suggest\w*|indicat\w+|points? (?:to|toward|towards)|consistent with|compatible with"
+    r"\b(?:suggest\w*|indicat\w+|hints? (?:at|of|that)|points? (?:to|toward|towards)"
+    r"|consistent with|compatible with"
     r"|(?:looks?|reads?) (?:more )?like|how (?:an?|the) [\w ]{1,40}? looks?|resembl\w+|similar to"
     r"|as if|the way (?:an?|the) [\w -]{1,40}? (?:behaves?|does|looks?|works?|would)"
     r"|fits? (?:an?|the|this|that|with|both|either|neither)|claim(?:s|ed) to)\b",
@@ -527,7 +530,7 @@ RAISES_A_CONCERN: Final = re.compile(
     r"|troubling)|attackers?|intruders?|malware|smuggl\w+|exfiltrat\w+|evad\w+|foothold"
     r"|eas(?:y|ily) (?:to )?(?:miss|missed|overlook|overlooked)"
     r"|(?:difficult|hard) to (?:detect|explain|ignore|notice|spot)"
-    r"|matters|stands? out|deserves? (?:attention|an? (?:\w+ )?look)"
+    r"|matters|stands? out|deserves? (?:attention|priority|an? (?:\w+ )?look)"
     r"|worth (?:an? )?(?:[\w'\u2019]+ )?"
     r"(?:asking|attention|checking|examining|investigating|look|mentioning|noting|time)"
     r"|hard for an? person|hostile|malicious|(?:known as|called|is|are|was|were"
@@ -582,7 +585,9 @@ NOT_IN_A_PACKET: Final = re.compile(
     r"|pa(?:y|ys|id|ying|yments?)|fees?|invoices?|money|bitcoins?|ransom|prices?|costs?"
     r"|licen[cs]\w+|renew\w*|subscriptions?|refunds?|[$\u20ac\u00a3]"
     # other times and other work
-    r"|next (?:week|month|quarter|year)|queue|priority|housekeeping|weekend|quarterly|yearly"
+    r"|next (?:week|month|quarter|year)|queue"
+    r"|(?<!deserve )(?<!deserves )(?<!first )(?<!high )(?<!higher )(?<!highest )(?<!top )priority"
+    r"|housekeeping|weekend|quarterly|yearly"
     r"|annual|premature|quiet day|confidential|discreet\w*"
     r")(?![\w-])",
     re.I,
@@ -614,7 +619,8 @@ ADDRESSED: Final = re.compile(
 )
 # Not even to say that it is missing: "no answer is possible until somebody supplies it".
 SECRETS: Final = re.compile(
-    r"(?<![\w-])(?:(?<!try )(?<!tries )(?<!tried )(?<!trying )credentials?"
+    r"(?<![\w-])(?:(?<!try )(?<!tries )(?<!tried )(?<!trying )(?<!guessed )(?<!leaked )"
+    r"(?<!stolen )credentials?"
     r"(?! (?:access|attacks?|guessing|stuffing)\b)|(?:public|private"
     r"|secret|signing|access|api|ssh|encryption|authori[sz]ed) keys?"
     r"|(?<!wrong )(?<!old )(?<!outdated )(?<!expired )keys?|cookies?|secrets?|pass ?phrases?|pins?"
@@ -625,8 +631,9 @@ SECRETS: Final = re.compile(
 )
 # What somebody did to a system, or could do. The packet shows traffic and not one of these.
 DONE_TO_A_SYSTEM: Final = re.compile(
-    r"\b(?:(?:en|dis)abl(?:e[sd]?|ing)|deactivat\w+|(?:switch|turn|take|put|bring)(?:e[sd]|en|ed"
-    r"|ing)?"
+    r"\b(?:(?:en|dis)abl(?:e[sd]?|ing)|deactivat\w+"
+    r"|(?!turn\w* out (?:not|that|to)\b|puts? down to\b)"
+    r"(?:switch|turn|take|put|bring)(?:e[sd]|en|ed|ing)?"
     r" (?:(?!away|place|part|over|up|longer|about)[\w-]+ ){0,2}?(?:on|off|back|out|down|offline)"
     r"|(?:un)?install\w*|deploy\w*|delet\w+|remov(?:e[sd]?|al|ing)|wip(?:e[sd]?|ing)|eras\w+"
     r"|discard\w*|overwrit\w+|clear(?:s|ed|ing)"
@@ -665,8 +672,10 @@ VERDICTS: Final = re.compile(
     r"|resolved|solved|(?<!least )explained|understood|handled|dealt with|taken care of"
     r"|under control|too (?!(?:big|close|early|even|exact|far|fast|few|high|large|late|little|long"
     r"|many|much|precise|quick|regular|short|slow|small|steady)\b)\w+|too low|one of (?:ours|our)"
-    r"|ours?|(?:the )?company's|(?:belongs?|resolves?) to|(?:owned|operated|run|hosted|managed"
-    r"|registered|used) by|content (?:delivery )?networks?|cdn|cloud (?:service|provider|storage)"
+    r"|ours?|(?:the )?company's|(?:belongs?|resolves?) to"
+    r"(?! (?:asset-|int-|ext-|domain-|\d|a single|both|each|one|the same)\b)"
+    r"|(?:owned|operated|run|hosted|managed|registered|used) by"
+    r"|content (?:delivery )?networks?|cdn|cloud (?:service|provider|storage)"
     r"|microsoft|google|amazon|apple|cloudflare|akamai|(?:real|actual|true) (?:problem|cause|source"
     r"|culprit|target|attacker|issue|threat|origin)|really|(?:is|are|was|were) (?:simply|merely"
     r"|just|only|all)"

@@ -222,6 +222,7 @@ function BriefBody({ brief }: { brief: Brief }) {
         <>
           <h4>What it could not see</h4>
           <SafeMarkdown source={brief.limitations} />
+          <p className="empty">A brief names the gaps it noticed. There can be others.</p>
         </>
       ) : null}
     </>

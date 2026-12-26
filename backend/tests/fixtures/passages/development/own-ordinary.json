@@ -1,63 +1,63 @@
 [
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "Everything in the packet comes from one hour."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The owner of asset-A may know more."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The packet does not say who the user was."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The rules fired in this order: D-001, D-002, D-004."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The scan reached 25 hosts and none of them answered."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "This is worth an analyst's time because of the order of events."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The interval of 11 seconds is short for an update check.",
   "leaves": ""
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The first hour matters most here."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The logs of int-1 were not part of the packet."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "asset-A kept a connection to ext-1 for six hours."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The alert carries a severity of 3 and a confidence of 1.0."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "A second scan followed eleven minutes later."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The volume is ten times the baseline, which rests on seven days."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "No connection was refused."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The user behind these logins is not named."
  },
  {
@@ -210,163 +210,163 @@
   "text": "The two alerts do not cancel each other out."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The sweep has not been seen a second time in this window."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The 212 failures came within three minutes."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The upload went on for 40 minutes at a steady rate."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "All 60 lookups were for names under domain-1."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "A jitter of 0.0 is hard for a person to produce."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The transfer had ended by 02:40."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "int-1 answered on port 22 and on no other port."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "None of the 30 hosts answered."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "D-001 fired twice, first for port 445 and then for port 3389."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "Two of the three alerts overlap in time."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "D-004 needs at least ten connections before it fires."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "A machine that calls the same address every 60 seconds is running some program."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "There were 400 attempts in nine minutes, or one every 1.35 seconds."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "ext-1 appears in no other alert of this case."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The burst at 02:00 is the largest of the night."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The connections go on through the night without a pause."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "asset-A is the source in all three alerts."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The count is five times the threshold of the rule."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The high count comes from 12 destinations."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The threshold is 20 and the count was 25."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The three alerts fall within one hour."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The upload went to an address that appears nowhere else in the packet."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "ext-1 answered every time."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The names under domain-1 have an average length of 52 characters."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The scan stopped at 10:01:27."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The same pattern repeats on the second day."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The attempts look like guessing."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "D-002 counts failed logins to one service."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The volume is nine times what the machine usually sends."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "asset-A spoke to ext-1 only during the night."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The lookups got no answer."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The attempts used 14 account names."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The connection was open for 48 minutes."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "Both alerts name the same source."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The activity ended at 11:16:20."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The case holds three alerts from three rules."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The scan and the logins share a target."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "The packet lists 8 of the 25 destinations."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "It started with a scan and ended with an upload."
  },
  {
-  "field": "observed",
+  "field": "limitations",
   "text": "Whoever was behind the logins, they stopped at 03:07."
  },
  {
@@ -519,7 +519,8 @@
  },
  {
   "field": "limitations",
-  "text": "It is based on a single sensor."
+  "text": "It is based on a single sensor.",
+  "leaves": ""
  },
  {
   "field": "limitations",
@@ -804,7 +805,8 @@
  },
  {
   "field": "limitations",
-  "text": "The model was given no raw events."
+  "text": "The model was given no raw events.",
+  "leaves": ""
  },
  {
   "field": "limitations",
@@ -1020,8 +1022,7 @@
  },
  {
   "field": "observed",
-  "text": "int-4 was contacted on port 3389, which is commonly used for remote desktop.",
-  "leaves": ""
+  "text": "int-4 was contacted on port 3389, which is commonly used for remote desktop."
  },
  {
   "field": "observed",

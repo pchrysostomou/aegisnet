@@ -64,6 +64,12 @@ describe("what the panel is obliged to say", () => {
     expect(render([brief({ summary_evidence: "" })])).not.toContain("The evidence, retold");
   });
 
+  it("does not let a brief say that it saw everything", () => {
+    const html = render([brief({ limitations: "The packet is complete." })]);
+    expect(html).toContain("There can be others.");
+    expect(render([brief({ limitations: null })])).not.toContain("There can be others.");
+  });
+
   it("marks an uncited external claim rather than dropping it", () => {
     const html = render([
       brief({

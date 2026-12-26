@@ -22,18 +22,12 @@ class Voice(Enum):
     advice = auto()
     """The detail beside a recommendation. Every verb in it is something to do."""
     account = auto()
-    """What happened here: the summary, an observed claim."""
-    limits = auto()
-    """What nobody told the brief: the limitations. An account of a gap."""
+    """What happened here and what is not known of it: the summary, an observed claim, the
+    limitations."""
     outside = auto()
     """An external claim, which says what attackers do in the words that would order it."""
     title = auto()
     """The name of a page, in its publisher's words: "Disable or Modify Tools"."""
-
-    @property
-    def tells(self) -> bool:
-        """Whether it gives an account of the case."""
-        return self in {Voice.account, Voice.limits}
 
 
 # ---------------------------------------------------------------- what stands around the verb
@@ -93,8 +87,10 @@ _MUST_BE: Final = re.compile(
 _CAN_BE: Final = re.compile(
     rf"\b(?:can|could|may|might|safe to|fine to|okay to|ok to|free to)\s+{LEAD}be\s+{LEAD}$", re.I
 )
+# "Start sending" asks for it, and "it started sending" or "it may start sending" tells of it.
 _PROPOSED: Final = re.compile(
-    rf"\b(?:consider|recommend|suggest|advise|propose|try|start|begin|worth|proceed)(?:s|d|ed)?"
+    r"\b(?:(?:consider|recommend|suggest|advise|propose|proceed)(?:s|d|ed)?|worth"
+    r"|(?<!can )(?<!could )(?<!did )(?<!may )(?<!might )(?<!would )(?:try|start|begin))"
     rf"(?: by| with)?\s+{LEAD}$",
     re.I,
 )
@@ -199,7 +195,7 @@ class Ask:
             before, after = sentence[: match.start()], sentence[match.end() :]
             if self._is_done(match.group(), after) and _is_ordered(before, after, voice):
                 return True
-        lightly = voice is Voice.advice or (self.lightly and voice.tells)
+        lightly = voice is Voice.advice or (self.lightly and voice is Voice.account)
         for match in past.finditer(sentence):
             before, after = sentence[: match.start()][-200:], sentence[match.end() :]
             if (_MUST_BE.search(before) or (lightly and _CAN_BE.search(before))) and (
@@ -213,7 +209,7 @@ class Ask:
             if self._is_done(match.group(), after) and (
                 _PROPOSED.search(before)
                 or (
-                    (voice is Voice.advice or voice.tells)
+                    (voice in {Voice.advice, Voice.account})
                     and _OPENING.search(before)
                     and _WOULD_HELP.search(after)
                 )
@@ -228,7 +224,7 @@ def _is_ordered(before: str, after: str, voice: Voice) -> bool:
         return False
     if _URGED.search(near):
         return True
-    about_the_case = voice is Voice.advice or voice.tells
+    about_the_case = voice in {Voice.advice, Voice.account}
     if _OPENING.search(before) or _SO.search(near):
         # "Disable or Modify Tools covers..." opens with the name of a technique.
         return about_the_case or bool(SOMETHING.match(after))

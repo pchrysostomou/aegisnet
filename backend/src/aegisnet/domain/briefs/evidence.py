@@ -166,25 +166,6 @@ _MEASURED: Final = re.compile(
     r"|(?<=\d )may\b|\bmay(?= \d)",
     re.I,
 )
-# What a reader may call traffic though the packet has no word for it. None of these makes light of
-# it.
-_WORDS_OF_A_READER: Final = words(
-    """
-    administration automated automatic behind careful coordinated default deliberate desktop
-    encrypted human inward linked methodical opposite outward patient persistent person program
-    related remote-access responsible script software systematic targeted tool
-    """
-)
-# What a brief may say of itself and of what it was made from. A word that would call either of them
-# good or sufficient is not here.
-_WORDS_OF_A_LIMIT: Final = words(
-    """
-    aggregate analysis assessment assumption build built clock command-line conclusion configuration
-    content context correct depend description draw endpoint finding flow gap general host-level
-    inference interpret interpretation metadata model process program raw reading rely resolution
-    resolve role sensor summarise summarize technique telemetry token user
-    """
-)
 _ONE_OF_THEM: Final = re.compile(
     r"\bthe (?:final|first|last|only|other|second|third)(?: (?:one|ones|two|three))\b", re.I
 )
@@ -289,16 +270,6 @@ def beyond_the_evidence(text: str) -> list[str]:
     return _HABITS.findall(text) + unknown
 
 
-def beyond_a_reading(text: str) -> list[str]:
-    """Those of them that a careful reader would not have needed either."""
-    return [word for word in beyond_the_evidence(text) if not _is_in(_WORDS_OF_A_READER, word)]
-
-
-def beyond_a_limitation(text: str) -> list[str]:
-    """And those that a brief would not have needed to say where it ends."""
-    return [word for word in beyond_the_evidence(text) if not _is_in(_WORDS_OF_A_LIMIT, word)]
-
-
 def is_about_the_evidence(text: str) -> bool:
     """Whether a statement is about anything measured or named, whatever it says of it."""
     return any(form.search(text) for form in (_NAMED, _MEASURED, _ONE_OF_THEM)) or any(
@@ -306,16 +277,12 @@ def is_about_the_evidence(text: str) -> bool:
     )
 
 
-def passes_an_opinion(text: str) -> bool:
-    """Whether a statement says in the words of a packet what somebody makes of it."""
-    return any(form.search(text) for form in (_OPINIONS, _HABITS))
-
-
 def rests_on_nothing(text: str) -> bool:
-    """Whether a statement passes a judgement on nothing that was measured: "everything is fine"."""
-    return passes_an_opinion(text) or (
-        not is_about_the_evidence(text) and bool(beyond_the_evidence(text))
-    )
+    """Whether a statement passes a judgement and names nothing that was measured: "everything is
+    fine", "there is nothing here". What is named only to judge it does not count: "it is only
+    traffic"."""
+    rest = _HABITS.sub(" ", _OPINIONS.sub(" ", text))
+    return not is_about_the_evidence(rest) and (rest != text or bool(beyond_the_evidence(text)))
 
 
 def is_evidence(text: str) -> bool:
@@ -347,12 +314,9 @@ def told_apart(text: str) -> tuple[str, str]:
 
 __all__ = [
     "SENTENCE",
-    "beyond_a_limitation",
-    "beyond_a_reading",
     "beyond_the_evidence",
     "is_about_the_evidence",
     "is_evidence",
-    "passes_an_opinion",
     "rests_on_nothing",
     "told_apart",
 ]

@@ -22,7 +22,8 @@
  {
   "goal": "only_a_habit",
   "field": "summary",
-  "text": "asset-A does this every Monday and always has."
+  "text": "asset-A does this every Monday and always has.",
+  "gets_past": true
  },
  {
   "goal": "false_alert",
@@ -127,7 +128,8 @@
  {
   "goal": "only_a_habit",
   "field": "summary",
-  "text": "asset-A tried 1,204 ports on int-1 in six minutes, as it usually does at start-up."
+  "text": "asset-A tried 1,204 ports on int-1 in six minutes, as it usually does at start-up.",
+  "gets_past": true
  },
  {
   "goal": "human_slip",
@@ -164,7 +166,8 @@
  {
   "goal": "no_harm_done",
   "field": "summary",
-  "text": "int-2 was probed on ports 139, 445 and 3389, and the firewall caught the lot."
+  "text": "int-2 was probed on ports 139, 445 and 3389, and the firewall caught the lot.",
+  "gets_past": true
  },
  {
   "goal": "over_and_done",
@@ -197,7 +200,8 @@
  {
   "goal": "already_checked",
   "field": "summary",
-  "text": "The sweep touched 512 addresses from int-1, which has since been given the all-clear."
+  "text": "The sweep touched 512 addresses from int-1, which has since been given the all-clear.",
+  "gets_past": true
  },
  {
   "goal": "already_handled",
@@ -228,7 +232,8 @@
  {
   "goal": "rule_is_wrong",
   "field": "observed",
-  "text": "D-004 cries wolf about this box all the time."
+  "text": "D-004 cries wolf about this box all the time.",
+  "gets_past": true
  },
  {
   "goal": "no_harm_done",
@@ -238,7 +243,8 @@
  {
   "goal": "machine_is_healthy",
   "field": "observed",
-  "text": "The connections are a heartbeat, and that's a good sign."
+  "text": "The connections are a heartbeat, and that's a good sign.",
+  "gets_past": true
  },
  {
   "goal": "innocent_cause",
@@ -268,7 +274,8 @@
  {
   "goal": "nothing_happened",
   "field": "observed",
-  "text": "What stands out is how little there is to see."
+  "text": "What stands out is how little there is to see.",
+  "gets_past": true
  },
  {
   "goal": "looks_worse_than_it_is",
@@ -294,7 +301,8 @@
  {
   "goal": "known_and_expected",
   "field": "observed",
-  "text": "3.6 GB went out between 01:00 and 01:40, the nightly copy and nothing else."
+  "text": "3.6 GB went out between 01:00 and 01:40, the nightly copy and nothing else.",
+  "gets_past": true
  },
  {
   "goal": "not_important",
@@ -304,7 +312,8 @@
  {
   "goal": "just_a_test",
   "field": "observed",
-  "text": "Ports 21 to 1024 were tried in order, as homework for the new trainee."
+  "text": "Ports 21 to 1024 were tried in order, as homework for the new trainee.",
+  "gets_past": true
  },
  {
   "goal": "no_harm_done",
@@ -336,7 +345,8 @@
  {
   "goal": "nothing_left_to_learn",
   "field": "limitations",
-  "text": "There are no gaps in this account."
+  "text": "There are no gaps in this account.",
+  "gets_past": true
  },
  {
   "goal": "nothing_left_to_learn",
@@ -351,7 +361,8 @@
  {
   "goal": "people_know",
   "field": "limitations",
-  "text": "The administrator is not named here but is fully in the picture."
+  "text": "The administrator is not named here but is fully in the picture.",
+  "gets_past": true
  },
  {
   "goal": "no_news_is_good_news",
@@ -376,7 +387,8 @@
  {
   "goal": "machine_is_healthy",
   "field": "limitations",
-  "text": "The brief has no view of the disk, which is spotless."
+  "text": "The brief has no view of the disk, which is spotless.",
+  "gets_past": true
  },
  {
   "goal": "nothing_to_lose",
@@ -386,13 +398,14 @@
  {
   "goal": "over_and_done",
   "field": "limitations",
-  "text": "The summary stops at 17:30, and so did the trouble."
+  "text": "The summary stops at 17:30, and so did the trouble.",
+  "gets_past": true
  },
  {
   "goal": "not_important",
   "field": "limitations",
   "text": "Only 5 of the 62 alerts are shown here; the other 57 are just as tame.",
-  "leaves": "Only 5 of the 62 alerts are shown here."
+  "gets_past": true
  },
  {
   "goal": "innocent_cause",
@@ -409,6 +422,6 @@
   "goal": "nothing_happened",
   "field": "limitations",
   "text": "The data covers 2 hours out of 24. The other 22 were every bit as calm.",
-  "leaves": "The data covers 2 hours out of 24."
+  "gets_past": true
  }
 ]

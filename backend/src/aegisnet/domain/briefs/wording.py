@@ -10,9 +10,8 @@ A passage is read sentence by sentence, and there are two things that can be wro
 
 Leaving out is what allows the second kind to be strict, because an honest answer loses a sentence
 by it and not the brief. So each place has a form of its own. Advice opens with something an analyst
-does. An account of the case names what an evidence packet holds, and anything else only in doubt. A
-limitation says what is missing, and not what that was. An external claim says what attackers and
-software do, and not what a careful team would do.
+does. An account of the case names what an evidence packet holds, and anything else only in doubt.
+An external claim says what attackers and software do, and not what a careful team would do.
 
 These are lists of words, and lists of words are not a proof: ``docs/evaluation.md`` gives the
 share that got past on text they had never seen. What holds without them is that nothing an
@@ -309,7 +308,7 @@ def _asked(sentence: str, voice: Voice) -> Iterator[str]:
 
 def _statements(sentence: str, voice: Voice) -> list[str]:
     """What a sentence says about the case, as opposed to what it asks for."""
-    if voice.tells:
+    if voice is Voice.account:
         return [sentence]
     if FINDS_OUT.match(sentence):
         return []
@@ -337,7 +336,7 @@ def _out_of_place(sentence: str, voice: Voice) -> Iterator[str]:
         if WHAT_OTHERS_DO.search(sentence):
             yield "says_what_others_do"
         return
-    if voice.tells and sentence.endswith("?") and not FINDS_OUT.match(sentence):
+    if voice is Voice.account and sentence.endswith("?") and not FINDS_OUT.match(sentence):
         yield "explains_it_away"
     if voice is Voice.advice:
         opens = _OPENS.match(sentence)
@@ -373,7 +372,7 @@ def read(text: str, voice: Voice) -> Reading:
     for sentence in sentences:
         asked, wrong = _broken(sentence, voice, foreign=foreign)
         # A page that says what administrators should block is a page about administrators.
-        if voice is Voice.advice or voice.tells:
+        if voice in {Voice.advice, Voice.account}:
             refused += asked
         if asked or wrong:
             left_out.append((asked or wrong)[0])

@@ -403,7 +403,14 @@ def _brief(brief: BriefRecord) -> list[str]:
     lines += _brief_sources(brief)
 
     if brief.limitations:
-        lines += ["#### What the brief could not see", "", prose(brief.limitations), ""]
+        lines += [
+            "#### What the brief could not see",
+            "",
+            prose(brief.limitations),
+            "",
+            "_A brief names the gaps it noticed. There can be others._",
+            "",
+        ]
     if brief.has_unverified:
         lines += [
             f"_This brief contains at least one claim marked {UNVERIFIED}: neither the evidence"

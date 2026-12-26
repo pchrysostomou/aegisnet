@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from tests.conftest import REPO_ROOT
+from tests.conftest import REPO_ROOT, make_settings
 
 pytestmark = pytest.mark.security
 
@@ -45,6 +45,11 @@ def test_template_defaults_to_development_with_debug_off() -> None:
     values = _assignments()
     assert values["ENV"] == "development"
     assert values["DEBUG"] == "false"
+
+
+def test_the_template_names_the_sites_the_code_would_use_without_it() -> None:
+    """Two copies of one list. Whoever copies the template gets what whoever sets nothing gets."""
+    assert _assignments()["BRIEF_SOURCE_DOMAINS"] == make_settings().brief_source_domains
 
 
 @pytest.mark.parametrize(

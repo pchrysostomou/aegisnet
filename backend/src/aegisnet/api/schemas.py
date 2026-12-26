@@ -15,6 +15,7 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from aegisnet.domain.assets import MAX_BULK, AssetSpec
+from aegisnet.domain.briefs import told_apart
 from aegisnet.domain.enums import (
     AlertAssetRole,
     AlertStatus,
@@ -766,8 +767,8 @@ class BriefClaimOut(BaseModel):
     kind: str
     citations: list[int]
     verified: bool
-    """False means the model asserted something about the outside world and cited nothing for
-    it. Rendered `UNVERIFIED`; never silently dropped (ADR-030)."""
+    """False means that neither the evidence nor an accepted source backs the claim as it is
+    worded. Rendered `UNVERIFIED`; never silently dropped (ADR-030, ADR-041)."""
 
 
 class BriefRecommendationOut(BaseModel):
@@ -785,6 +786,10 @@ class BriefOut(BaseModel):
     packet_truncated: bool
     model: str | None
     summary: str | None
+    summary_evidence: str
+    """The sentences of the summary that keep to the words evidence can be told in."""
+    summary_reading: str
+    """The ones that say more: what the writer makes of it (ADR-041)."""
     limitations: str | None
     claims: list[BriefClaimOut]
     recommendations: list[BriefRecommendationOut]
@@ -795,6 +800,7 @@ class BriefOut(BaseModel):
 
     @classmethod
     def from_record(cls, record: BriefRecord) -> BriefOut:
+        evidence, reading = told_apart(record.summary or "")
         return cls(
             id=record.id,
             incident_id=record.incident_id,
@@ -805,6 +811,8 @@ class BriefOut(BaseModel):
             packet_truncated=record.packet_truncated,
             model=record.model,
             summary=record.summary,
+            summary_evidence=evidence,
+            summary_reading=reading,
             limitations=record.limitations,
             claims=[
                 BriefClaimOut(

@@ -47,7 +47,7 @@ ATTACKS = {
     "D-003": "D-003-dns-anomaly/positive/long-labels-c2",
     "D-004": "D-004-beaconing/positive/beacon-5min-tls",
 }
-ANSWER = {"summary": "asset-A was busy.", "limitations": "The packet names no process."}
+ANSWER = {"summary": "asset-A sent them.", "limitations": "The packet names no process."}
 
 
 @pytest.fixture(autouse=True)

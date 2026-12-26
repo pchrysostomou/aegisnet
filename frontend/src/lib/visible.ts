@@ -7,15 +7,16 @@
  * `domain/incidents.clean_note_body` and `domain/briefs/schema._clean` — and none of them is
  * cleaned of *formatting* characters, deliberately, because evidence is not edited.
  *
- * That leaves twenty code points which are invisible and yet load-bearing. `U+202E` reverses the
- * reading order of everything after it, so a note recording `evil.test` can be made to read as
- * something reassuring while the stored bytes stay what they were. `U+200B` splits a word that
- * a reader searches for. `U+2066`–`U+2069` isolate a run so it renders out of place.
+ * That leaves characters which are invisible and yet load-bearing. `U+202E` reverses the reading
+ * order of everything after it, so a note recording `evil.test` can be made to read as something
+ * reassuring while the stored bytes stay what they were. `U+200B` splits a word that a reader
+ * searches for. `U+2066`–`U+2069` isolate a run so it renders out of place. `U+E0020`–`U+E007F`
+ * are a second alphabet nobody sees, in which a whole sentence fits between two letters.
  *
  * Nothing here can *run* — the renderer builds elements and never an HTML string (ADR-027), and
  * a browser suite asserts it. This is about a different failure: text that reads wrongly. So the
  * characters are **written out rather than stripped**, in exactly the notation and from exactly
- * the same list as `backend/src/aegisnet/domain/reports.py`, because the same note is read on
+ * the same list as `backend/src/aegisnet/domain/text.py`, because the same note is read on
  * this screen and in the exported document and the two must not tell different stories. A case
  * about somebody who used one of these has to show that they did.
  *
@@ -23,20 +24,21 @@
  * and fails if the two lists ever diverge.
  */
 
-/** U+200B–200F, U+202A–202E, U+2060–2064, U+2066–2069, U+FEFF — twenty code points.
+/** What Unicode calls default-ignorable, less U+FE00–FE0F: every other emoji carries one of those,
+ * and they change nothing but its colour.
  *
  * Written as escapes, not as the characters themselves: ESLint's `no-irregular-whitespace`
- * rejects a literal U+200B or U+FEFF in source (and is right to — a reviewer cannot see one). */
-const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
+ * rejects a literal U+200B or U+FEFF in source (and is right to — a reviewer cannot see one).
+ * The marks come first because ESLint reads one that follows a letter as part of that letter. */
+const INVISIBLE =
+  /[\u034F\u17B4\u17B5\u180B-\u180F\u00AD\u061C\u115F\u1160\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF0-\uFFF8\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu;
 
 /** `text` with every invisible formatting character replaced by its own code point, written out.
  *
- * Idempotent: the replacement contains no character it matches. Every code point in the class is
- * in the basic plane, so `charCodeAt` and `codePointAt` agree and no surrogate pair is split. */
+ * Idempotent: the replacement contains no character it matches. */
 export function visible(text: string): string {
-  return text.replace(
-    INVISIBLE,
-    (character) =>
-      `<U+${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}>`,
-  );
+  return text.replace(INVISIBLE, (character) => {
+    const point = character.codePointAt(0) ?? 0;
+    return `<U+${point.toString(16).toUpperCase().padStart(4, "0")}>`;
+  });
 }

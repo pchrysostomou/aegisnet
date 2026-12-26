@@ -172,7 +172,7 @@ class BriefService:
         if not path.is_file():
             return None
         try:
-            return admit(json.loads(path.read_text(encoding="utf-8")))
+            return admit(json.loads(path.read_text(encoding="utf-8"))).brief
         except (ValueError, OSError) as error:
             logger.warning("offline_brief_unusable", extra={"reason": type(error).__name__})
             return None

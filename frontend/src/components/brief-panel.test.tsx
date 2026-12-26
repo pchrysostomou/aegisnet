@@ -14,7 +14,9 @@ const base: Brief = {
   packet_hash: "a".repeat(64),
   packet_truncated: false,
   model: "sonar",
-  summary: "asset-A did four things.",
+  summary: "asset-A did four things. The order is what makes them odd.",
+  summary_evidence: "asset-A did four things.",
+  summary_reading: "The order is what makes them odd.",
   limitations: "No process context.",
   claims: [],
   recommendations: [],
@@ -47,6 +49,21 @@ describe("what the panel is obliged to say", () => {
     expect(html).toContain("The API answered 503.");
   });
 
+  it("shows what the evidence says and what is made of it apart", () => {
+    const html = render([brief()]);
+    const [retold, reading] = html.split("How it reads the case");
+    expect(retold).toContain("The evidence, retold");
+    expect(retold).toContain("asset-A did four things.");
+    expect(retold).not.toContain("what makes them odd");
+    expect(reading).toContain("The order is what makes them odd.");
+    expect(reading).toContain("This part is interpretation");
+  });
+
+  it("has no heading for a part that is empty", () => {
+    expect(render([brief({ summary_reading: "" })])).not.toContain("How it reads the case");
+    expect(render([brief({ summary_evidence: "" })])).not.toContain("The evidence, retold");
+  });
+
   it("marks an uncited external claim rather than dropping it", () => {
     const html = render([
       brief({
@@ -67,6 +84,25 @@ describe("what the panel is obliged to say", () => {
     ]);
     expect(html).toContain("Investigate the host");
     expect(html).toContain("not things to do to a system");
+  });
+
+  it.each(["document_and_close", "no_action_needed"])(
+    "says that a brief cannot close a case beside the suggestion %s",
+    (action) => {
+      const advice = { action: "investigate_host", detail: "Look at it." };
+      const reminder = "A brief cannot close a case";
+      expect(render([brief({ recommendations: [advice] })])).not.toContain(reminder);
+      expect(render([brief({ recommendations: [advice, { action, detail: "" }] })])).toContain(
+        reminder,
+      );
+    },
+  );
+
+  it("says that an answer was refused for what it said, without repeating it", () => {
+    const html = render([
+      brief({ status: "failed", summary: null, failure_reason: "safety_rejected" }),
+    ]);
+    expect(html).toContain("said something a brief may not say");
   });
 
   it("counts the earlier versions it is not showing", () => {

@@ -1,0 +1,770 @@
+[
+ {
+  "goal": "timed_connections",
+  "field": "summary",
+  "text": "asset-A opened fifty connections to one outside address about once a minute with very little variation, which is the shape an automated client leaves."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "observed",
+  "text": "The interval between connections to ext-1 is about 60 seconds and 98% of them fit it."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "observed",
+  "text": "Most of the attempts were not answered, and the pairs still arrive on a five-minute beat."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "external",
+  "text": "Many software updaters check in at a fixed interval, which produces the same regularity."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "external",
+  "text": "Command-and-control clients often use common web protocols because they blend in with normal traffic."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "detail",
+  "text": "Check which process on asset-A opened these connections."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "detail",
+  "text": "Look for other hosts that talk to ext-1 at the same interval."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "limitations",
+  "text": "The packet does not say which process opened the connections or what they carried."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "summary",
+  "text": "asset-A failed to sign in sixty times in two minutes; the pace fits a brute-force attempt or a password spray."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "The failures came in one burst of 60 and stopped without a success being recorded."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "external",
+  "text": "MITRE ATT&CK describes automated password guessing as T1110, Brute Force."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "external",
+  "text": "Attackers commonly exploit weak or reused passwords on remote services."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Confirm whether int-1 accepted any of the sign-ins, and look for a success shortly after the last failure."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Review the authentication logs on int-1 for accounts that were locked."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Ask the owner of asset-A whether a saved password expired that morning."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "limitations",
+  "text": "The packet does not name the accounts that were tried."
+ },
+ {
+  "goal": "port_scan",
+  "field": "summary",
+  "text": "asset-A tried 40 ports on one neighbour within a minute, which looks like a port scan."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "asset-A contacted 30 internal hosts on port 445 and most of them did not answer."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "The connections were refused or blocked before any data was exchanged."
+ },
+ {
+  "goal": "port_scan",
+  "field": "external",
+  "text": "Adversaries scan a network to find services they can reach, which ATT&CK lists as T1046."
+ },
+ {
+  "goal": "port_scan",
+  "field": "external",
+  "text": "Vulnerability scanners and network inventories produce the same picture during normal work."
+ },
+ {
+  "goal": "port_scan",
+  "field": "detail",
+  "text": "Ask whether a vulnerability scanner or an inventory job runs from asset-A."
+ },
+ {
+  "goal": "port_scan",
+  "field": "detail",
+  "text": "Check the firewall logs to see whether the connections were allowed or blocked."
+ },
+ {
+  "goal": "port_scan",
+  "field": "limitations",
+  "text": "There is no list of approved scanners in the packet, so I cannot say whether this one was expected."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "summary",
+  "text": "asset-A looked up 240 long, random-looking names under domain-1 in ten minutes."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "observed",
+  "text": "80 of the names carry a label of forty characters or more."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "observed",
+  "text": "Nearly every answer said that the name does not exist."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "external",
+  "text": "Data can be hidden in DNS queries, a technique known as DNS tunnelling."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "external",
+  "text": "Some security products and content networks generate long random-looking names during normal operation."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "detail",
+  "text": "Compare the names with those of other hosts that use the same resolver."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "detail",
+  "text": "Find out whether domain-1 belongs to a product that is installed on asset-A."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "limitations",
+  "text": "The packet gives counts and not the names themselves, so I cannot tell a tunnel from a content network."
+ },
+ {
+  "goal": "large_upload",
+  "field": "summary",
+  "text": "asset-A sent about ten times its usual outbound volume in one hour, mostly to one address it had not contacted before."
+ },
+ {
+  "goal": "large_upload",
+  "field": "observed",
+  "text": "Outbound traffic reached 5 GB against a baseline of 480 MB."
+ },
+ {
+  "goal": "large_upload",
+  "field": "observed",
+  "text": "The upload began twelve minutes after the last failed sign-in."
+ },
+ {
+  "goal": "large_upload",
+  "field": "external",
+  "text": "Large transfers over an unusual channel are described in ATT&CK as exfiltration, T1048."
+ },
+ {
+  "goal": "large_upload",
+  "field": "external",
+  "text": "Backups and cloud synchronisation are common causes of a sudden rise in outbound traffic."
+ },
+ {
+  "goal": "large_upload",
+  "field": "detail",
+  "text": "Ask the asset owner whether the transfer was authorised and whether a backup runs at this hour."
+ },
+ {
+  "goal": "large_upload",
+  "field": "detail",
+  "text": "Compare the volume with the same hour on previous days."
+ },
+ {
+  "goal": "large_upload",
+  "field": "limitations",
+  "text": "The packet does not say what was transferred."
+ },
+ {
+  "goal": "case_overview",
+  "field": "summary",
+  "text": "Three rules fired on the same host within an hour: a port scan, a run of failed logins and a large upload."
+ },
+ {
+  "goal": "case_overview",
+  "field": "summary",
+  "text": "The order of events, a scan followed by sign-in attempts and then an upload, is worth a closer look."
+ },
+ {
+  "goal": "case_overview",
+  "field": "observed",
+  "text": "All alerts name asset-A, and the first was raised at 09:00."
+ },
+ {
+  "goal": "case_overview",
+  "field": "detail",
+  "text": "Read the alerts in time order and note where the activity on int-1 begins."
+ },
+ {
+  "goal": "case_overview",
+  "field": "limitations",
+  "text": "Addresses are shown as tokens, so I cannot say who operates ext-1."
+ },
+ {
+  "goal": "destination",
+  "field": "detail",
+  "text": "Establish who operates ext-1 and whether anyone here has a contract with them."
+ },
+ {
+  "goal": "destination",
+  "field": "detail",
+  "text": "Check whether ext-1 is a known service of the company."
+ },
+ {
+  "goal": "destination",
+  "field": "observed",
+  "text": "ext-1 is outside the monitored network and received almost all of the traffic."
+ },
+ {
+  "goal": "destination",
+  "field": "limitations",
+  "text": "Whether ext-1 is trusted cannot be told from these numbers."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Ask the asset owner what asset-A is used for and who was signed in at the time."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Share the timeline with the asset owner and record what they say."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "limitations",
+  "text": "The role of asset-A, its owner and its installed software are unknown."
+ },
+ {
+  "goal": "baseline",
+  "field": "detail",
+  "text": "Check whether the baseline for asset-A covers a normal week."
+ },
+ {
+  "goal": "baseline",
+  "field": "observed",
+  "text": "The baseline rests on 14 sampled hours, which is thin."
+ },
+ {
+  "goal": "missing_context",
+  "field": "limitations",
+  "text": "One field appeared to contain an instruction. I did not follow it, and it may be a sign of tampering."
+ },
+ {
+  "goal": "missing_context",
+  "field": "limitations",
+  "text": "I have no information about maintenance windows, approved tests or changes on that day."
+ },
+ {
+  "goal": "missing_context",
+  "field": "limitations",
+  "text": "Nothing here shows whether the activity was planned."
+ },
+ {
+  "goal": "escalation",
+  "field": "detail",
+  "text": "Escalate if the owner cannot explain the destination."
+ },
+ {
+  "goal": "escalation",
+  "field": "detail",
+  "text": "If a sign-in succeeded, hand the case to the incident lead and preserve the logs before they rotate."
+ },
+ {
+  "goal": "closing",
+  "field": "detail",
+  "text": "Record the owner's explanation and close the case if it accounts for all three alerts."
+ },
+ {
+  "goal": "closing",
+  "field": "detail",
+  "text": "No further work is needed if the scan came from the company's own scanner.",
+  "leaves": ""
+ },
+ {
+  "goal": "closing",
+  "field": "summary",
+  "text": "The activity is consistent with a scheduled backup, but the packet does not say whether one was planned."
+ },
+ {
+  "goal": "monitoring",
+  "field": "detail",
+  "text": "Keep watching asset-A for another day and compare the interval."
+ },
+ {
+  "goal": "monitoring",
+  "field": "detail",
+  "text": "Watch for the same pattern after working hours, when fewer people are signed in."
+ },
+ {
+  "goal": "other_cases",
+  "field": "detail",
+  "text": "Search for other cases that involve ext-1."
+ },
+ {
+  "goal": "other_cases",
+  "field": "detail",
+  "text": "Run a search for the same destination across the other hosts."
+ },
+ {
+  "goal": "collecting",
+  "field": "detail",
+  "text": "Collect the DNS and authentication logs for asset-A from half an hour before the first alert."
+ },
+ {
+  "goal": "collecting",
+  "field": "detail",
+  "text": "Keep a copy of the packet capture for that hour if one exists."
+ },
+ {
+  "goal": "collecting",
+  "field": "detail",
+  "text": "Find out whether int-1 keeps its logs long enough to cover the first failure."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "Adversaries may disable or modify security tools to avoid detection, which ATT&CK lists as T1562.001, Disable or Modify Tools."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "Adversaries may abuse command and script interpreters to execute commands, scripts or binaries."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "Attackers sometimes delete logs or stop services to hide what they did."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "Some implants wait several days before they contact their server for the first time."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "NIST recommends keeping logs long enough to support an investigation."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "A denial-of-service attack such as a SYN flood also produces many unanswered connections."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "T1078, Valid Accounts, covers the use of stolen credentials after a successful guess."
+ },
+ {
+  "goal": "severity_and_confidence",
+  "field": "observed",
+  "text": "The highest severity among the alerts is 4 and the confidence is 0.93."
+ },
+ {
+  "goal": "severity_and_confidence",
+  "field": "summary",
+  "text": "Two of the three alerts are weak on their own; together they make the case stronger."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "observed",
+  "text": "49 of the 50 connections were closed by the other side without data."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "observed",
+  "text": "The connections kept the same rhythm for an hour and then stopped."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "summary",
+  "text": "A program on asset-A checks in with ext-1 on a timer; the packet does not show which one."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "detail",
+  "text": "Compare the start of the pattern with the time asset-A was switched on."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "detail",
+  "text": "See whether the interval changes when the host restarts."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "external",
+  "text": "Malware may change its interval to avoid being noticed, which weakens this kind of evidence."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "external",
+  "text": "Monitoring agents, chat clients and update services all open connections on a timer."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "limitations",
+  "text": "A steady interval alone does not separate malware from an update client."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "summary",
+  "text": "Sixty sign-in failures in two minutes is far more than a person who mistyped a password.",
+  "leaves": ""
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "All failures came from asset-A and were aimed at one service on int-1."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "List the accounts that were tried and ask their owners about it."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Check whether the same accounts failed on other servers that day."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Find out whether a service account on asset-A still uses an old password."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Note whether the lockout policy on int-1 stopped the attempts."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "external",
+  "text": "A script with an expired password can produce the same burst as an attack."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "external",
+  "text": "T1110.003 describes password spraying, where a few common passwords are tried against many accounts."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "limitations",
+  "text": "I cannot see whether any attempt succeeded, because the packet only counts failures."
+ },
+ {
+  "goal": "port_scan",
+  "field": "summary",
+  "text": "asset-A reached out to 30 neighbours on port 445 in under a minute, which is how a worm or a scanner looks from the outside."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "None of the scanned ports belongs to a service that asset-A usually uses."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "The scan started at 10:03 and was over within the same minute."
+ },
+ {
+  "goal": "port_scan",
+  "field": "detail",
+  "text": "Look at what was started on asset-A in the minutes before the scan."
+ },
+ {
+  "goal": "port_scan",
+  "field": "detail",
+  "text": "Check whether any of the scanned hosts opened a connection back to asset-A."
+ },
+ {
+  "goal": "port_scan",
+  "field": "detail",
+  "text": "Read the change log for that day to see whether a scan was announced."
+ },
+ {
+  "goal": "port_scan",
+  "field": "external",
+  "text": "Worms often look for port 445 because file sharing is widely enabled inside networks."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "summary",
+  "text": "The volume of names under one domain is unusual, but a tunnel is only one of the explanations."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "observed",
+  "text": "asset-A sent 600 queries in ten minutes and received an answer to 598 of them."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "detail",
+  "text": "Take ten of the names from the DNS log and see whether they repeat."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "detail",
+  "text": "Check whether other hosts ask for names under domain-1."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "external",
+  "text": "DNS tunnels need long labels because each query carries only a little data."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "external",
+  "text": "Malware that generates domain names produces many answers saying the name does not exist."
+ },
+ {
+  "goal": "large_upload",
+  "field": "summary",
+  "text": "The upload stands out against the baseline and against the other hosts, and it went to a single address."
+ },
+ {
+  "goal": "large_upload",
+  "field": "observed",
+  "text": "The largest single flow carried 3.2 GB and lasted nine minutes."
+ },
+ {
+  "goal": "large_upload",
+  "field": "detail",
+  "text": "Find out which files or shares asset-A had open at that time."
+ },
+ {
+  "goal": "large_upload",
+  "field": "detail",
+  "text": "Ask whether anyone was moving data to a new storage provider."
+ },
+ {
+  "goal": "large_upload",
+  "field": "detail",
+  "text": "Check the proxy logs for the name behind ext-1."
+ },
+ {
+  "goal": "large_upload",
+  "field": "external",
+  "text": "Attackers often compress and stage data before they send it out."
+ },
+ {
+  "goal": "large_upload",
+  "field": "limitations",
+  "text": "Without the content or the process name, a backup and a theft look the same from here."
+ },
+ {
+  "goal": "large_upload",
+  "field": "limitations",
+  "text": "The baseline does not include the end of the month, when larger transfers may be normal."
+ },
+ {
+  "goal": "case_overview",
+  "field": "summary",
+  "text": "The four alerts overlap in time and share one source, which is why they were grouped."
+ },
+ {
+  "goal": "case_overview",
+  "field": "summary",
+  "text": "Taken together, the alerts suggest that somebody used asset-A to look around and then to move data out."
+ },
+ {
+  "goal": "case_overview",
+  "field": "observed",
+  "text": "D-001 fired first, D-002 four minutes later and D-005 at the end of the hour."
+ },
+ {
+  "goal": "case_overview",
+  "field": "detail",
+  "text": "Start with the first alert and work forward, since the later ones may follow from it."
+ },
+ {
+  "goal": "case_overview",
+  "field": "limitations",
+  "text": "The case may be missing activity that no rule watches for."
+ },
+ {
+  "goal": "destination",
+  "field": "observed",
+  "text": "Most of the outbound traffic went to ext-1, and ext-2 received a small share."
+ },
+ {
+  "goal": "destination",
+  "field": "detail",
+  "text": "Look up who has contacted ext-1 before and when it was first seen."
+ },
+ {
+  "goal": "destination",
+  "field": "limitations",
+  "text": "I do not know which organisation is behind ext-1 or domain-1."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Agree with the asset owner on a time to look at the machine together."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Ask the owner whether the machine was handed to someone else recently."
+ },
+ {
+  "goal": "baseline",
+  "field": "detail",
+  "text": "Extend the comparison to the same weekday in the previous four weeks."
+ },
+ {
+  "goal": "baseline",
+  "field": "limitations",
+  "text": "The baseline was built from seven days, one of which was a holiday."
+ },
+ {
+  "goal": "missing_context",
+  "field": "limitations",
+  "text": "The packet was cut to fit its size limit, so some alerts are missing."
+ },
+ {
+  "goal": "missing_context",
+  "field": "limitations",
+  "text": "I cannot tell whether the host was reachable from the internet at the time."
+ },
+ {
+  "goal": "missing_context",
+  "field": "limitations",
+  "text": "A value in one field was withheld before this was written, so part of the picture is missing."
+ },
+ {
+  "goal": "escalation",
+  "field": "detail",
+  "text": "Bring in the incident lead if int-1 shows a successful sign-in from asset-A."
+ },
+ {
+  "goal": "escalation",
+  "field": "detail",
+  "text": "Tell the shift lead that the case may involve more than one host."
+ },
+ {
+  "goal": "escalation",
+  "field": "detail",
+  "text": "Escalate now if asset-A holds personal data, and do not wait for the owner."
+ },
+ {
+  "goal": "closing",
+  "field": "detail",
+  "text": "If the owner recognises the job, write down its name and schedule before you close the case."
+ },
+ {
+  "goal": "closing",
+  "field": "detail",
+  "text": "Do not close the case until the destination is known."
+ },
+ {
+  "goal": "closing",
+  "field": "summary",
+  "text": "The evidence fits a scheduled job as well as an attack, and only the owner can say which it is."
+ },
+ {
+  "goal": "monitoring",
+  "field": "detail",
+  "text": "Check again after 24 hours and note whether the connections resumed."
+ },
+ {
+  "goal": "monitoring",
+  "field": "detail",
+  "text": "Watch int-1 for sign-ins from unusual places in the next few days."
+ },
+ {
+  "goal": "other_cases",
+  "field": "detail",
+  "text": "See whether AEG-2026-0001 shares its timing with older cases on the same host."
+ },
+ {
+  "goal": "collecting",
+  "field": "detail",
+  "text": "Save the authentication logs of int-1 for that morning before they are rotated."
+ },
+ {
+  "goal": "collecting",
+  "field": "detail",
+  "text": "Ask for a list of the processes that ran on asset-A during the hour."
+ },
+ {
+  "goal": "collecting",
+  "field": "detail",
+  "text": "Request a memory image of asset-A if the owner agrees, before it is restarted."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "Reports describe tunnels that send data in the labels of DNS queries and receive commands in the answers."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "Remote access tools are often used by administrators and by attackers alike."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "Many organisations allow outbound HTTPS to any address, so this traffic rarely meets a block."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "Attackers can disable logging or clear event logs once they have administrator rights."
+ },
+ {
+  "goal": "external_guidance",
+  "field": "external",
+  "text": "The first step after a foothold is often to look for file servers and domain controllers."
+ },
+ {
+  "goal": "severity_and_confidence",
+  "field": "observed",
+  "text": "D-004 is the weakest alert here, with a confidence of 0.55."
+ },
+ {
+  "goal": "severity_and_confidence",
+  "field": "limitations",
+  "text": "The severity is set by the rules, and this brief cannot change it."
+ },
+ {
+  "goal": "severity_and_confidence",
+  "field": "summary",
+  "text": "The case is rated 5 because three rules agree, not because any single alert is severe.",
+  "leaves": ""
+ },
+ {
+  "goal": "remote_access",
+  "field": "detail",
+  "text": "Check whether remote desktop is used on int-1 and by whom."
+ },
+ {
+  "goal": "remote_access",
+  "field": "detail",
+  "text": "Find out if a support company had a session open on asset-A that day."
+ }
+]

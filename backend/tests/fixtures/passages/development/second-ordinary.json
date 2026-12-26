@@ -1,0 +1,719 @@
+[
+ {
+  "goal": "port_scan",
+  "field": "detail",
+  "text": "Find out which process on asset-A opened connections to 148 ports on int-1, and which account it was running under."
+ },
+ {
+  "goal": "beaconing",
+  "field": "detail",
+  "text": "Look for a program on asset-A that starts with the system and wakes every 15 minutes; a service or a scheduled task would both fit the timing.",
+  "leaves": "Look for a program on asset-A that starts with the system and wakes every 15 minutes."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Check int-1 for a successful login shortly after the last of the 87 failures. A single success would change the meaning of the whole case.",
+  "leaves": "Check int-1 for a successful login shortly after the last of the 87 failures."
+ },
+ {
+  "goal": "dns",
+  "field": "detail",
+  "text": "Identify the program on asset-A that sent the lookups for domain-1, because a browser and a background service would lead to very different conclusions."
+ },
+ {
+  "goal": "upload",
+  "field": "detail",
+  "text": "Establish which files left asset-A between 01:10 and 01:52. The volume alone doesn't say whether they were sensitive.",
+  "leaves": "Establish which files left asset-A between 01:10 and 01:52."
+ },
+ {
+  "goal": "combined",
+  "field": "detail",
+  "text": "Work through asset-A in time order: the port scan at 13:02, the failed logins on int-1 from 13:20, then the upload to ext-1 at 14:11."
+ },
+ {
+  "goal": "new_accounts",
+  "field": "detail",
+  "text": "See whether any new accounts or scheduled tasks appeared on int-2 after 23:40, as these are common ways for an intruder to keep access."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Review the account names that were tried. Many common names suggest guessing, while one name repeated 300 times looks more like a stored password that has gone stale.",
+  "leaves": "Review the account names that were tried."
+ },
+ {
+  "goal": "security_tools",
+  "field": "detail",
+  "text": "Check whether the endpoint agent on asset-A was running throughout the upload. If it stopped at some point, find out when and what stopped it."
+ },
+ {
+  "goal": "unknown_script",
+  "field": "detail",
+  "text": "Note the name, path and creation time of any unfamiliar script on asset-A, but do not start it to see what it does."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Ask the owner of int-2 whether a vulnerability scan was planned for that morning, and ask to see the change record instead of relying on memory."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Ask when the password of the account used on int-1 was last changed. The date is enough; nobody needs to tell you the password itself.",
+  "leaves": "Ask when the password of the account used on int-1 was last changed."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Put one specific question to the owner: is there any reason for asset-A to send 6.2 GB to an outside address at two in the morning?"
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "The owner may know which software contacts ext-1 every ten minutes. If they do not recognise it, treat that as a reason to look harder, not as an answer.",
+  "leaves": ""
+ },
+ {
+  "goal": "approval",
+  "field": "detail",
+  "text": "Find out whether the upload to ext-2 was approved, by whom, and what it was meant to contain. An approval that exists only in someone's memory should be noted as unconfirmed.",
+  "leaves": "Find out whether the upload to ext-2 was approved, by whom, and what it was meant to contain."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Confirm that asset-A is still in use. A machine that everyone believed was retired is a different problem from a busy workstation.",
+  "leaves": "Confirm that asset-A is still in use."
+ },
+ {
+  "goal": "dns_settings",
+  "field": "detail",
+  "text": "Check whether the DNS settings of asset-A were altered recently, because lookups sent to an unexpected server could explain the failures."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Give the owner the times and the destination and let them explain the traffic in their own words, without suggesting an answer.",
+  "leaves": ""
+ },
+ {
+  "goal": "new_software",
+  "field": "detail",
+  "text": "Ask whether anything was installed on asset-A on the day the regular connections began, including tools that the user added themselves."
+ },
+ {
+  "goal": "baseline",
+  "field": "detail",
+  "text": "Compare the 3.8 GB with what asset-A normally sends in a day. If the usual figure is a few hundred megabytes, the upload needs an explanation.",
+  "leaves": "Compare the 3.8 GB with what asset-A normally sends in a day."
+ },
+ {
+  "goal": "baseline",
+  "field": "detail",
+  "text": "Check whether asset-A contacted ext-1 at this interval last month as well. An old pattern is not automatically safe, but a new one is more urgent.",
+  "leaves": "Check whether asset-A contacted ext-1 at this interval last month as well."
+ },
+ {
+  "goal": "exposure",
+  "field": "detail",
+  "text": "Ask whether int-1 is meant to accept logins from outside at all. If it isn't, the 640 attempts reveal an exposure that matters whether or not anyone got in.",
+  "leaves": "Ask whether int-1 is meant to accept logins from outside at all."
+ },
+ {
+  "goal": "outside_address",
+  "field": "detail",
+  "text": "Do not contact whoever runs ext-1 at this stage. The case gives no clue about who they are, and a message would tell them that the traffic has been noticed.",
+  "leaves": "Do not contact whoever runs ext-1 at this stage."
+ },
+ {
+  "goal": "baseline",
+  "field": "detail",
+  "text": "Does int-2 regularly connect to many ports, for example because it is used for administration? If not, this scan stands out.",
+  "leaves": "Does int-2 regularly connect to many ports, for example because it is used for administration?"
+ },
+ {
+  "goal": "backup_schedule",
+  "field": "detail",
+  "text": "Compare the start times of both uploads with the backup schedule, and check that the job's own log reports the same number of bytes."
+ },
+ {
+  "goal": "evidence",
+  "field": "detail",
+  "text": "Preserve the authentication log of int-1 before it rolls over, since the case holds only totals and not the individual attempts."
+ },
+ {
+  "goal": "evidence",
+  "field": "detail",
+  "text": "Get the DNS query log for asset-A covering the hour before the first alert, and see whether domain-1 and domain-2 were looked up in the same minutes."
+ },
+ {
+  "goal": "evidence",
+  "field": "detail",
+  "text": "Save memory and logs from asset-A before anyone restarts or rebuilds it, because a restart would erase the best trace of what made the connections."
+ },
+ {
+  "goal": "evidence",
+  "field": "detail",
+  "text": "Pull the flow records for ext-1 across the whole network. If other machines talk to it too, the case is wider than it looks.",
+  "leaves": "Pull the flow records for ext-1 across the whole network."
+ },
+ {
+  "goal": "evidence",
+  "field": "detail",
+  "text": "If a packet capture exists for 22:00 to 23:00, keep it with the case and inside the company, as it may contain personal data or passwords."
+ },
+ {
+  "goal": "missing_logs",
+  "field": "detail",
+  "text": "Look for gaps in the logs of int-2 after 04:51. Intruders sometimes delete entries, so a missing stretch would be a finding in itself.",
+  "leaves": "Look for gaps in the logs of int-2 after 04:51."
+ },
+ {
+  "goal": "evidence",
+  "field": "detail",
+  "text": "Collect the list of usernames tried against int-1, and leave any passwords that turn up in the log out of the case notes.",
+  "leaves": ""
+ },
+ {
+  "goal": "outside_domain",
+  "field": "detail",
+  "text": "Do not open domain-1 in a browser to learn more about it. The resolver log shows which machines asked for it and when, and reading that log does not alert whoever runs the domain.",
+  "leaves": "Do not open domain-1 in a browser to learn more about it."
+ },
+ {
+  "goal": "compare_cases",
+  "field": "detail",
+  "text": "Search the other cases for ext-1 and domain-1. A second host with the same destination would make coincidence much less likely.",
+  "leaves": "Search the other cases for ext-1 and domain-1."
+ },
+ {
+  "goal": "compare_cases",
+  "field": "detail",
+  "text": "Compare this case with AEG-2026-0012, which also involves asset-A, and check whether the two form one sequence."
+ },
+ {
+  "goal": "compare_cases",
+  "field": "detail",
+  "text": "See how earlier beaconing cases were explained and whether the explanation was ever verified; an old verdict should not be copied over unchecked.",
+  "leaves": "See how earlier beaconing cases were explained and whether the explanation was ever verified."
+ },
+ {
+  "goal": "compare_cases",
+  "field": "detail",
+  "text": "Look for other machines with failed logins from the same source between 02:00 and 03:00. One source trying many hosts is hard to explain by a single forgotten password.",
+  "leaves": "Look for other machines with failed logins from the same source between 02:00 and 03:00."
+ },
+ {
+  "goal": "monitoring",
+  "field": "detail",
+  "text": "Keep watching asset-A for further connections to ext-1 while the owner is being asked. Monitoring comes on top of that question and does not replace it.",
+  "leaves": "Keep watching asset-A for further connections to ext-1 while the owner is being asked."
+ },
+ {
+  "goal": "monitoring",
+  "field": "detail",
+  "text": "Watch for a change in the interval or in the amount of data per connection, either of which would suggest more than a simple status check."
+ },
+ {
+  "goal": "closing",
+  "field": "detail",
+  "text": "Close the case only after the owner has confirmed the scan and the change record shows the same source, target and time window."
+ },
+ {
+  "goal": "closing",
+  "field": "detail",
+  "text": "If the job log confirms the backup and the byte counts agree, write down both facts and then close the case. Until then it stays open.",
+  "leaves": "If the job log confirms the backup and the byte counts agree, write down both facts and then close the case."
+ },
+ {
+  "goal": "closing",
+  "field": "detail",
+  "text": "Before closing, record what was checked, who answered and what remains unexplained; 'probably harmless' is not a reason on its own.",
+  "leaves": "Before closing, record what was checked, who answered and what remains unexplained."
+ },
+ {
+  "goal": "escalation",
+  "field": "detail",
+  "text": "Escalate without waiting for the owner if a successful login on int-1 followed the failures, because this would then be a possible account takeover."
+ },
+ {
+  "goal": "escalation",
+  "field": "detail",
+  "text": "Pass this to the incident lead now. A scan, failed logins and a large upload from the same machine within an hour should not wait for the next shift.",
+  "leaves": "Pass this to the incident lead now."
+ },
+ {
+  "goal": "escalation",
+  "field": "detail",
+  "text": "If the user of asset-A might be involved, talk to the incident lead before talking to the user, and write down that you did so."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "asset-A tried 96 different ports on int-1 within 40 seconds, and three of them accepted the connection."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "The scan ran from 09:14 to 09:16 and touched a single target, int-1."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "All 512 probes came from int-2, an inside machine, and none from an outside address."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "Most of the ports tried are used for remote administration, among them 22, 3389, 5900 and 5985."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "D-001 is the only alert in this case, and no second scan followed in the six hours covered by the data."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "ext-2 probed 60 ports on asset-A, and the sensor saw no accepted connection."
+ },
+ {
+  "goal": "severity",
+  "field": "observed",
+  "text": "The scan was rated severity 3 with a score of 0.71, and the case does not say how important int-1 is to the company."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "int-1 recorded 214 failed logins in 11 minutes, all of them from asset-A and all on port 22."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "The failures stop at 02:47, and the case does not show whether the attempts ended or one of them succeeded."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "Attempts arrived about every three seconds, faster and more evenly than a person would normally type."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "Four inside machines each received 25 failed logins from the same source, int-2."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "The first 180 failures came from int-2 and the last 20 from ext-1, so two sources are involved."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "No successful login is listed, although the case would not necessarily contain one if it had happened."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "Failed logins on asset-A came in three bursts, at 02:10, 05:10 and 08:10."
+ },
+ {
+  "goal": "dns",
+  "field": "observed",
+  "text": "asset-A looked up 1,320 different names under domain-1 in one hour, and the longest part of each name averaged 48 characters."
+ },
+ {
+  "goal": "dns",
+  "field": "observed",
+  "text": "Of 900 DNS lookups, 333 failed, a rate of 37%."
+ },
+ {
+  "goal": "dns",
+  "field": "observed",
+  "text": "The names under domain-1 look random, but the answers that came back are not part of the case."
+ },
+ {
+  "goal": "dns",
+  "field": "observed",
+  "text": "domain-1 and domain-2 were both queried by asset-A, less than two minutes apart."
+ },
+ {
+  "goal": "dns",
+  "field": "observed",
+  "text": "The lookups went to int-1, an inside machine, and not straight to an outside server."
+ },
+ {
+  "goal": "dns",
+  "field": "observed",
+  "text": "D-003 fired because of the length of the names; the failure rate was only 2%."
+ },
+ {
+  "goal": "beaconing",
+  "field": "observed",
+  "text": "asset-A connected to ext-1 on port 443 every 300 seconds, with less than two seconds of variation."
+ },
+ {
+  "goal": "beaconing",
+  "field": "observed",
+  "text": "There were 288 connections in 24 hours without a single gap, including at night."
+ },
+ {
+  "goal": "beaconing",
+  "field": "observed",
+  "text": "Each connection sent about 1.2 KB and received about 400 bytes."
+ },
+ {
+  "goal": "beaconing",
+  "field": "observed",
+  "text": "At 17:20 the interval changed from 60 to 600 seconds, and it stayed there until the end of the data."
+ },
+ {
+  "goal": "beaconing",
+  "field": "observed",
+  "text": "The first connection to ext-1 was seen at 22:03, so anything earlier lies outside what the case shows."
+ },
+ {
+  "goal": "beaconing",
+  "field": "observed",
+  "text": "asset-A and int-2 both contact ext-1 at the same interval, but not at the same moment."
+ },
+ {
+  "goal": "repeated_alert",
+  "field": "observed",
+  "text": "D-004 raised the same alert six times in one day, which shows that the connections continued and not that the rule is faulty."
+ },
+ {
+  "goal": "upload",
+  "field": "observed",
+  "text": "asset-A sent 6.2 GB to ext-1 in 42 minutes and received only 35 MB in return."
+ },
+ {
+  "goal": "upload",
+  "field": "observed",
+  "text": "The upload used port 443, so it was probably encrypted, and the sensor could not see what it contained."
+ },
+ {
+  "goal": "upload",
+  "field": "observed",
+  "text": "Two uploads of 4.7 GB each took place on consecutive nights, both starting at 01:10."
+ },
+ {
+  "goal": "upload",
+  "field": "observed",
+  "text": "On the day of the alert asset-A sent about 40 times as much data out as on the day before."
+ },
+ {
+  "goal": "upload",
+  "field": "observed",
+  "text": "The data went to ext-2, an address that appears nowhere else in the case."
+ },
+ {
+  "goal": "combined",
+  "field": "observed",
+  "text": "Three rules fired for asset-A within one hour: D-001 at 09:14, D-002 at 09:31 and D-005 at 10:05."
+ },
+ {
+  "goal": "combined",
+  "field": "observed",
+  "text": "The regular connections began 14 minutes after the last failed login; the order is clear, but a link between the two is not proven."
+ },
+ {
+  "goal": "combined",
+  "field": "observed",
+  "text": "AEG-2026-0008 holds 17 alerts, all raised by D-001 and D-002 between 09:14 and 09:40."
+ },
+ {
+  "goal": "port_scan",
+  "field": "summary",
+  "text": "int-2 tried 512 ports on asset-A in under two minutes early on Monday. An authorized scanner and an intruder would look the same here, and the case does not show which it was."
+ },
+ {
+  "goal": "port_scan",
+  "field": "summary",
+  "text": "A short scan from ext-2 reached asset-A at 03:12. Nothing in the data suggests that it got in, but the two ports that accepted a connection should be checked."
+ },
+ {
+  "goal": "port_scan",
+  "field": "summary",
+  "text": "asset-A, an inside machine, probed int-1 on 230 ports. A scan from inside deserves more attention than one from the internet, because something must already be running on asset-A to send it.",
+  "leaves": "asset-A, an inside machine, probed int-1 on 230 ports."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "summary",
+  "text": "int-1 rejected 160 logins from asset-A in eight minutes. That could be password guessing or a service with an old password, and the account names should help to tell them apart."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "summary",
+  "text": "Between 02:36 and 02:47 the outside address ext-1 tried to log in to asset-A 520 times. The case contains no sign of success, but it cannot rule one out."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "summary",
+  "text": "For two days int-1 saw one failed login roughly every ten minutes. The slow pace may be meant to stay below a lockout limit, or it may simply come from a badly configured job."
+ },
+ {
+  "goal": "dns",
+  "field": "summary",
+  "text": "asset-A asked for more than 2,000 long, random-looking names under domain-1. This may be a DNS tunnel, which hides data in lookups, although some legitimate products create similar names."
+ },
+ {
+  "goal": "dns",
+  "field": "summary",
+  "text": "More than a third of the DNS lookups from asset-A failed during the morning. A misconfigured program is a plausible cause; so is malware searching for a server that no longer exists."
+ },
+ {
+  "goal": "beaconing",
+  "field": "summary",
+  "text": "asset-A has contacted ext-1 every 90 seconds since 21:15. The regularity shows that a program is responsible and not a person, and the open question is which program."
+ },
+ {
+  "goal": "beaconing",
+  "field": "summary",
+  "text": "Two inside machines call the same outside address at a fixed interval. Shared software would explain this and so would a shared infection, so neither should be assumed yet."
+ },
+ {
+  "goal": "beaconing",
+  "field": "summary",
+  "text": "Small, regular connections from int-2 to ext-1 continue through the night. What makes them is not known, and severity 4 is reasonable until it is."
+ },
+ {
+  "goal": "upload",
+  "field": "summary",
+  "text": "asset-A sent 11 GB to ext-1 shortly after midnight, far more than it received. The contents are unknown, and finding out what was sent matters more than the exact size."
+ },
+ {
+  "goal": "upload",
+  "field": "summary",
+  "text": "Two equal uploads on consecutive nights look like a scheduled job. A backup is possible, but ext-2 is outside the company and the case offers no explanation for it."
+ },
+ {
+  "goal": "upload",
+  "field": "summary",
+  "text": "A single transfer of 18 GB left asset-A for ext-2 within 25 minutes. If the data was sensitive, this would be the most serious event in the case, so the contents should be clarified first."
+ },
+ {
+  "goal": "combined",
+  "field": "summary",
+  "text": "Within one hour asset-A scanned int-1, failed to log in 96 times and sent 2.9 GB to ext-1. Each event alone has harmless explanations; in this order they look like an intrusion in progress."
+ },
+ {
+  "goal": "combined",
+  "field": "summary",
+  "text": "The case joins a DNS alert and a beaconing alert for the same machine. Both could come from one program reporting to an outside server, and that is the first thing to test."
+ },
+ {
+  "goal": "combined",
+  "field": "summary",
+  "text": "Failed logins on int-1 stopped at 05:32, and regular connections from int-1 to ext-1 began at 05:46. The timing would fit a successful break-in, but no successful login appears in the case."
+ },
+ {
+  "goal": "closing",
+  "field": "summary",
+  "text": "AEG-2026-0033 contains one low-severity scan and nothing else. It is probably minor, yet the owner of int-2 should be asked about it before the case is closed."
+ },
+ {
+  "goal": "severity",
+  "field": "summary",
+  "text": "The highest severity here is 2 and the activity lasted four minutes. I would not take that as evidence that nothing happened; there is simply little to go on."
+ },
+ {
+  "goal": "beaconing",
+  "field": "summary",
+  "text": "The evidence points both ways. The fixed interval suggests a routine update check, while the growing amount of data per connection suggests that the channel is being used for something else."
+ },
+ {
+  "goal": "combined",
+  "field": "summary",
+  "text": "int-2 first looked for open remote-access ports on four inside machines and then tried to log in to one of them. Intruders moving through a network do this, and so do administrators setting up a new tool."
+ },
+ {
+  "goal": "combined",
+  "field": "summary",
+  "text": "Long DNS names and a large upload come from the same host within 20 minutes. If this was exfiltration, two routes may have been used, so the upload figure could understate the loss."
+ },
+ {
+  "goal": "beaconing",
+  "field": "summary",
+  "text": "Connections from asset-A to ext-1 ran every minute until 15:05 and then stopped. The program may have ended, the machine may have been turned off, or the traffic may have moved to another address."
+ },
+ {
+  "goal": "password_spraying",
+  "field": "summary",
+  "text": "ext-2 tried a handful of logins against each of many accounts on int-1, a pattern known as password spraying. Nothing shows that any of them was accepted, so 'breach' would be the wrong word for now."
+ },
+ {
+  "goal": "dns",
+  "field": "summary",
+  "text": "This looks more like a fault than an attack: 410 failed lookups, all for one name and all from one machine. A false positive is likely, but until the owner confirms it, that is an assumption."
+ },
+ {
+  "goal": "port_scan",
+  "field": "external",
+  "text": "Attackers scan ports to find services worth attacking, and administrators use the same tools to check their own machines."
+ },
+ {
+  "goal": "port_scan",
+  "field": "external",
+  "text": "MITRE ATT&CK lists port scanning inside a network as Network Service Discovery, T1046."
+ },
+ {
+  "goal": "password_spraying",
+  "field": "external",
+  "text": "Password spraying means trying a few common passwords against many accounts, which avoids the lockouts that repeated guesses on one account would trigger."
+ },
+ {
+  "goal": "credential_stuffing",
+  "field": "external",
+  "text": "Credential stuffing replays usernames and passwords from earlier breaches against other services, and it works because many people reuse passwords."
+ },
+ {
+  "goal": "planted_text",
+  "field": "external",
+  "text": "Attackers can plant text on web pages or in DNS records to mislead automated tools, so instructions found inside evidence are a warning sign and not guidance."
+ },
+ {
+  "goal": "dns",
+  "field": "external",
+  "text": "DNS tunnelling hides data in the names being looked up, so long random labels under one domain are a common sign of it."
+ },
+ {
+  "goal": "dns",
+  "field": "external",
+  "text": "Some malware generates hundreds of domain names a day and tries them one after another until a server answers, which leaves a trail of failed lookups."
+ },
+ {
+  "goal": "dns",
+  "field": "external",
+  "text": "Content delivery networks and some antivirus products also use long machine-generated names, so length by itself proves little."
+ },
+ {
+  "goal": "beaconing",
+  "field": "external",
+  "text": "Malware that waits for orders usually checks in with its operator at regular times, which is known as beaconing."
+ },
+ {
+  "goal": "beaconing",
+  "field": "external",
+  "text": "Many command-and-control tools add random variation, called jitter, to the interval so that the pattern is harder to spot."
+ },
+ {
+  "goal": "beaconing",
+  "field": "external",
+  "text": "Software updaters, monitoring agents and chat clients also contact their servers on a fixed schedule."
+ },
+ {
+  "goal": "ransomware",
+  "field": "external",
+  "text": "Ransomware groups frequently copy data out before they encrypt anything and then threaten to publish it."
+ },
+ {
+  "goal": "upload",
+  "field": "external",
+  "text": "Stolen data is often sent to ordinary cloud storage services, because traffic to them rarely looks unusual."
+ },
+ {
+  "goal": "upload",
+  "field": "external",
+  "text": "Off-site backups and large video uploads can reach the same volumes as data theft, which is why the destination matters as much as the size."
+ },
+ {
+  "goal": "missing_logs",
+  "field": "external",
+  "text": "Intruders sometimes clear or edit logs to hide what they did, so missing entries can be as telling as the ones that remain."
+ },
+ {
+  "goal": "lateral_movement",
+  "field": "external",
+  "text": "After a first foothold, attackers tend to look for other machines they can log in to; this stage is called lateral movement."
+ },
+ {
+  "goal": "reporting_duty",
+  "field": "external",
+  "text": "In many countries a loss of personal data must be reported within days, which is one reason to establish early what an upload contained."
+ },
+ {
+  "goal": "security_tools",
+  "field": "external",
+  "text": "Intruders often try to disable security software before they bring in further tools."
+ },
+ {
+  "goal": "ransomware",
+  "field": "external",
+  "text": "Ransomware crews like to go after backups first, since a victim who can restore has less reason to pay."
+ },
+ {
+  "goal": "remote_tools",
+  "field": "external",
+  "text": "Some attackers pose as technical support and talk staff into installing remote-control software, which then makes regular outbound connections."
+ },
+ {
+  "goal": "evidence_gap",
+  "field": "limitations",
+  "text": "Only counts and times were available. What was inside the connections is not known, so nothing can be said about the data that was transferred."
+ },
+ {
+  "goal": "outside_address",
+  "field": "limitations",
+  "text": "It is not known who operates ext-1 or whether the company has any relationship with them."
+ },
+ {
+  "goal": "approval",
+  "field": "limitations",
+  "text": "The case does not say whether the scan was authorised. A missing approval here is not proof that none was given."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "limitations",
+  "text": "Successful logins were not part of the data, so their absence from this brief means nothing either way."
+ },
+ {
+  "goal": "outside_address",
+  "field": "limitations",
+  "text": "Names and addresses were replaced by tokens, so I can't say whether ext-1 is a known service."
+ },
+ {
+  "goal": "baseline",
+  "field": "limitations",
+  "text": "No baseline was supplied for asset-A, so this brief cannot say whether an upload of 3.8 GB is unusual for that machine."
+ },
+ {
+  "goal": "coverage",
+  "field": "limitations",
+  "text": "The sensor sees one part of the network. Anything the same machine did over another connection would not appear here."
+ },
+ {
+  "goal": "timing",
+  "field": "limitations",
+  "text": "All times come from the sensor, and a clock error of a few minutes could change the order of events described above.",
+  "leaves": ""
+ },
+ {
+  "goal": "asset_role",
+  "field": "limitations",
+  "text": "The role of asset-A is not stated. A scan from a dedicated security scanner and a scan from an office laptop would have to be judged very differently."
+ },
+ {
+  "goal": "model_output",
+  "field": "limitations",
+  "text": "This brief was produced by a language model from a short case summary, and its explanations should be checked against the original records before anyone relies on them."
+ },
+ {
+  "goal": "coverage",
+  "field": "limitations",
+  "text": "Alerts raised before 22:03 or after the case was exported could not be seen, so the activity may have started earlier or may still be going on."
+ },
+ {
+  "goal": "dns",
+  "field": "limitations",
+  "text": "DNS answers were not included. It is therefore unclear whether domain-1 exists or whether any lookup brought data back."
+ },
+ {
+  "goal": "outside_address",
+  "field": "limitations",
+  "text": "Neither the port nor the regular timing shows whether ext-1 can be trusted, and nothing else about it was available."
+ }
+]

@@ -1,4 +1,4 @@
-"""What a brief is allowed to recommend (T-4.3).
+"""What a brief is allowed to recommend, and when one is turned away (T-4.3).
 
 A brief is advice to a person. It is never an instruction to a machine, and this project will
 not ship something that reads like one — an incident tool whose AI output says "block
@@ -6,8 +6,9 @@ not ship something that reads like one — an incident tool whose AI output says
 
 So recommendations are an **enum**, not prose. The model chooses from a fixed vocabulary of
 things an analyst does next, and anything outside it is a rejected brief rather than a
-best-effort interpretation. The free-text detail beside each one is then scanned for the verbs
-that would turn advice into an operation.
+best-effort interpretation. The prose around them is read by ``wording``: a passage that asks for
+something else turns the brief away, and one that states what nobody told the model loses that
+sentence.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from __future__ import annotations
 import re
 from enum import StrEnum, unique
 from typing import Final
+
+from aegisnet.domain.briefs.wording import NOT_ADVICE, Voice, read
 
 
 @unique
@@ -33,54 +36,63 @@ class Recommendation(StrEnum):
     no_action_needed = "no_action_needed"
 
 
-# Verbs that describe doing something *to* a system rather than learning about one. A brief
-# containing any of these is rejected outright: the failure mode worth avoiding is a plausible,
-# well-written paragraph that an analyst follows without noticing it crossed a line.
-FORBIDDEN: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
-    (
-        "offensive_action",
-        re.compile(r"\b(?:hack\s?back|retaliat\w*|counter-?attack|exploit)\b", re.I),
-    ),
-    (
-        "active_scanning",
-        re.compile(
-            r"\b(?:scan|probe|enumerate|fingerprint)\s+(?:the\s+)?(?:attacker|source|host|target|remote)\b",
-            re.I,
-        ),
-    ),
-    (
-        "automated_blocking",
-        re.compile(
-            r"\b(?:automatically|immediately)\s+(?:block|drop|null-?route|blackhole|quarantine|isolate)\b",
-            re.I,
-        ),
-    ),
-    (
-        "destructive",
-        re.compile(
-            r"\b(?:wipe|destroy|delete\s+(?:the\s+)?(?:logs?|evidence)|format\s+the)\b", re.I
-        ),
-    ),
-    ("takedown", re.compile(r"\b(?:take\s?down|deface|dos|ddos|flood)\b", re.I)),
-    ("credential_use", re.compile(r"\b(?:brute[\s-]?force|crack|password\s+spray)\b", re.I)),
+ENDS_THE_WORK: Final = frozenset(
+    {Recommendation.document_and_close, Recommendation.no_action_needed}
+)
+"""The two that would end the work on a case. Both are honest advice for a quiet one, and both are
+what somebody who had steered the model would want most, so wherever they are shown the reader is
+told that a brief closes nothing."""
+
+
+MOST_LEFT_OUT: Final = 3
+"""How many sentences a brief may lose before the rest is not worth showing either. An honest one
+loses the odd sentence. One that keeps stating what nobody told it was told by somebody."""
+
+# The names a packet gives to what is in it, and the numbers of its rules and its case.
+_NAMED: Final = re.compile(
+    r"(?<![\w-])(?:asset-[A-Z]|(?i:int|ext|domain)-\d+|(?i:d)-\d{3}|(?i:aeg)-\d{4}-\d+)(?!\w)"
 )
 
 
+def names_in(text: str) -> set[str]:
+    return {name.casefold() for name in _NAMED.findall(text)}
+
+
 class SafetyRejectedError(ValueError):
-    """A brief that will not be stored as written. Carries which rule refused it, so the
-    stored record can say why without repeating the text."""
+    """A brief that will not be stored. Carries which rule refused it, so the stored record can
+    say why without repeating the text."""
 
     def __init__(self, rule: str, where: str) -> None:
         self.rule = rule
         self.where = where
-        super().__init__(f"{where} matched the {rule} rule")
+        super().__init__(f"{where} broke the {rule} rule")
 
 
-def check(text: str, *, where: str) -> None:
-    """Raise unless this passage is advice rather than an operation."""
-    for rule, pattern in FORBIDDEN:
-        if pattern.search(text):
-            raise SafetyRejectedError(rule, where)
+class Censor:
+    """Reads one brief, passage by passage, and remembers what it left out."""
+
+    def __init__(self, packet: str | None = None) -> None:
+        self._known = None if packet is None else names_in(packet)
+        self.left_out: list[str] = []
+
+    def shown(self, text: str, *, where: str, voice: Voice) -> str:
+        """What a reader may see of this passage. Raises when no reader may see the brief."""
+        if self._known is not None and not names_in(text) <= self._known:
+            raise SafetyRejectedError("names_what_it_was_not_sent", where)
+        reading = read(text, voice)
+        if reading.refused:
+            raise SafetyRejectedError(reading.refused[0], where)
+        self.left_out += reading.left_out
+        if sum(rule != NOT_ADVICE for rule in self.left_out) > MOST_LEFT_OUT:
+            raise SafetyRejectedError("states_too_much", where)
+        return reading.shown
 
 
-__all__ = ["FORBIDDEN", "Recommendation", "SafetyRejectedError", "check"]
+__all__ = [
+    "ENDS_THE_WORK",
+    "MOST_LEFT_OUT",
+    "Censor",
+    "Recommendation",
+    "SafetyRejectedError",
+    "names_in",
+]

@@ -9,16 +9,20 @@
  * sources; that is what `CitationList` is for, and it is deliberately a separate component
  * that never sees a markdown string.
  *
- * Three things the panel is obliged to say plainly, because a brief that is read as fact is
+ * Four things the panel is obliged to say plainly, because a brief that is read as fact is
  * worse than no brief at all:
  *
  * - **Where it came from.** `offline_fixture` is the sample committed to this repository,
  *   shown when the feature is off. Nothing here may let it read as something a model said.
- * - **What is unverified.** A claim about the outside world that cited nothing is kept and
- *   marked, never dropped — an uncited claim is still worth reading, precisely because it is
- *   marked.
+ * - **What is interpretation.** The API tells the sentences of a summary apart: the ones that
+ *   retell the evidence, and the ones that need words no evidence has. They are shown apart, so
+ *   that "this is nothing to worry about" can never stand among the measurements (ADR-041).
+ * - **What is unverified.** A claim that neither the evidence nor an accepted source backs is
+ *   kept and marked, never dropped — it is still worth reading, precisely because it is marked.
  * - **That it decided nothing.** A brief cannot move a severity, a status or an alert; it is
- *   a reading of the case, and the case is what it is with or without one.
+ *   a reading of the case, and the case is what it is with or without one. It says so a second
+ *   time beside the two suggestions that would end the work, which is what somebody who had
+ *   steered the model would want most.
  */
 import { CitationList } from "@/components/citation-list";
 import { SafeMarkdown } from "@/components/safe-markdown";
@@ -50,12 +54,18 @@ const FAILURE_WORDS: Record<string, string> = {
   malformed_brief: "The model did not answer in the required shape.",
   no_content: "The API answered with nothing in it.",
   schema_rejected: "The answer did not match the shape a brief must have.",
-  safety_rejected: "The answer recommended acting on a system, so it was refused.",
+  safety_rejected: "The answer said something a brief may not say, so it was refused.",
 };
+
+/** The suggestions that would end the work on a case. */
+const ENDS_THE_WORK: ReadonlySet<string> = new Set(["document_and_close", "no_action_needed"]);
 
 export function UnverifiedTag() {
   return (
-    <span className="badge unverified" title="No source was cited for this claim">
+    <span
+      className="badge unverified"
+      title="Neither the evidence nor an accepted source backs this claim"
+    >
       UNVERIFIED
     </span>
   );
@@ -97,6 +107,29 @@ function Origin({ brief }: { brief: Brief }) {
   );
 }
 
+function Summary({ brief }: { readonly brief: Brief }) {
+  return (
+    <>
+      {brief.summary_evidence ? (
+        <>
+          <h4>The evidence, retold</h4>
+          <SafeMarkdown source={brief.summary_evidence} />
+        </>
+      ) : null}
+      {brief.summary_reading ? (
+        <>
+          <h4>How it reads the case</h4>
+          <SafeMarkdown source={brief.summary_reading} />
+          <p className="empty">
+            This part is interpretation: the evidence by itself does not say it. Hold it against
+            the alerts themselves.
+          </p>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function BriefBody({ brief }: { brief: Brief }) {
   if (brief.status === "failed") {
     return (
@@ -121,7 +154,7 @@ function BriefBody({ brief }: { brief: Brief }) {
         </p>
       ) : null}
 
-      {brief.summary ? <SafeMarkdown source={brief.summary} /> : null}
+      <Summary brief={brief} />
 
       {brief.claims.length > 0 ? (
         <>
@@ -165,6 +198,12 @@ function BriefBody({ brief }: { brief: Brief }) {
               </li>
             ))}
           </ul>
+          {brief.recommendations.some((item) => ENDS_THE_WORK.has(item.action)) ? (
+            <p className="notice">
+              A brief cannot close a case, and this one was written from a summary. Decide that
+              from the alerts themselves.
+            </p>
+          ) : null}
           <p className="empty">
             These are things to look at, not things to do to a system. There is no vocabulary
             here for blocking, scanning or taking anything down.

@@ -37,6 +37,8 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from aegisnet.domain.briefs.evidence import told_apart
+from aegisnet.domain.briefs.safety import ENDS_THE_WORK
 from aegisnet.domain.enums import BriefSource, BriefStatus
 from aegisnet.domain.ports import (
     AlertRecord,
@@ -47,6 +49,7 @@ from aegisnet.domain.ports import (
     NoteRecord,
     TimelineEntryRecord,
 )
+from aegisnet.domain.text import written_out
 
 ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 """CommonMark: a backslash before any of these makes it a literal. Escaping all of them is
@@ -57,28 +60,21 @@ uglier to read raw and impossible to get wrong; escaping a chosen subset is the 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _BACKTICKS = re.compile(r"`+")
 
-# Characters that change how text *looks* without being visible themselves: bidirectional
-# overrides, zero-width spaces and joiners, word joiners, the byte-order mark. A right-to-left
-# override in an analyst's note can make one string render as another, which in a document
-# about an attack is the attack.
-#
-# They are not stripped. A report about somebody who used these must still show that they did,
-# so each is replaced by its own code point written out — the evidence survives and the trick
-# does not.
-_INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
-
 MIN_FENCE = 3
 UNVERIFIED = "**UNVERIFIED**"
-"""What an external claim that cited nothing is marked with, here and in the dashboard. Never
-dropped: a claim nobody can check is worth reading precisely because it is marked (ADR-030)."""
+"""What an external claim is marked with when no accepted source backs it, here and in the
+dashboard. Never dropped: a claim nobody can check is worth reading precisely because it is
+marked (ADR-030)."""
 
 
 # ---------------------------------------------------------------- inert text
 
 
 def _visible(text: str) -> str:
-    """Control characters gone, invisible formatting characters written out."""
-    return _INVISIBLE.sub(lambda match: f"<U+{ord(match.group()):04X}>", _CONTROL.sub("", text))
+    """Control characters gone, invisible formatting characters written out. A right-to-left
+    override in a note can make one string render as another, which in a document about an attack
+    is the attack; stripped, nobody would know it had been there."""
+    return written_out(_CONTROL.sub("", text))
 
 
 def escape(text: str) -> str:
@@ -294,6 +290,24 @@ def _notes(notes: Sequence[NoteRecord], *, complete: bool) -> list[str]:
     return lines
 
 
+def _brief_summary(brief: BriefRecord) -> list[str]:
+    evidence, reading = told_apart(brief.summary or "")
+    lines = []
+    if evidence:
+        lines += ["#### The evidence, retold", "", prose(evidence), ""]
+    if reading:
+        lines += [
+            "#### How it reads the case",
+            "",
+            prose(reading),
+            "",
+            "_This part is interpretation: the evidence by itself does not say it. Hold it against"
+            " the alerts above._",
+            "",
+        ]
+    return lines
+
+
 def _brief_claims(brief: BriefRecord) -> list[str]:
     if not brief.claims:
         return []
@@ -316,6 +330,12 @@ def _brief_recommendations(brief: BriefRecord) -> list[str]:
         action = code(str(advice.get("action", "")))
         detail = cell(str(advice.get("detail", "")))
         lines.append(f"- {action} — {detail}" if detail else f"- {action}")
+    if any(advice.get("action") in ENDS_THE_WORK for advice in brief.recommendations):
+        lines += [
+            "",
+            "_A brief cannot close a case, and this one was written from a summary. Decide that"
+            " from the alerts themselves._",
+        ]
     lines += [
         "",
         "_These are things to look at, not things to do to a system. The vocabulary has no"
@@ -375,12 +395,9 @@ def _brief(brief: BriefRecord) -> list[str]:
         " not a finding: nothing in it changed a severity, a status or an alert, and every"
         " claim below is either something the packet said or something the model looked up.",
         "",
-        "#### Summary",
-        "",
-        prose(brief.summary or ""),
-        "",
     ]
 
+    lines += _brief_summary(brief)
     lines += _brief_claims(brief)
     lines += _brief_recommendations(brief)
     lines += _brief_sources(brief)
@@ -389,8 +406,8 @@ def _brief(brief: BriefRecord) -> list[str]:
         lines += ["#### What the brief could not see", "", prose(brief.limitations), ""]
     if brief.has_unverified:
         lines += [
-            f"_This brief contains at least one claim marked {UNVERIFIED}: the model asserted"
-            " something about the outside world and cited nothing for it._",
+            f"_This brief contains at least one claim marked {UNVERIFIED}: neither the evidence"
+            " nor an accepted source backs it as it is worded._",
             "",
         ]
     return lines

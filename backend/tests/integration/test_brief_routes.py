@@ -91,7 +91,9 @@ def test_a_reviewer_with_no_key_still_sees_a_brief(
     assert body["source"] == "offline_fixture", "never presented as something a model said"
     assert body["model"] is None
     assert body["version"] == 1
-    assert body["summary"]
+    assert body["summary"].startswith(body["summary_evidence"])
+    assert body["summary"].endswith(body["summary_reading"])
+    assert body["summary_evidence"] and body["summary_reading"]
     assert body["limitations"]
     assert [c["action"] for c in body["recommendations"]]
     assert all(c["url"].startswith("https://") for c in body["citations"])
@@ -241,6 +243,7 @@ def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
     assert body["status"] == "failed"
     assert body["failure_reason"] == "http_503"
     assert body["summary"] is None
+    assert body["summary_evidence"] == body["summary_reading"] == ""
     assert body["packet_hash"], "we still record which question we tried to ask"
 
     assert client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).status_code == 200

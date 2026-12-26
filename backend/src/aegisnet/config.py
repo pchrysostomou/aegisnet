@@ -18,6 +18,8 @@ from pydantic import Field, SecretStr, computed_field, field_validator, model_va
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
+from aegisnet.domain.briefs.sources import MAX_SOURCES, is_host_name
+
 PLACEHOLDER_MARKER = "REPLACE_ME"
 """Any secret containing this substring is treated as unset."""
 
@@ -190,6 +192,13 @@ class Settings(BaseSettings):
     # rows nobody can delete is the same denial of service as a loop that spends money.
     brief_user_daily_limit: Annotated[int, Field(ge=1, le=10_000)] = 20
     brief_incident_daily_limit: Annotated[int, Field(ge=1, le=10_000)] = 10
+    # Where the model may look things up and what a brief may link to: these sites and the ones
+    # below them. Places whose own staff write what is on them; a site that publishes what
+    # strangers send in, as the CVE list does, is a place to plant a page.
+    brief_source_domains: str = (
+        "attack.mitre.org,csrc.nist.gov,cisa.gov,ncsc.gov.uk,enisa.europa.eu,rfc-editor.org"
+        ",iana.org,docs.suricata.io,docs.zeek.org"
+    )
 
     @field_validator("perplexity_base_url")
     @classmethod
@@ -224,6 +233,19 @@ class Settings(BaseSettings):
                 ) from error
             if network.prefixlen < (8 if network.version == 4 else 16):
                 raise ValueError(f"BEACON_ALLOWED_DESTINATIONS: {entry} is too wide")
+        return value
+
+    @field_validator("brief_source_domains")
+    @classmethod
+    def _brief_sources_are_host_names(cls, value: str) -> str:
+        """An empty list would let the model search everywhere, which is the one thing this
+        setting exists to prevent, so it is a refusal and not a default."""
+        entries = tuple(_listed(value))
+        if not 1 <= len(entries) <= MAX_SOURCES:
+            raise ValueError(f"BRIEF_SOURCE_DOMAINS: name between 1 and {MAX_SOURCES} sites")
+        for entry in entries:
+            if not is_host_name(entry):
+                raise ValueError(f"BRIEF_SOURCE_DOMAINS: {entry!r} is not a bare host name")
         return value
 
     @field_validator("api_cors_origins")
@@ -286,6 +308,10 @@ class Settings(BaseSettings):
     @property
     def allowed_beacon_networks(self) -> tuple[str, ...]:
         return tuple(_listed(self.beacon_allowed_destinations))
+
+    @property
+    def brief_sources(self) -> tuple[str, ...]:
+        return tuple(_listed(self.brief_source_domains))
 
     @computed_field  # type: ignore[prop-decorator]
     @property

@@ -33,12 +33,16 @@ binds to loopback.
   only from a fixed list of things a person does, and has no field through which it could
   change a severity or a status. It is off by default and **no call has ever been made from
   this repository** — the brief in the screenshot is a committed offline sample.
-- **Thirty ADRs**, each written when the decision was made, several of them recording a
+- **More than thirty ADRs**, each written when the decision was made, several of them recording a
   decision that was later found to be wrong and what replaced it.
 
 ## What it does not claim
 
-The synthetic evaluation reports per-rule precision and recall. In a separate benign IoT capture, the frozen rules raised 51 alerts in 63,917 held-out events. The volume rule judged 180 client-hours with sufficient history. Real-attack recall and performance on other networks remain open questions. [Results and denominators](evaluation.md)
+Accuracy on a real network. The synthetic evaluation reports per-rule precision and recall, and only
+the beaconing rule has been measured on real malware: on public captures it was not designed on it
+recognises 55 of 212 labelled hours, and on a network of household devices it raises 10 to 12 benign
+alerts a day. How the other four rules do against real attacks is an open question.
+[Results and denominators](evaluation.md)
 
 ## Try it
 

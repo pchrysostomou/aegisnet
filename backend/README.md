@@ -61,7 +61,8 @@ The whole application:
 - `workers/main.py`, `workers/actors.py`, `workers/schedule.py` — the entrypoint both the
   worker (`dramatiq aegisnet.workers.main`) and the scheduler (`periodiq
   aegisnet.workers.main`) load; the `import_dataset`, `import_upload`, `run_detectors` and
-  `recompute_baselines` actors, which queue the post-ingest sweep when a batch completes; and
+  `recompute_baselines` actors, which queue the post-ingest sweep when a batch completes and
+  correlate after every sweep; and
   the three periodic actors, `scheduled_sweep` and `nightly_baselines` (ADR-020) and
   `nightly_retention` (ADR-033)
 - `services/schedule.py` — the cron lines, the scheduled interval on the cadence grid and the

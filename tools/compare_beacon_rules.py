@@ -41,22 +41,24 @@ HOUR_SECONDS = 3600
 SHIPPED = BeaconingDetector()
 
 
-def version_1_destinations(window: EventWindow) -> dict[str, list[str]]:
-    """What version 1 called a beacon, by source: ten or more connections whose gaps average at
-    least five seconds and deviate by at most 15 % of that average."""
-    found: dict[str, list[str]] = {}
+def version_1_relationships(window: EventWindow) -> set[tuple[str, str]]:
+    """What version 1 called a beacon: ten or more connections to one address and port whose
+    gaps average at least five seconds and deviate by at most 15 % of that average. Named the
+    way version 2 names them, by source and by destination network and port."""
+    found: set[tuple[str, str]] = set()
     for source, destinations in SHIPPED.outbound_by_source(window).items():
-        for destination, slot in destinations.items():
+        for slot in destinations.values():
             times = [event.event_time.timestamp() for event in slot.events]
             mean, stddev = interval_stats([b - a for a, b in pairwise(times)])
             if len(times) >= 10 and mean >= 5.0 and stddev <= 0.15 * mean:
-                found.setdefault(source, []).append(destination)
+                found.add((source, f"{slot.network}:{slot.port}"))
     return found
 
 
 def benign_holdout(lines: TextIO, clients: IPNetwork, start: datetime, end: datetime) -> dict:
-    """Alerts per version. Version 1 raised one per source and hour, version 2 raises one per
-    source, destination network, port and UTC day."""
+    """What each version finds, counted three ways. Version 1 raised one alert per source and
+    hour, version 2 raises one per relationship and UTC day; the last two counts put both
+    versions on the same footing, once each way."""
     if end <= start:
         raise ValueError("holdout end must follow its start")
     events = [row_from_normalized(e) for e in corpus_events(lines, clients, start, end)]
@@ -64,16 +66,21 @@ def benign_holdout(lines: TextIO, clients: IPNetwork, start: datetime, end: date
     hours: dict[datetime, list[EventRow]] = defaultdict(list)
     for event in events:
         hours[event.event_time.replace(minute=0, second=0, microsecond=0)].append(event)
-    first: set[tuple[str, datetime]] = set()
-    second: set[str] = set()
+    found: dict[str, set[tuple[str, str, datetime]]] = {"version_1": set(), "version_2": set()}
     for hour, rows in hours.items():
         window = EventWindow(hour, hour + timedelta(hours=1), tuple(rows))
-        first.update((source, hour) for source in version_1_destinations(window))
-        second.update(result.dedup_key for result in SHIPPED.run(window))
+        found["version_1"].update((*pair, hour) for pair in version_1_relationships(window))
+        found["version_2"].update(
+            (result.entity.value, result.dedup_scope, hour) for result in SHIPPED.run(window)
+        )
+    by_hour = {name: len({(s, at) for s, _, at in seen}) for name, seen in found.items()}
+    by_day = {name: len({(s, to, at.date()) for s, to, at in seen}) for name, seen in found.items()}
     return {
         "canonical_events": len(events),
         "hours": len(hours),
-        "alerts": {"version_1": len(first), "version_2": len(second)},
+        "alerts": {"version_1": by_hour["version_1"], "version_2": by_day["version_2"]},
+        "source_hours": by_hour,
+        "relationship_days": by_day,
     }
 
 
@@ -91,7 +98,8 @@ def rewindable(stream: BinaryIO) -> Iterator[BinaryIO]:
 def fields(stream: BinaryIO) -> list[str]:
     for line in stream:
         if line.startswith(b"#fields\t"):
-            names = line.decode("ascii").split()[1:]
+            # Capture 34-1 names its last column det_label; every other one says detailed-label.
+            names = line.decode("ascii").replace("det_label", "detailed-label").split()[1:]
             required = {
                 "ts",
                 "uid",
@@ -191,7 +199,7 @@ def labelled_holdout(source: BinaryIO) -> dict:
         start = datetime.fromtimestamp(key[1] * HOUR_SECONDS, UTC)
         rows = sorted(groups[key], key=lambda row: (row.event_time, row.id.int))
         window = EventWindow(start, start + timedelta(hours=1), tuple(rows))
-        if version_1_destinations(window):
+        if version_1_relationships(window):
             hits["version_1"].add(key)
         for result in SHIPPED.run(window):
             hits["version_2"].add(key)

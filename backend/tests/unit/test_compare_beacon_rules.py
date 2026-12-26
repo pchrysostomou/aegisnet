@@ -67,7 +67,8 @@ def test_unanswered_pairs_separate_the_two_versions_and_a_download_is_not_a_chec
 
 
 def test_benign_alerts_are_counted_the_way_each_version_raises_them() -> None:
-    """Two hours of one keep-alive: version 1 raised it twice, version 2 raises it once."""
+    """Two hours of one keep-alive: version 1 raised it twice, version 2 raises it once, and
+    counted the same way they saw the same thing."""
     start = datetime(2026, 9, 1, 10, tzinfo=UTC)
     lines = []
     for index in range(110):
@@ -83,7 +84,15 @@ def test_benign_alerts_are_counted_the_way_each_version_raises_them() -> None:
         "canonical_events": 110,
         "hours": 2,
         "alerts": {"version_1": 2, "version_2": 1},
+        "source_hours": {"version_1": 2, "version_2": 2},
+        "relationship_days": {"version_1": 1, "version_2": 1},
     }, result.stderr
+
+
+def test_the_capture_that_names_its_label_column_differently_is_read_too() -> None:
+    header = HEADER.replace("detailed-label", "det_label")
+    result = evaluate("iot23", lines=[header, connection(0, "Malicious   C&C")])
+    assert json.loads(result.stdout)["endpoint_hours"] == 1, result.stderr
 
 
 def test_unlabelled_log_is_rejected_before_reporting_any_counts() -> None:

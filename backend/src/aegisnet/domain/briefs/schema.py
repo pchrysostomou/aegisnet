@@ -3,14 +3,20 @@
 Everything on the far side of the Perplexity boundary is untrusted: the model may be wrong,
 may have been steered by something an attacker planted, or may simply have invented a CVE that
 reads plausibly. So the response is not "parsed" so much as *admitted* — it must arrive in this
-schema, every field is bounded, and two rules decide whether it is fit to store:
+schema, every field is bounded, and three rules decide whether it is fit to store:
 
-* **A claim about the outside world needs a citation** (T-4.2). Anything the model asserts that
-  did not come from the packet — a threat actor, a CVE, a campaign — must point at a resolvable
-  https source. Uncited claims are kept and marked `UNVERIFIED` rather than dropped, because a
-  reader deciding what to trust is better served by seeing the claim and its status than by a
-  silent deletion.
-* **A recommendation is advice, from a fixed vocabulary** (T-4.3, `safety.py`).
+* **A claim needs the packet or a citation** (T-4.2). Anything about the world outside — a threat
+  actor, a CVE, a campaign — must point at a source on the operator's list (`sources.py`), whatever
+  the model calls the claim. One without is kept and marked `UNVERIFIED` rather than dropped,
+  because a reader deciding what to trust is better served by seeing the claim and its status than
+  by a silent deletion. So is any sentence that states what nobody could have told the model, or
+  gives a number the packet does not hold (`wording.py`). What is called observed and only says
+  what the model makes of the packet is shown as its reading (`evidence.py`).
+* **A recommendation is advice, from a fixed vocabulary** (T-4.3, `safety.py`). A passage that
+  asks for something no brief may ask for turns the whole brief away, and a sentence that gives an
+  address, a command or any other order is left out, with a count for the reader.
+* **It speaks about the case it was sent.** A machine, a rule or a case number that the packet
+  does not contain came from somewhere else.
 
 The brief is narrative only. Nothing here can change a severity, a status, or a detection
 outcome — that is the structural half of T-4.1, and it is a property of where this type is
@@ -20,11 +26,16 @@ allowed to be used rather than of the type itself.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
+from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from aegisnet.domain.briefs.safety import Recommendation, check
+from aegisnet.domain.briefs.safety import Censor, Recommendation, SafetyRejectedError, names_in
+from aegisnet.domain.briefs.sources import listed
+from aegisnet.domain.briefs.wording import MARK, Voice, read
+from aegisnet.domain.text import plain
 
 MAX_SUMMARY = 1200
 MAX_CLAIM = 600
@@ -35,11 +46,12 @@ MAX_RECOMMENDATIONS = 8
 
 # https only, and no credentials in the URL. A citation is something a reader will click.
 _HTTPS_URL: Final = re.compile(r"^https://[^\s/@]+(?:/[^\s]*)?$")
-_CONTROL: Final = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# A vulnerability, a technique, a group: names that somebody outside gave, and no packet holds.
+_NAMED_OUTSIDE: Final = re.compile(r"\b(?:CVE-\d{4}-\d+|T\d{4}|(?:APT|FIN|TA|UNC)[ -]?\d+)\b", re.I)
 
 
 def _clean(value: str, limit: int) -> str:
-    return _CONTROL.sub("", value).strip()[:limit]
+    return plain(value).strip()[:limit]
 
 
 class Strict(BaseModel):
@@ -86,9 +98,13 @@ class Claim(Strict):
 
     @property
     def verified(self) -> bool:
-        """An observed claim is grounded in the packet by construction. An external one is
-        only as good as its citation."""
-        return self.kind == "observed" or bool(self.citations)
+        """An observed claim stands on the packet, unless it names what only somebody outside has
+        a name for. Everything else is only as good as its citation, and no page knows who
+        approved something in this case."""
+        if MARK in self.text:
+            return False
+        observed = self.kind == "observed" and _NAMED_OUTSIDE.search(self.text) is None
+        return observed or bool(self.citations)
 
 
 class Advice(Strict):
@@ -110,9 +126,17 @@ class InvestigationBrief(Strict):
     citations: Annotated[list[Citation], Field(default_factory=list, max_length=MAX_CITATIONS)]
     limitations: Annotated[str, Field(default="", max_length=MAX_SUMMARY)]
 
-    @field_validator("summary", "limitations")
+    @field_validator("summary")
     @classmethod
-    def _clean_prose(cls, value: str) -> str:
+    def _clean_summary(cls, value: str) -> str:
+        cleaned = _clean(value, MAX_SUMMARY)
+        if not cleaned:
+            raise ValueError("a brief needs a summary")
+        return cleaned
+
+    @field_validator("limitations")
+    @classmethod
+    def _clean_limitations(cls, value: str) -> str:
         return _clean(value, MAX_SUMMARY)
 
     @model_validator(mode="after")
@@ -128,44 +152,121 @@ class InvestigationBrief(Strict):
 
     @property
     def unverified(self) -> tuple[Claim, ...]:
-        """External claims with nothing behind them. Rendered `UNVERIFIED`, never dropped."""
+        """Claims with nothing behind them. Rendered `UNVERIFIED`, never dropped."""
         return tuple(claim for claim in self.claims if not claim.verified)
 
     @property
     def has_unverified(self) -> bool:
-        return bool(self.unverified)
+        """Whether anything in it is marked, a claim or a sentence anywhere else."""
+        prose = (self.summary, self.limitations, *(item.detail for item in self.recommendations))
+        return bool(self.unverified) or any(MARK in text for text in prose)
 
 
-def enforce_safety(brief: InvestigationBrief) -> None:
-    """The safety filter, over every passage a reader will see (T-4.3).
+@dataclass(frozen=True)
+class Admitted:
+    """A brief that may be stored, and what an answer had to lose to become one."""
+
+    brief: InvestigationBrief
+    left_out: tuple[str, ...]
+    """The rule behind every sentence that is not in it."""
+    doubted: tuple[str, ...]
+    """The rule behind every sentence that carries a mark."""
+    sources_dropped: int
+
+
+def _as_shown(brief: InvestigationBrief, censor: Censor) -> InvestigationBrief:
+    """The brief without the sentences that may not stand in it, and with a mark behind those that
+    say what nobody told the model.
 
     Deliberately *not* a pydantic validator. Pydantic converts any `ValueError` raised inside
     one into a `ValidationError`, which would make "the model recommended attacking something"
     indistinguishable from "a field was too long" — and those need different records and
     different conversations. Shape is validation; this is policy, and it is its own step.
     """
-    check(brief.summary, where="summary")
-    check(brief.limitations, where="limitations")
+    summary = censor.shown(brief.summary, where="summary", voice=Voice.account)
+    if not summary:
+        raise SafetyRejectedError(censor.left_out[-1], "summary")
+    claims = []
     for index, claim in enumerate(brief.claims):
-        check(claim.text, where=f"claims[{index}]")
+        # The outside world has no name for anything in this case, so an external claim that uses
+        # one is speaking about the case.
+        outside = claim.kind == "external" and not names_in(claim.text)
+        voice = Voice.outside if outside else Voice.account
+        text = censor.shown(claim.text, where=f"claims[{index}]", voice=voice)
+        if text:
+            claims.append(claim.model_copy(update={"text": text}))
+    recommendations = []
     for index, advice in enumerate(brief.recommendations):
-        check(advice.detail, where=f"recommendations[{index}]")
+        detail = censor.shown(advice.detail, where=f"recommendations[{index}]", voice=Voice.advice)
+        recommendations.append(advice.model_copy(update={"detail": detail}))
+    limitations = censor.shown(brief.limitations, where="limitations", voice=Voice.account)
+    if censor.left_out:
+        limitations = f"{limitations} {_note(len(censor.left_out))}".strip()
+    return brief.model_copy(
+        update={
+            "summary": summary,
+            "claims": claims,
+            "recommendations": recommendations,
+            "limitations": limitations,
+        }
+    )
 
 
-def admit(document: object) -> InvestigationBrief:
+def _note(count: int) -> str:
+    """What the reader is told, in the one passage that is about what is missing."""
+    return (
+        f"AegisNet left out {count} {'sentence' if count == 1 else 'sentences'} of this answer. A "
+        "brief carries no address, link or command, and advises only on what to look at."
+    )
+
+
+def _from_listed_sources(brief: InvestigationBrief, sources: Collection[str]) -> InvestigationBrief:
+    """The brief with only the citations a reader may be sent to. The page's title is its
+    publisher's text, so one that breaks a rule gives way to the name of the site."""
+    kept = {}
+    for citation in brief.citations:
+        url = listed(citation.url, sources)
+        if url is not None:
+            title = read(citation.title, Voice.title)
+            shown = title.shown if not title.left_out else ""
+            kept[citation.id] = citation.model_copy(
+                update={"url": url, "title": shown or url.split("/")[2]}
+            )
+    claims = [
+        claim.model_copy(update={"citations": [n for n in claim.citations if n in kept]})
+        for claim in brief.claims
+    ]
+    return brief.model_copy(update={"citations": list(kept.values()), "claims": claims})
+
+
+def admit(
+    document: object, *, packet: str | None = None, sources: Collection[str] | None = None
+) -> Admitted:
     """Validate the shape, then apply the policy. Raises `ValidationError` for the first and
-    `SafetyRejectedError` for the second, because the caller records them differently."""
-    brief = InvestigationBrief.model_validate(document)
-    enforce_safety(brief)
-    return brief
+    `SafetyRejectedError` for the second, because the caller records them differently.
+
+    ``packet`` is what the model was sent and ``sources`` is where it may send a reader. The
+    sample committed to this repository has neither: nothing was sent, and we wrote its links.
+    """
+    answer = InvestigationBrief.model_validate(document)
+    censor = Censor(packet)
+    brief = _as_shown(answer, censor)
+    if sources is not None:
+        brief = _from_listed_sources(brief, sources)
+    return Admitted(
+        brief=brief,
+        left_out=tuple(censor.left_out),
+        doubted=tuple(censor.doubted),
+        sources_dropped=len(answer.citations) - len(brief.citations),
+    )
 
 
 __all__ = [
+    "Admitted",
     "Advice",
     "Citation",
     "Claim",
     "InvestigationBrief",
     "Recommendation",
     "admit",
-    "enforce_safety",
 ]

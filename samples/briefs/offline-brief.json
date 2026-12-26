@@ -1,5 +1,5 @@
 {
-  "summary": "Over roughly forty minutes, asset-A did four things that are unremarkable alone and hard to explain together: it reached forty ports on one internal neighbour, failed twelve authentications inside ninety seconds, then began contacting an external address every sixty seconds, and finally sent 400 MiB outbound \u2014 about eighty times its own weekly p95. The ordering is what makes this worth an analyst's time.",
+  "summary": "Over roughly forty minutes, asset-A did four things. It reached forty ports on one internal neighbour, failed twelve authentications inside ninety seconds, then began contacting an external address every sixty seconds, and finally sent 400 MiB outbound, about eighty times its own seven-day p95. Each of them alone could have an ordinary explanation. The order they come in is what makes this worth an analyst's time.",
   "claims": [
     {
       "text": "asset-A reached 40 distinct ports on a single internal host inside ten minutes, with no reply on any of them.",
@@ -43,7 +43,7 @@
     },
     {
       "action": "review_with_asset_owner",
-      "detail": "The owner may recognise the transfer as a scheduled job."
+      "detail": "Ask the owner whether the transfer was a scheduled job."
     },
     {
       "action": "check_baseline",

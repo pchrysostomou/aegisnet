@@ -16,9 +16,10 @@ Quickstart, and the transcript for what happens if you do not.
 > groups what they find into incidents, and writes the case out as a document. Everything it
 > concludes is explainable: every alert stores the arithmetic that produced its severity.
 >
-> It is a lab project on synthetic and lab-captured data. **It makes no claim about detection
-> accuracy on a real network** — `docs/evaluation.md` §8 says exactly what the numbers are and
-> §9 says what a real sensor's output broke the first time it met one.
+> It is a lab project, tried on synthetic data, on traffic from its own lab and on public captures.
+> **It makes no claim about detection accuracy on a live network** — `docs/evaluation.md` §8 says
+> exactly what the numbers are, and §9 what a real sensor's output broke the first time it met one
+> and how much recorded malware D-004 misses.
 
 ## 0:20 — One command builds the story
 

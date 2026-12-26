@@ -9,16 +9,22 @@
  * sources; that is what `CitationList` is for, and it is deliberately a separate component
  * that never sees a markdown string.
  *
- * Three things the panel is obliged to say plainly, because a brief that is read as fact is
+ * Four things the panel is obliged to say plainly, because a brief that is read as fact is
  * worse than no brief at all:
  *
  * - **Where it came from.** `offline_fixture` is the sample committed to this repository,
  *   shown when the feature is off. Nothing here may let it read as something a model said.
- * - **What is unverified.** A claim about the outside world that cited nothing is kept and
- *   marked, never dropped — an uncited claim is still worth reading, precisely because it is
- *   marked.
+ * - **What is interpretation.** The API tells the sentences of a summary apart: the ones that
+ *   retell the evidence, and the ones that need words no evidence has. They are shown apart, so
+ *   that "this is nothing to worry about" can never stand among the measurements, and a claim
+ *   that does the same is called a reading (ADR-041).
+ * - **What is unverified.** What neither the evidence nor an accepted source backs is kept and
+ *   marked, never dropped — it is still worth reading, precisely because it is marked. The mark
+ *   stands behind a claim or, put there by the API, inside the sentence it is about.
  * - **That it decided nothing.** A brief cannot move a severity, a status or an alert; it is
- *   a reading of the case, and the case is what it is with or without one.
+ *   a reading of the case, and the case is what it is with or without one. It says so a second
+ *   time beside the two suggestions that would end the work, which is what somebody who had
+ *   steered the model would want most.
  */
 import { CitationList } from "@/components/citation-list";
 import { SafeMarkdown } from "@/components/safe-markdown";
@@ -50,12 +56,21 @@ const FAILURE_WORDS: Record<string, string> = {
   malformed_brief: "The model did not answer in the required shape.",
   no_content: "The API answered with nothing in it.",
   schema_rejected: "The answer did not match the shape a brief must have.",
-  safety_rejected: "The answer recommended acting on a system, so it was refused.",
+  safety_rejected: "The answer said something a brief may not say, so it was refused.",
 };
+
+/** The suggestions that would end the work on a case. */
+const ENDS_THE_WORK: ReadonlySet<string> = new Set(["document_and_close", "no_action_needed"]);
+
+/** What the API writes behind a sentence that states what nobody could have told the model. */
+const MARK = "[UNVERIFIED]";
 
 export function UnverifiedTag() {
   return (
-    <span className="badge unverified" title="No source was cited for this claim">
+    <span
+      className="badge unverified"
+      title="Neither the evidence nor an accepted source backs what is marked"
+    >
       UNVERIFIED
     </span>
   );
@@ -91,9 +106,63 @@ function Origin({ brief }: { brief: Brief }) {
   return (
     <p className="notice">
       Written by <span className="mono">{brief.model ?? "an unnamed model"}</span> from a
-      redacted summary of this case. It is a reading, not a finding: it did not change the
-      severity, the status or any alert.
+      redacted summary of this case: counts, times and stand-in names. It has spoken to nobody,
+      so it cannot know who approved something or whose an address is. It is a reading, not a
+      finding: it did not change the severity, the status or any alert.
     </p>
+  );
+}
+
+function Claims({ claims }: { readonly claims: Brief["claims"] }) {
+  return (
+    <>
+      <h4>What it says</h4>
+      <ul className="claims">
+        {claims.map((claim) => (
+          <li key={claim.text} className={`claim claim-${claim.kind}`}>
+            <span className="badge status">{claim.kind}</span>{" "}
+            <SafeMarkdown source={claim.text} className="prose inline-prose" />
+            {claim.citations.length > 0 ? (
+              <span className="mono citation-ref"> [{claim.citations.join(", ")}]</span>
+            ) : null}
+            {/* A sentence that is marked in the text needs no second mark behind the claim. */}
+            {claim.verified || claim.text.includes(MARK) ? null : (
+              <>
+                {" "}
+                <UnverifiedTag />
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="empty">
+        An observed claim retells the evidence, a reading is what the model makes of it, and an
+        external one is about the world outside and needs a source.
+      </p>
+    </>
+  );
+}
+
+function Summary({ brief }: { readonly brief: Brief }) {
+  return (
+    <>
+      {brief.summary_evidence ? (
+        <>
+          <h4>The evidence, retold</h4>
+          <SafeMarkdown source={brief.summary_evidence} />
+        </>
+      ) : null}
+      {brief.summary_reading ? (
+        <>
+          <h4>How it reads the case</h4>
+          <SafeMarkdown source={brief.summary_reading} />
+          <p className="empty">
+            This part is interpretation: the evidence by itself does not say it. Hold it against
+            the alerts themselves.
+          </p>
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -114,6 +183,13 @@ function BriefBody({ brief }: { brief: Brief }) {
   return (
     <>
       <Origin brief={brief} />
+      {brief.has_unverified ? (
+        <p className="notice">
+          <UnverifiedTag /> stands behind what neither the evidence nor an accepted source backs
+          as it is worded. A program puts it there, by words and numbers, so a statement without
+          it can be wrong as well.
+        </p>
+      ) : null}
       {brief.packet_truncated ? (
         <p className="notice">
           This case was larger than one evidence packet holds, so the brief was written from
@@ -121,33 +197,9 @@ function BriefBody({ brief }: { brief: Brief }) {
         </p>
       ) : null}
 
-      {brief.summary ? <SafeMarkdown source={brief.summary} /> : null}
+      <Summary brief={brief} />
 
-      {brief.claims.length > 0 ? (
-        <>
-          <h4>What it says</h4>
-          <ul className="claims">
-            {brief.claims.map((claim, index) => (
-              <li key={index} className={`claim claim-${claim.kind}`}>
-                <span className="badge status">{claim.kind}</span>{" "}
-                <SafeMarkdown source={claim.text} className="prose inline-prose" />
-                {claim.citations.length > 0 ? (
-                  <span className="mono citation-ref">
-                    {" "}
-                    [{claim.citations.join(", ")}]
-                  </span>
-                ) : null}
-                {claim.verified ? null : (
-                  <>
-                    {" "}
-                    <UnverifiedTag />
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
+      {brief.claims.length > 0 ? <Claims claims={brief.claims} /> : null}
 
       {brief.recommendations.length > 0 ? (
         <>
@@ -165,6 +217,12 @@ function BriefBody({ brief }: { brief: Brief }) {
               </li>
             ))}
           </ul>
+          {brief.recommendations.some((item) => ENDS_THE_WORK.has(item.action)) ? (
+            <p className="notice">
+              A brief cannot close a case, and this one was written from a summary. Decide that
+              from the alerts themselves.
+            </p>
+          ) : null}
           <p className="empty">
             These are things to look at, not things to do to a system. There is no vocabulary
             here for blocking, scanning or taking anything down.
@@ -176,6 +234,9 @@ function BriefBody({ brief }: { brief: Brief }) {
         <>
           <h4>Sources</h4>
           <CitationList citations={brief.citations} />
+          <p className="empty">
+            Nobody has checked that a page says what the brief says it does.
+          </p>
         </>
       ) : null}
 
@@ -183,6 +244,7 @@ function BriefBody({ brief }: { brief: Brief }) {
         <>
           <h4>What it could not see</h4>
           <SafeMarkdown source={brief.limitations} />
+          <p className="empty">A brief names the gaps it noticed. There can be others.</p>
         </>
       ) : null}
     </>

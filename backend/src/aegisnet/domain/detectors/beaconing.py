@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from ipaddress import IPv4Address, IPv6Address, ip_network
 from itertools import pairwise
 from statistics import median
-from typing import Final
+from typing import Final, Literal
 
 from aegisnet.domain.detectors.addresses import is_internal
 from aegisnet.domain.detectors.model import (
@@ -112,12 +112,16 @@ def interval_stats(seconds: list[float]) -> tuple[float, float]:
     return mean, math.sqrt(variance)
 
 
+Pattern = Literal["regular", "regular_pairs", "steady_rate"]
+"""Which test a series passed, as the evidence says it."""
+
+
 @dataclass(frozen=True, slots=True)
 class Rhythm:
     """How a series of connections kept time, and which of the three tests it passed.
     ``confidence`` is 1.0 for a perfect clock and 0.5 at the bound of that test."""
 
-    pattern: str
+    pattern: Pattern
     beats: int
     interval: float
     jitter: float
@@ -145,7 +149,7 @@ def beat_rhythm(times: list[float], params: BeaconingParams) -> Rhythm | None:
         mean, stddev = interval_stats(gaps)
         near = [gap for gap in gaps if abs(gap - middle) <= bound * middle]
         share = len(near) / len(gaps)
-        pattern = "regular" if size == 1 else "regular_pairs"
+        pattern: Pattern = "regular" if size == 1 else "regular_pairs"
         if mean >= params.min_interval_seconds and stddev <= bound * mean:
             jitter = stddev / mean
             return Rhythm(pattern, beats, mean, jitter, share, 1.0 - 0.5 * jitter / bound)

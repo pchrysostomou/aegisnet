@@ -37,6 +37,9 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from aegisnet.domain.briefs.evidence import told_apart, told_as
+from aegisnet.domain.briefs.safety import ENDS_THE_WORK
+from aegisnet.domain.briefs.wording import MARK
 from aegisnet.domain.enums import BriefSource, BriefStatus
 from aegisnet.domain.ports import (
     AlertRecord,
@@ -47,6 +50,7 @@ from aegisnet.domain.ports import (
     NoteRecord,
     TimelineEntryRecord,
 )
+from aegisnet.domain.text import written_out
 
 ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 """CommonMark: a backslash before any of these makes it a literal. Escaping all of them is
@@ -57,28 +61,21 @@ uglier to read raw and impossible to get wrong; escaping a chosen subset is the 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _BACKTICKS = re.compile(r"`+")
 
-# Characters that change how text *looks* without being visible themselves: bidirectional
-# overrides, zero-width spaces and joiners, word joiners, the byte-order mark. A right-to-left
-# override in an analyst's note can make one string render as another, which in a document
-# about an attack is the attack.
-#
-# They are not stripped. A report about somebody who used these must still show that they did,
-# so each is replaced by its own code point written out — the evidence survives and the trick
-# does not.
-_INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
-
 MIN_FENCE = 3
 UNVERIFIED = "**UNVERIFIED**"
-"""What an external claim that cited nothing is marked with, here and in the dashboard. Never
-dropped: a claim nobody can check is worth reading precisely because it is marked (ADR-030)."""
+"""What a claim is marked with when neither the evidence nor an accepted source backs it, here and
+in the dashboard. Never dropped: a claim nobody can check is worth reading precisely because it is
+marked (ADR-030). A single sentence carries the mark in its own text (ADR-041)."""
 
 
 # ---------------------------------------------------------------- inert text
 
 
 def _visible(text: str) -> str:
-    """Control characters gone, invisible formatting characters written out."""
-    return _INVISIBLE.sub(lambda match: f"<U+{ord(match.group()):04X}>", _CONTROL.sub("", text))
+    """Control characters gone, invisible formatting characters written out. A right-to-left
+    override in a note can make one string render as another, which in a document about an attack
+    is the attack; stripped, nobody would know it had been there."""
+    return written_out(_CONTROL.sub("", text))
 
 
 def escape(text: str) -> str:
@@ -294,17 +291,42 @@ def _notes(notes: Sequence[NoteRecord], *, complete: bool) -> list[str]:
     return lines
 
 
+def _brief_summary(brief: BriefRecord) -> list[str]:
+    evidence, reading = told_apart(brief.summary or "")
+    lines = []
+    if evidence:
+        lines += ["#### The evidence, retold", "", prose(evidence), ""]
+    if reading:
+        lines += [
+            "#### How it reads the case",
+            "",
+            prose(reading),
+            "",
+            "_This part is interpretation: the evidence by itself does not say it. Hold it against"
+            " the alerts above._",
+            "",
+        ]
+    return lines
+
+
 def _brief_claims(brief: BriefRecord) -> list[str]:
     if not brief.claims:
         return []
     lines = ["#### Claims", ""]
     for claim in brief.claims:
-        kind = str(claim.get("kind", "observed"))
+        text = str(claim.get("text", ""))
+        kind = told_as(str(claim.get("kind", "observed")), text)
         refs = [int(ref) for ref in claim.get("citations", []) or []]
-        marker = "" if claim.get("verified", False) else f" {UNVERIFIED}"
+        # A sentence that is marked in the text needs no second mark behind the claim.
+        marker = "" if claim.get("verified", False) or MARK in text else f" {UNVERIFIED}"
         cited = f" [{', '.join(str(ref) for ref in sorted(refs))}]" if refs else ""
-        lines.append(f"- _{cell(kind)}_ — {cell(str(claim.get('text', '')))}{cited}{marker}")
-    lines.append("")
+        lines.append(f"- _{cell(kind)}_ — {cell(text)}{cited}{marker}")
+    lines += [
+        "",
+        "_An observed claim retells the evidence, a reading is what the model makes of it, and an"
+        " external one is about the world outside and needs a source._",
+        "",
+    ]
     return lines
 
 
@@ -316,6 +338,12 @@ def _brief_recommendations(brief: BriefRecord) -> list[str]:
         action = code(str(advice.get("action", "")))
         detail = cell(str(advice.get("detail", "")))
         lines.append(f"- {action} — {detail}" if detail else f"- {action}")
+    if any(advice.get("action") in ENDS_THE_WORK for advice in brief.recommendations):
+        lines += [
+            "",
+            "_A brief cannot close a case, and this one was written from a summary. Decide that"
+            " from the alerts themselves._",
+        ]
     lines += [
         "",
         "_These are things to look at, not things to do to a system. The vocabulary has no"
@@ -338,10 +366,23 @@ def _brief_sources(brief: BriefRecord) -> list[str]:
     lines += [
         "",
         "_Links are written out rather than linked, so reading this document cannot"
-        " navigate anywhere on its own._",
+        " navigate anywhere on its own. Nobody has checked that a page says what the brief says it"
+        " does._",
         "",
     ]
     return lines
+
+
+_WRITTEN = (
+    "> Written by a language model from a redacted summary of this case: counts, times and"
+    " stand-in names. It has spoken to nobody, so it cannot know who approved something or whose"
+    " an address is. It is a reading, not a finding: nothing in it changed a severity, a status or"
+    " an alert."
+)
+_OFFLINE = (
+    "> The same sample is shown for every case while brief generation is off. No model wrote it,"
+    " and it is not about this one."
+)
 
 
 def _brief(brief: BriefRecord) -> list[str]:
@@ -369,28 +410,27 @@ def _brief(brief: BriefRecord) -> list[str]:
         ]
         return lines
 
-    lines += [
-        "",
-        "> Written by a language model from a redacted summary of this case. It is a reading,"
-        " not a finding: nothing in it changed a severity, a status or an alert, and every"
-        " claim below is either something the packet said or something the model looked up.",
-        "",
-        "#### Summary",
-        "",
-        prose(brief.summary or ""),
-        "",
-    ]
+    lines += ["", _OFFLINE if brief.source is BriefSource.offline_fixture else _WRITTEN, ""]
 
+    lines += _brief_summary(brief)
     lines += _brief_claims(brief)
     lines += _brief_recommendations(brief)
     lines += _brief_sources(brief)
 
     if brief.limitations:
-        lines += ["#### What the brief could not see", "", prose(brief.limitations), ""]
+        lines += [
+            "#### What the brief could not see",
+            "",
+            prose(brief.limitations),
+            "",
+            "_A brief names the gaps it noticed. There can be others._",
+            "",
+        ]
     if brief.has_unverified:
         lines += [
-            f"_This brief contains at least one claim marked {UNVERIFIED}: the model asserted"
-            " something about the outside world and cited nothing for it._",
+            f"_{UNVERIFIED} stands behind what neither the evidence nor an accepted source backs as"
+            " it is worded. A program puts it there, by words and numbers, so a statement without"
+            " it can be wrong as well._",
             "",
         ]
     return lines
@@ -465,8 +505,8 @@ def _limitations(*, timeline_complete: bool, notes_complete: bool, assets: bool)
     points = [
         "This is the case as the system recorded it. It is evidence of what the detectors saw,"
         " not proof of what happened.",
-        "Every alert is a rule firing on a window of events. Detector accuracy is unmeasured"
-        " and this project makes no claim about it.",
+        "Every alert is a rule firing on a window of events, and a rule can be wrong. How often"
+        " these are has not been measured on a live network.",
     ]
     if not timeline_complete:
         points.append("The timeline above is the beginning of a longer story, not all of it.")

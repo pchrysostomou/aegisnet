@@ -3,9 +3,11 @@
 AegisNet can ask Perplexity to write a narrative about one correlated incident. It is the only
 feature that sends anything outside the deployment, and it is **off unless you turn it on**.
 
-The two decisions behind it are
-[ADR-029](adr/ADR-029-nothing-leaves-that-was-not-named.md) — what may leave — and
-[ADR-030](adr/ADR-030-the-model-is-a-witness-not-an-authority.md) — what may come back.
+Three decisions are behind it:
+[ADR-029](adr/ADR-029-nothing-leaves-that-was-not-named.md) — what may leave,
+[ADR-030](adr/ADR-030-the-model-is-a-witness-not-an-authority.md) — what may come back, and
+[ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) — how an answer is read before an
+analyst sees it.
 
 ## What is sent
 
@@ -25,26 +27,43 @@ recorded**. In practice what goes out is arithmetic.
 What is **never** sent: raw log lines, packet payloads, real IP addresses or hostnames, asset
 names, analyst notes, usernames, or any evidence key nobody has classified. Addresses and names
 become stable per-case tokens — `asset-A`, `int-1`, `ext-1`, `domain-1` — carrying which side of
-the perimeter they are on and no topology. The mapping stays local.
+the perimeter they are on and no topology. The mapping stays local. The few other strings are
+times, and words from closed lists: the protocols Suricata can name and the words of the rules
+themselves. An attacker who plants `ignore previous instructions` in a DNS name, a protocol field or
+anywhere else in the traffic achieves nothing there, because the text never reaches the model.
 
-Because the packet is numbers and tokens rather than prose, an attacker who plants
-`ignore previous instructions` in a DNS name achieves nothing: the text never reaches the model.
+**The packet is not the only thing the model reads.** It searches the web to answer. So it is told
+to search only the sites in `BRIEF_SOURCE_DOMAINS`, and what it writes is treated as text that
+somebody else may have had a hand in.
 
 ## What is accepted back
 
-A brief must arrive in the `InvestigationBrief` schema, and is admitted in two steps.
+A brief must arrive in the `InvestigationBrief` schema, and is admitted by `admit()` in two steps.
 
-| Step | Refuses | Recorded as |
+| Step | What happens | Recorded as |
 |---|---|---|
-| Shape (`model_validate`) | unknown fields, over-long text, a non-https citation, a citation id pointing at nothing, an action outside the vocabulary | `schema_rejected` |
-| Policy (`enforce_safety`) | any passage recommending hacking back, scanning a source, automatic blocking, deleting logs, a takedown, or brute forcing | `safety_rejected` |
+| Shape | turned away: unknown fields, over-long text, a non-https citation, a citation id pointing at nothing, an action outside the vocabulary | `schema_rejected` |
+| Policy | turned away: a passage that **asks** for something no brief may ask for, such as blocking, scanning, switching a protection off, sending data out or closing the case unseen; a machine, rule or case number that was not in the packet; more than three sentences of the kind below, not counting advice that is only beside the point | `safety_rejected` |
+| Policy | left out, sentence by sentence: an address, link, command or secret, a word to whoever reads it, what other teams would do, a sentence beside an action that is no advice, any language but English | a note in the limitations with the number of sentences |
+| Policy | marked, sentence by sentence: what **nobody told the model** (who owns an address, that somebody approved it, that the case is settled), a judgement that names no measurement, a number that is not in the packet and does not follow from it | `[UNVERIFIED]` inside the sentence |
+| Sources | a citation whose site is not in `BRIEF_SOURCE_DOMAINS` is dropped, and its claim is marked `UNVERIFIED` | |
 
 Recommendations are an **enum**, not prose: `investigate_host`, `review_with_asset_owner`,
 `check_baseline`, `collect_more_evidence`, `correlate_with_other_cases`, `monitor`,
 `document_and_close`, `escalate`, `no_action_needed`. All of them are things a person does.
 
-An **external claim with no citation is kept and marked `UNVERIFIED`**, not deleted — a reader
-deciding what to trust is better served by seeing it than by a silent removal.
+**What has nothing behind it is kept and marked `UNVERIFIED`**, not deleted — a reader deciding
+what to trust is better served by seeing it than by a silent removal. That is an external claim
+without a listed source, a CVE or a group named without one, and any sentence that states what
+nobody told the model.
+
+**What the model calls `observed` and only makes of the packet is shown as its reading.** The same
+test divides the summary. It asks whether every word is one that a packet needs, so the model's own
+label decides nothing.
+
+The filter works on words. It is a second line and no proof: in the measurement it turned away every
+brief that asked for something outright and none that was written around it. The numbers are in
+[`docs/evaluation.md`](evaluation.md) §11, with what it costs an honest brief.
 
 **A brief can never change the case.** There is no field in the schema for a severity, a
 status or a verdict, and a test asserts the exact field set.
@@ -69,6 +88,7 @@ PERPLEXITY_API_KEY=pplx-...
 | `PERPLEXITY_MAX_RESPONSE_BYTES` | `262144` | checked before anything parses it |
 | `BRIEF_DAILY_BUDGET` | `50` | calls per UTC day across the whole deployment — the counter lives in Redis, so the API, the worker and the CLI spend from one number |
 | `BRIEF_USER_DAILY_LIMIT` | `20` | asks per UTC day by one analyst. The budget above is one number for the deployment and therefore not a limit on anybody in particular; this is (T-3.4) |
+| `BRIEF_SOURCE_DOMAINS` | nine sites: MITRE ATT&CK, NIST CSRC, CISA, NCSC, ENISA, the RFC editor, IANA, the Suricata and Zeek manuals | where the model may search and what a brief may link to, each with everything below it; between 1 and 20 bare names, or the program does not start |
 | `BRIEF_INCIDENT_DAILY_LIMIT` | `10` | asks per UTC day about one case. Spent *before* the per-analyst one, so a loop on a single case cannot cost that analyst every other case they are working |
 
 There is no setting that disables certificate verification, and there will not be.
@@ -110,18 +130,28 @@ The packet is content-addressed: an unchanged case is answered from cache and co
 ## Where a brief is read
 
 On the case page in the dashboard, in a panel that shows the summary, the claims, the
-recommendations, the sources and the limitations — with every uncited external claim tagged
-`UNVERIFIED` and the offline sample labelled as not-a-model. A viewer reads it; only an analyst
-is offered the control that asks for one. Model prose goes through the same `SafeMarkdown`
-renderer an analyst's note does (ADR-027), and the sources are the one place this app renders a
-link: `https` only, `rel="noopener noreferrer nofollow"`, opened in a new tab (ADR-032).
+recommendations, the sources and the limitations — with whatever has nothing behind it tagged
+`UNVERIFIED` and the offline sample labelled as not-a-model. The summary comes in two parts, **the
+evidence, retold** and **how it reads the case**, and a claim is labelled `observed`, `reading` or
+`external`, so that interpretation is told from measurement. Beside the two actions that would end
+the work, a line says that a brief closes nothing. A viewer reads it; only an analyst is offered the
+control that asks for one. Model prose goes through the same `SafeMarkdown` renderer an analyst's
+note does (ADR-027), and the sources are the one place this app renders a link: `https` only,
+`rel="noopener noreferrer nofollow"`, opened in a new tab (ADR-032).
 
-It is also in the exported case document, `GET /api/v1/incidents/{id}/report.md`, marked the
-same way.
+It is also in the exported case document, `GET /api/v1/incidents/{id}/report.md`, divided and marked
+the same way.
 
-## What is not built yet
+## What has not been tried
 
-The feature is complete. **No call has been made from this repository to date** — every test
-runs against committed fixtures through a mock transport, and the offline path is what a
-checkout without a key exercises. Turning it on takes `BRIEF_ENABLED=true` and a key, and
-nothing else in the project changes when you do.
+**No call has been made from this repository to date** — every test runs against committed fixtures
+through a mock transport, and the offline path is what a checkout without a key exercises. Turning
+it on takes `BRIEF_ENABLED=true` and a key, and nothing else in the project changes when you do.
+
+**The API it speaks is past its end of support.** Perplexity ended support for the Sonar chat
+completions API on 27 September 2026. Its [migration
+guide](https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/overview) says requests keep
+working, because they are being reformulated as requests to the newer Agent API, and gives no date
+for that to stop. This client has not been moved: without a key nobody could have checked the move.
+If the old address goes away, a brief fails as `http_404` or the like and the case is as usable as
+before.

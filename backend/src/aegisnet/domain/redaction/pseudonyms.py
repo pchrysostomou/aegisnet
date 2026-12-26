@@ -30,7 +30,11 @@ MAX_LABELS: Final = 200
 
 # An address or a hostname sitting inside a sentence. This project writes summaries like
 # "D-003 fired on src_ip 10.10.0.42", so a sentence is a place a real address leaves from
-# unless something goes looking for it (T-3.2).
+# unless something goes looking for it (T-3.2). A word that *is* an address is recognised by
+# parsing it, because IPv6 has more spellings than a pattern gets right: this one never saw
+# `::1`, or `2001:db8::` with nothing after the colons. The pattern is for what is left.
+_WORD: Final = re.compile(r"[^\s,;()\[\]\"']+")
+_PORT: Final = re.compile(r"[0-9]{1,5}")
 # Every quantifier here is bounded and no group repeats over a class another group can also
 # match. That is not style: this runs over text an attacker influenced, so a pattern that can
 # backtrack catastrophically is a denial of service in the redactor itself.
@@ -41,13 +45,19 @@ _IN_TEXT: Final = re.compile(
 )
 
 
+def _is_address(value: str) -> bool:
+    try:
+        ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
 def label_for(value: str) -> str:
     """The *kind* of label a value deserves, before a number is attached."""
-    try:
-        address = ip_address(value)
-    except ValueError:
+    if not _is_address(value):
         return "domain"
-    return "int" if is_internal(str(address)) else "ext"
+    return "int" if is_internal(value) else "ext"
 
 
 @dataclass
@@ -75,12 +85,19 @@ class Pseudonymizer:
         self._forward[value] = token
         return token
 
-    def tokens(self, values: object) -> list[str]:
-        """A list-shaped evidence value, tokenised. Non-strings are stringified first, because
-        an address may arrive as an `IPv4Address` and a port as an `int`."""
-        if not isinstance(values, list | tuple):
-            return []
-        return [self.token(str(item)) for item in values]
+    def endpoint(self, value: str) -> str:
+        """The token for what a rule has written as ``address:port``.
+
+        The port says which service it was and names nobody, so it stays, and the address gets the
+        token it has everywhere else: read whole, one host was `domain-4` in D-004 and `ext-1` in
+        D-005. Only the key can say that this is an endpoint, because `2001:db8::5:443` is an
+        address as well, and another one for every port.
+        """
+        host, _, port = value.rpartition(":")
+        address = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+        if _PORT.fullmatch(port) and _is_address(address):
+            return f"{self.token(address)}:{port}"
+        return self.token(value)
 
     def scrub(self, text: str) -> str:
         """A sentence with every address and hostname in it replaced by its token.
@@ -89,7 +106,14 @@ class Pseudonymizer:
         case is about — so without this a packet's timeline would carry the very addresses the
         rest of the packet is careful to withhold.
         """
-        return _IN_TEXT.sub(lambda match: self.token(match.group(0)), text)
+        return _WORD.sub(self._scrub_word, text)
+
+    def _scrub_word(self, match: re.Match[str]) -> str:
+        word = match.group(0)
+        bare = word.rstrip(".")
+        if _is_address(bare):
+            return self.token(bare) + word[len(bare) :]
+        return _IN_TEXT.sub(lambda found: self.token(found.group(0)), word)
 
     @property
     def mapping(self) -> dict[str, str]:

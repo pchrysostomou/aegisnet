@@ -40,6 +40,7 @@ from aegisnet.api.schemas import (
     BatchPage,
     ImportRequest,
     IngestAccepted,
+    Moment,
     RejectOut,
     RejectPage,
 )
@@ -320,8 +321,8 @@ async def list_batches(
     svc: Annotated[AppServices, Depends(services)],
     batch_status: Annotated[IngestStatus | None, Query(alias="status")] = None,
     source_label: Annotated[str | None, Query(pattern=SOURCE_LABEL.pattern)] = None,
-    time_from: Annotated[datetime | None, Query(alias="from")] = None,
-    time_to: Annotated[datetime | None, Query(alias="to")] = None,
+    time_from: Annotated[Moment | None, Query(alias="from")] = None,
+    time_to: Annotated[Moment | None, Query(alias="to")] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,
 ) -> BatchPage:

@@ -10,20 +10,23 @@ interval, how many standard deviations above the baseline. Those are what a brie
 from, they carry no topology, and — the point of T-4.1 — they are not text, so they cannot
 carry an instruction to a model.
 
-Where a string is genuinely needed, it is one of three kinds: a rule id from a fixed
-vocabulary this project owns, a token from the pseudonymiser, or a short scalar from a small
-allow-listed vocabulary. Nothing an attacker chose is ever passed through as itself.
+Where a string is genuinely needed, it is one of four kinds: a rule id from a fixed vocabulary
+this project owns, a token from the pseudonymiser, a time that was parsed and written again, or
+a word from the closed lists in ``vocabulary.py``. Nothing an attacker chose is ever passed
+through as itself, however short it is and whatever it looks like.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
 
 from aegisnet.domain.redaction.pseudonyms import SUBJECT_LABEL, Pseudonymizer
 from aegisnet.domain.redaction.scanner import clean_free_text
+from aegisnet.domain.redaction.vocabulary import VOCABULARIES
 
 MAX_PACKET_BYTES: Final = 24_000
 MAX_ALERTS: Final = 12
@@ -74,8 +77,8 @@ NUMERIC_KEYS: Final[frozenset[str]] = frozenset(
         "distinct_destinations",
         "top_domain_suspicious",
         # A count of distinct names under the busiest domain, not a name. It sat in
-        # ADDRESS_KEYS until Chunk 33, where `Pseudonymizer.tokens` turned the integer
-        # into `[]` for every real D-003 alert — the one number saying how large the
+        # ADDRESS_KEYS until Chunk 33, where an integer is no list of names and became
+        # `[]` for every real D-003 alert — the one number saying how large the
         # suspected tunnel is, silently emptied, with `dropped_fields` reporting nothing
         # withheld. The canary test had only ever fed it a *list*, a shape the detector
         # does not produce (`dns_anomaly.py:244` sends `len(names)`).
@@ -86,18 +89,16 @@ NUMERIC_KEYS: Final[frozenset[str]] = frozenset(
 # Keys whose value is an address or a hostname: topology, and in the DNS rules' case attacker
 # chosen. Pseudonymised, never sent as themselves (T-3.2).
 ADDRESS_KEYS: Final[frozenset[str]] = frozenset(
-    {
-        "destination",
-        "beaconing_destinations",
-        "sample_targets",
-        "sample_dest_hosts",
-        "sample_destinations",
-        "top_domain",
-    }
+    {"sample_dest_hosts", "sample_destinations", "top_domain"}
 )
 
-# Small, closed vocabularies this project or Suricata owns. Still scanned and capped.
-VOCABULARY_KEYS: Final[frozenset[str]] = frozenset({"app_proto", "signals", "pattern"})
+# The same with a port behind the address, which is sent.
+ENDPOINT_KEYS: Final[frozenset[str]] = frozenset(
+    {"destination", "beaconing_destinations", "sample_targets"}
+)
+
+# Words from closed lists: the rules' own, and the protocols Suricata can name.
+VOCABULARY_KEYS: Final[frozenset[str]] = frozenset(VOCABULARIES)
 
 # Times bound the story and identify nobody.
 TIME_KEYS: Final[frozenset[str]] = frozenset({"window_start", "window_end"})
@@ -180,31 +181,38 @@ class CaseEvidencePacket:
         return json.dumps(self.as_dict(), sort_keys=True, separators=(",", ":"))
 
 
-def _iso(moment: datetime | str) -> str:
-    return moment if isinstance(moment, str) else moment.isoformat()
+def _moment(value: object) -> str | None:
+    """A time in this module's own spelling, or ``None`` for anything that is not one. A field
+    named after a time is still a field somebody else may have filled."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    return value.isoformat() if isinstance(value, datetime) else None
 
 
 def _classify(
     key: str, value: object, names: Pseudonymizer, limits: PacketLimits
-) -> tuple[str | None, object]:
-    """Why a key is dropped — or ``None``, and the value that is sent in its place. ``None`` is
-    itself a value that can be sent (a time that was not one), hence the pair."""
+) -> tuple[object | None, str | None]:
+    """What is sent for a key, and what was withheld from it and why. Either half may be
+    missing, and a list can have both: the words that were known, and that others were not."""
     if key in DROP_KEYS:
-        return "not sent by policy", None
+        return None, "not sent by policy"
     if key in NUMERIC_KEYS:
         numbers = _numeric(value, limits)
-        return ("not a number", None) if numbers is None else (None, numbers)
+        return numbers, "not a number" if numbers is None else None
     if key in ADDRESS_KEYS:
-        if isinstance(value, str):
-            return None, names.token(str(value))
-        return None, names.tokens(value)[: limits.max_list_items]
+        return _named(value, names.token, limits), None
+    if key in ENDPOINT_KEYS:
+        return _named(value, names.endpoint, limits), None
     if key in TIME_KEYS:
-        return None, _iso(value) if isinstance(value, datetime | str) else None
+        moment = _moment(value)
+        return moment, "not a time" if moment is None else None
     if key in VOCABULARY_KEYS:
-        words = _vocabulary(value, key, limits)
-        return ("failed the free-text scan", None) if words is None else (None, words)
+        return _vocabulary(value, VOCABULARIES[key], limits)
     # The important branch: a key nobody has classified is a key nobody has reviewed.
-    return "not on the allow-list", None
+    return None, "not on the allow-list"
 
 
 def _evidence(
@@ -219,12 +227,23 @@ def _evidence(
         if len(out) >= limits.max_evidence_keys:
             dropped.append(f"{where}.{key}: evidence key cap")
             continue
-        reason, value = _classify(key, raw[key], names, limits)
-        if reason is None:
+        value, withheld = _classify(key, raw[key], names, limits)
+        if value is not None:
             out[key] = value
-        else:
-            dropped.append(f"{where}.{key}: {reason}")
+        if withheld is not None:
+            dropped.append(f"{where}.{key}: {withheld}")
     return out
+
+
+def _named(value: object, token: Callable[[str], str], limits: PacketLimits) -> str | list[str]:
+    """An address, or a list of them, as tokens."""
+    if isinstance(value, str):
+        # A rule with nothing to name says so with an empty string, and a token for it would tell
+        # the reader about a name that was never there.
+        return token(value) if value else ""
+    if not isinstance(value, list | tuple):
+        return []
+    return [token(str(item)) for item in value[: limits.max_list_items]]
 
 
 def _numeric(value: object, limits: PacketLimits) -> object | None:
@@ -236,17 +255,19 @@ def _numeric(value: object, limits: PacketLimits) -> object | None:
     return None
 
 
-def _vocabulary(value: object, key: str, limits: PacketLimits) -> object | None:
-    if isinstance(value, str):
-        return clean_free_text(value, field=key, limit=32)
+def _vocabulary(
+    value: object, words: frozenset[str], limits: PacketLimits
+) -> tuple[object | None, str | None]:
+    """The known words, and whether anything else was there. An empty string is a rule saying
+    it has nothing to name, which is not a word nobody knows."""
+    unknown = "not a word this project knows"
     if isinstance(value, list | tuple):
-        kept = [
-            cleaned
-            for item in value[: limits.max_list_items]
-            if isinstance(item, str) and (cleaned := clean_free_text(item, field=key, limit=32))
-        ]
-        return kept
-    return None
+        items = value[: limits.max_list_items]
+        known = [item for item in items if isinstance(item, str) and item in words]
+        return known, unknown if len(known) < len(items) else None
+    if isinstance(value, str) and (value in words or not value):
+        return value, None
+    return None, unknown
 
 
 def build_packet(
@@ -284,8 +305,8 @@ def build_packet(
                 severity=int(alert.get("severity", 0)),
                 confidence=float(alert.get("confidence", 0.0)),
                 event_count=int(alert.get("event_count", 0)),
-                first_seen=_iso(alert["first_seen"]),
-                last_seen=_iso(alert["last_seen"]),
+                first_seen=alert["first_seen"].isoformat(),
+                last_seen=alert["last_seen"].isoformat(),
                 entity=names.token(entity) if entity else SUBJECT_LABEL,
                 evidence=_evidence(
                     dict(alert.get("evidence") or {}), names, bounds, dropped, where
@@ -312,8 +333,8 @@ def build_packet(
         severity=severity,
         status=status,
         distinct_rule_count=distinct_rule_count,
-        window_start=_iso(window_start),
-        window_end=_iso(window_end),
+        window_start=window_start.isoformat(),
+        window_end=window_end.isoformat(),
         subject=SUBJECT_LABEL,
         subject_class=_subject_class(subject),
         alerts=tuple(kept),

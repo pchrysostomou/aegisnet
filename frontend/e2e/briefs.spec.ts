@@ -26,6 +26,12 @@ test("asking for a brief stores one and shows it as the sample it is", async ({ 
   await expect(
     page.getByText(/committed to this repository, not something a model wrote/),
   ).toBeVisible();
+  // ADR-041: what retells the evidence and what is made of it never share a paragraph.
+  await expect(page.getByRole("heading", { level: 4, name: "The evidence, retold" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 4, name: "How it reads the case" }),
+  ).toBeVisible();
+  await expect(page.getByText(/This part is interpretation/)).toBeVisible();
   await expect(page.getByRole("heading", { level: 4, name: "What it says" })).toBeVisible();
   await expect(
     page.getByRole("heading", { level: 4, name: "What a person could do next" }),

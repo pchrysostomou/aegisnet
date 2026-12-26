@@ -156,12 +156,13 @@ export type BriefCitation = z.infer<typeof briefCitation>;
 
 export const briefClaim = z.object({
   text: z.string(),
-  /** `observed` or `external`, but typed as the API types it. A narrower enum here would turn a
-   * value the domain adds later into a contract error that blanks the whole case page. */
+  /** `observed`, `reading` or `external`, but typed as the API types it. A narrower enum here
+   * would turn a value the domain adds later into a contract error that blanks the whole case
+   * page. */
   kind: z.string(),
   citations: z.array(z.number().int()),
-  /** False means the model asserted something about the outside world and cited nothing for it.
-   * Shown as `UNVERIFIED`; never dropped (ADR-030). */
+  /** False means that the claim needs a source and has none that is accepted, or states what
+   * nobody could have told the model. Shown as `UNVERIFIED`; never dropped (ADR-030, ADR-041). */
   verified: z.boolean(),
 });
 export type BriefClaim = z.infer<typeof briefClaim>;
@@ -179,6 +180,10 @@ export const brief = z.object({
   packet_truncated: z.boolean(),
   model: z.string().nullable(),
   summary: z.string().nullable(),
+  /** The summary in two parts, drawn apart by the API: the sentences that keep to the words
+   * evidence can be told in, and the ones that say more (ADR-041). */
+  summary_evidence: z.string(),
+  summary_reading: z.string(),
   limitations: z.string().nullable(),
   claims: z.array(briefClaim),
   recommendations: z.array(briefRecommendation),

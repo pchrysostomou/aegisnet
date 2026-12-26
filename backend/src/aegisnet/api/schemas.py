@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from aegisnet.domain.assets import MAX_BULK, AssetSpec
+from aegisnet.domain.briefs import told_apart, told_as
 from aegisnet.domain.enums import (
     AlertAssetRole,
     AlertStatus,
@@ -62,9 +63,21 @@ from aegisnet.domain.ports import (
     TimelineEntryRecord,
     UserRecord,
 )
+from aegisnet.domain.storable import in_utc, storable_text
 
 SOURCE_LABEL: Final = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 DATASET_ID: Final = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def _in_range(value: datetime) -> datetime:
+    if value.tzinfo is not None:
+        in_utc(value)
+    return value
+
+
+# What a caller typed and a query receives.
+SearchText = Annotated[str, AfterValidator(storable_text)]
+Moment = Annotated[datetime, AfterValidator(_in_range)]
 
 
 class Inbound(BaseModel):
@@ -79,7 +92,7 @@ _CODE: Final[Any] = Field(min_length=1, max_length=64)
 
 
 class LoginRequest(Inbound):
-    email: str = Field(min_length=3, max_length=254)
+    email: SearchText = Field(min_length=3, max_length=254)
     password: str = _PASSWORD
 
 
@@ -585,8 +598,8 @@ class BaselineRecomputeAccepted(BaseModel):
 
 
 class SweepRequest(Inbound):
-    time_from: datetime = Field(alias="from")
-    time_to: datetime = Field(alias="to")
+    time_from: Moment = Field(alias="from")
+    time_to: Moment = Field(alias="to")
 
 
 class SweepAccepted(BaseModel):
@@ -742,10 +755,13 @@ class BriefCitationOut(BaseModel):
 class BriefClaimOut(BaseModel):
     text: str
     kind: str
+    """`observed` retells the evidence, `reading` is what the writer makes of it, and `external`
+    is about the world outside. A writer has only the first and the last word for its claims; the
+    second is AegisNet's, for one that says more than the evidence does (ADR-041)."""
     citations: list[int]
     verified: bool
-    """False means the model asserted something about the outside world and cited nothing for
-    it. Rendered `UNVERIFIED`; never silently dropped (ADR-030)."""
+    """False means that the claim needs a source and has none that is accepted, or states what
+    nobody could have told the writer. Rendered `UNVERIFIED`; never silently dropped (ADR-030)."""
 
 
 class BriefRecommendationOut(BaseModel):
@@ -763,16 +779,23 @@ class BriefOut(BaseModel):
     packet_truncated: bool
     model: str | None
     summary: str | None
+    summary_evidence: str
+    """The sentences of the summary that keep to the words evidence can be told in."""
+    summary_reading: str
+    """The ones that say more: what the writer makes of it. In any text of a brief, `[UNVERIFIED]`
+    stands behind a sentence that states what nobody could have told the writer (ADR-041)."""
     limitations: str | None
     claims: list[BriefClaimOut]
     recommendations: list[BriefRecommendationOut]
     citations: list[BriefCitationOut]
     has_unverified: bool
+    """Whether anything in it is marked: a claim, or a sentence of any other text."""
     failure_reason: str | None
     created_at: datetime
 
     @classmethod
     def from_record(cls, record: BriefRecord) -> BriefOut:
+        evidence, reading = told_apart(record.summary or "")
         return cls(
             id=record.id,
             incident_id=record.incident_id,
@@ -783,11 +806,13 @@ class BriefOut(BaseModel):
             packet_truncated=record.packet_truncated,
             model=record.model,
             summary=record.summary,
+            summary_evidence=evidence,
+            summary_reading=reading,
             limitations=record.limitations,
             claims=[
                 BriefClaimOut(
                     text=str(claim.get("text", "")),
-                    kind=str(claim.get("kind", "observed")),
+                    kind=told_as(str(claim.get("kind", "observed")), str(claim.get("text", ""))),
                     citations=[int(c) for c in claim.get("citations", [])],
                     verified=bool(claim.get("verified", False)),
                 )

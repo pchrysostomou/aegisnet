@@ -134,8 +134,9 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, var(--surface)
 .case-number { text-decoration: underline; text-underline-offset: 0.2em; font-weight: 650; }
 .case-cell a:hover .case-title { color: var(--accent); text-decoration: underline; }
 .case-title { display: block; color: var(--text); line-height: 1.35; margin-top: 0.3rem; overflow-wrap: anywhere; }
+.whole { white-space: nowrap; }
 .badge { display: inline-block; padding: 0.12rem 0.45rem; border-radius: 2px; font-size: 0.78rem; border: 1px solid var(--border); }
-.badge[class*="sev-"] { background: color-mix(in srgb, currentColor 8%, var(--surface)); border: 0; border-left: 3px solid currentColor; font-weight: 650; }
+.badge[class*="sev-"] { background: color-mix(in srgb, currentColor 8%, var(--surface)); border: 0; border-left: 3px solid currentColor; font-weight: 650; white-space: nowrap; }
 .sev-1 { color: var(--sev-1); }
 .sev-2 { color: var(--sev-2); }
 .sev-3 { color: var(--sev-3); }
@@ -307,6 +308,7 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
 }
 .claims li:last-child, .advice li:last-child { border-bottom: none; }
 .claim-external { border-left: 3px solid var(--border); padding-left: 0.6rem; }
+.claim-reading { border-left: 3px dotted var(--border); padding-left: 0.6rem; }
 .inline-prose { display: inline; }
 .inline-prose p { display: inline; margin: 0; }
 .citation-ref { color: var(--muted-text); }

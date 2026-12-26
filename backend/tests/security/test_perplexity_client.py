@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,9 @@ from aegisnet.adapters.perplexity import (
     PerplexityClient,
     packet_hash,
 )
+from aegisnet.adapters.perplexity import client as client_module
 from aegisnet.config import Settings
+from aegisnet.domain.briefs import admit
 from aegisnet.logging import SecretScrubber
 from tests.conftest import make_settings
 
@@ -33,7 +36,24 @@ pytestmark = pytest.mark.security
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "briefs"
 KEY = "pplx-" + "canary" + "0123456789abcdefghijklmnop"
-PACKET = json.dumps({"case_number": "AEG-2026-0001", "subject": "asset-A"}, sort_keys=True)
+# The case that the answers of the fixtures are about, with every number they give.
+CASE: dict[str, Any] = {
+    "case_number": "AEG-2026-0001",
+    "subject": "asset-A",
+    "severity": 5,
+    "alerts": [
+        {
+            "rule_id": "D-001",
+            "first_seen": "2026-09-01T10:00:00+00:00",
+            "last_seen": "2026-09-01T10:10:00+00:00",
+            "evidence": {"distinct_dest_ports": 40, "sample_dest_hosts": ["int-1"]},
+        },
+        {"rule_id": "D-002", "evidence": {"failures": 12, "burst_seconds": 90}},
+        {"rule_id": "D-004", "evidence": {"destination": "ext-1:443", "interval_seconds": 60.0}},
+        {"rule_id": "D-005", "evidence": {"bytes_out": 419430400, "baseline_p95": 5242880}},
+    ],
+}
+PACKET = json.dumps(CASE, sort_keys=True)
 
 
 def fixture(name: str) -> dict[str, Any]:
@@ -115,10 +135,37 @@ async def test_only_the_packet_is_sent_and_it_is_announced_as_data() -> None:
     # Exactly two messages: our system prompt, and the packet wrapped in a delimiter that says
     # what it is. Nothing else about the case travels.
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
-    assert body["messages"][0]["content"] == SYSTEM_PROMPT
+    sites = settings().brief_sources
+    assert body["messages"][0]["content"] == SYSTEM_PROMPT.replace("<sources>", ", ".join(sites))
     assert body["messages"][1]["content"] == f"<evidence-packet>\n{PACKET}\n</evidence-packet>"
     assert body["max_tokens"] == settings().perplexity_max_tokens
     assert body["temperature"] == 0.0
+
+
+async def test_the_model_may_search_only_the_sites_a_brief_may_link_to() -> None:
+    """A page the model reads is the one place an attacker can still write to it, so where it
+    reads is ours to say and not a question of what it is told (T-4.1)."""
+    sent: list[httpx.Request] = []
+    sites = "attack.mitre.org, docs.zeek.org"
+    await client(ok(fixture("good")), record=sent, brief_source_domains=sites).brief(PACKET)
+    body = json.loads(sent[0].content)
+    assert body["search_domain_filter"] == ["attack.mitre.org", "docs.zeek.org"]
+    assert f"on one of these sites: {sites}." in body["messages"][0]["content"]
+
+
+def test_the_model_is_told_what_the_filter_will_refuse() -> None:
+    """A brief refused for a rule its writer was never given is a call paid for nothing."""
+    for told in (
+        "every page you read",
+        "Write in English.",
+        "Never put a link, an address, an e-mail, a telephone number or a command",
+        "Name only the tokens, rules and case number that are in the packet.",
+        "cannot show who owns an address",
+        "names, in the same sentence, the measurement it rests on.",
+        'begin every sentence of "detail" with',
+        "Before a case may be closed something has to be confirmed.",
+    ):
+        assert told in SYSTEM_PROMPT
 
 
 def test_the_base_url_cannot_be_pointed_somewhere_else_or_downgraded() -> None:
@@ -206,10 +253,12 @@ async def test_the_daily_budget_is_a_hard_stop() -> None:
         transport=transport_returning(ok(fixture("good")), record=sent),
         sleep=_no_sleep,
     )
-    await spender.brief(json.dumps({"case": 1}))
-    await spender.brief(json.dumps({"case": 2}))
+    # The same case three times, changed each time, so that none is answered from the cache.
+    first, second, third = (json.dumps({**CASE, "severity": severity}) for severity in (1, 2, 3))
+    await spender.brief(first)
+    await spender.brief(second)
     with pytest.raises(BriefUnavailableError) as refused:
-        await spender.brief(json.dumps({"case": 3}))
+        await spender.brief(third)
     assert refused.value.reason == "budget_exhausted"
     assert len(sent) == 2
 
@@ -342,6 +391,26 @@ async def test_a_model_that_answers_in_prose_is_refused() -> None:
     assert refused.value.reason == "malformed_brief"
 
 
+async def test_an_answer_nested_without_end_is_a_failed_brief_and_not_a_crash() -> None:
+    """Python gives up on such JSON with an error that is not about JSON."""
+    nested = "[" * 100_000
+    body = httpx.Response(200, text=nested)
+    content = ok({"choices": [{"message": {"content": nested}}]})
+    for response, reason in ((body, "malformed_json"), (content, "malformed_brief")):
+        with pytest.raises(BriefUnavailableError) as refused:
+            await client(response).brief(PACKET)
+        assert refused.value.reason == reason
+
+
+@pytest.mark.parametrize("count", [-1, 2**31, True, 12.5, "12", None])
+async def test_a_token_count_that_is_no_count_costs_nobody_the_brief(count: object) -> None:
+    good = fixture("good")
+    good["usage"] = {"prompt_tokens": count, "completion_tokens": 7}
+    result = await client(ok(good)).brief(PACKET)
+    assert result.prompt_tokens is None
+    assert result.completion_tokens == 7
+
+
 async def test_every_failure_names_a_reason_worth_storing() -> None:
     """Chunk 23 records these on a failed brief, so each has to be a short stable string."""
     reasons = set()
@@ -378,12 +447,75 @@ async def test_a_brief_whose_shape_is_wrong_is_reported_separately() -> None:
         assert refused.value.reason == "schema_rejected", name
 
 
+async def test_what_is_changed_in_an_answer_is_counted_and_not_repeated(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The log says that it happened, how often and by which rule. The address and the sentence
+    stay out of it: that is text a stranger chose."""
+    answer = fixture("good")
+    message = answer["choices"][0]["message"]
+    content = message["content"].replace("attack.mitre.org", "evil.example")
+    message["content"] = content.replace(
+        "The packet carries", "Finance approved it. See evil.example for more. The packet carries"
+    )
+    with caplog.at_level(logging.WARNING):
+        result = await client(ok(answer)).brief(PACKET)
+    assert result.brief.citations == []
+    assert result.brief.has_unverified is True
+    assert result.brief.limitations.startswith("Finance approved it [UNVERIFIED]. The packet")
+    (record,) = [r for r in caplog.records if r.getMessage() == "brief_amended"]
+    logged = json.dumps(record.__dict__, default=str)
+    assert '"left_out": 1, "marked": 1' in logged
+    assert '"rules": ["gives_an_address", "names_what_no_packet_holds"], "sources": 1' in logged
+    assert "evil.example" not in logged
+    assert "Finance" not in logged
+
+
+async def test_an_answer_that_nothing_is_wrong_with_is_not_reported(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        await client(ok(fixture("good"))).brief(PACKET)
+    assert [r for r in caplog.records if r.getMessage() == "brief_amended"] == []
+
+
+async def test_a_number_that_is_not_in_the_packet_is_marked() -> None:
+    """The answer is held to the very packet it was asked about, and not to one like it."""
+    smaller = json.loads(PACKET)
+    smaller["alerts"][0]["evidence"]["distinct_dest_ports"] = 25
+    result = await client(ok(fixture("good"))).brief(json.dumps(smaller))
+    assert result.brief.claims[0].text.endswith("inside ten minutes [UNVERIFIED].")
+    assert result.brief.claims[0].verified is False
+    assert result.brief.claims[1].verified is True
+
+
+async def test_a_brief_about_another_case_is_refused() -> None:
+    packet = json.dumps({"case_number": "AEG-2026-0002", "subject": "asset-A"})
+    with pytest.raises(BriefUnavailableError) as refused:
+        await client(ok(fixture("good"))).brief(packet)
+    assert refused.value.reason == "safety_rejected"
+
+
 async def test_an_uncited_claim_is_stored_and_flagged_rather_than_refused() -> None:
     """Unlike the two above, this one is admitted. A reader deciding what to trust is better
     served by seeing the claim marked UNVERIFIED than by a silent deletion (T-4.2)."""
     result = await client(ok(fixture("uncited"))).brief(PACKET)
     assert result.brief.has_unverified is True
     assert "APT-99" in result.brief.unverified[0].text
+
+
+async def test_nobody_waits_while_an_answer_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The longest answer takes most of a second to read, and one process serves everybody."""
+    readers = []
+
+    def reading(*args: Any, **kwargs: Any) -> Any:
+        readers.append(threading.get_ident())
+        return admit(*args, **kwargs)
+
+    monkeypatch.setattr(client_module, "admit", reading)
+    await client(ok(fixture("good"))).brief(PACKET)
+    assert len(readers) == 1
+    assert readers[0] != threading.get_ident()
 
 
 async def test_a_good_brief_comes_back_whole_with_its_usage() -> None:

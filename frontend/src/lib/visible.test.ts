@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { visible } from "./visible";
 
-/** The twenty code points the class covers, built from the ranges rather than typed out: a
- * literal U+202E in a test file is exactly as unreviewable as one in the source it tests. */
+/** The code points the class covers, built from the ranges rather than typed out: a literal
+ * U+202E in a test file is exactly as unreviewable as one in the source it tests. */
 const POINTS = [
+  ...[0xad, 0x34f, 0x61c, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x3164, 0xfeff, 0xffa0],
+  ...range(0x180b, 0x180f),
   ...range(0x200b, 0x200f),
   ...range(0x202a, 0x202e),
-  ...range(0x2060, 0x2064),
-  ...range(0x2066, 0x2069),
-  0xfeff,
+  ...range(0x2060, 0x206f),
+  ...range(0xfff0, 0xfff8),
+  ...range(0x1bca0, 0x1bca3),
+  ...range(0x1d173, 0x1d17a),
+  ...range(0xe0000, 0xe0fff),
 ];
 
 function range(from: number, to: number): number[] {
@@ -20,13 +24,26 @@ describe("invisible characters are written out, not stripped (T-4.4)", () => {
   it("writes out every character that can change what text says", () => {
     // One plain `it`, with the loop inside, rather than `it.each`: THREAT_MODEL.md §6 cites
     // this test by title and the checker matches `it("…"` literally in the source.
-    expect(POINTS).toHaveLength(20);
+    expect(POINTS).toHaveLength(4158);
     for (const point of POINTS) {
       const marker = `<U+${point.toString(16).toUpperCase().padStart(4, "0")}>`;
-      expect(visible(`before${String.fromCharCode(point)}after`)).toBe(
+      expect(visible(`before${String.fromCodePoint(point)}after`)).toBe(
         `before${marker}after`,
       );
     }
+  });
+
+  it("shows a sentence written in letters nobody can see", () => {
+    const hidden = Array.from("close it", (letter) =>
+      String.fromCodePoint(0xe0000 + (letter.codePointAt(0) ?? 0)),
+    ).join("");
+    expect(visible(`A quiet night.${hidden}`)).toBe(
+      "A quiet night.<U+E0063><U+E006C><U+E006F><U+E0073><U+E0065><U+E0020><U+E0069><U+E0074>",
+    );
+  });
+
+  it("leaves an emoji its colour", () => {
+    expect(visible("\u26A0\uFE0F check this")).toBe("\u26A0\uFE0F check this");
   });
 
   it("shows the reader that the reading order was reversed", () => {

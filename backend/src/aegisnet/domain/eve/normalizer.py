@@ -4,7 +4,8 @@ Order of operations, each step refusing before the next can be reached:
 
 1. byte-length cap (``too_large``);
 2. bracket-depth scan of the raw text (``too_deep``);
-3. ``json.loads`` (``json_parse``); the top level must be an object (``schema_invalid``);
+3. the JSON parser (``json_parse``), which refuses ``NaN``, ``Infinity`` and a number too large
+   to be one; the top level must be an object (``schema_invalid``);
 4. structural walk: depth, key and item counts (``too_deep`` / ``too_large``);
 5. sanitisation of every string and key (T-1.1);
 6. schema validation (``missing_required`` for ``timestamp``/``event_type``, otherwise
@@ -20,9 +21,10 @@ The clock is a parameter, never read here, so every path is deterministic in tes
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final
+from typing import Any, Final, NoReturn
 
 from pydantic import ValidationError
 
@@ -159,6 +161,23 @@ def _validation_reject(error: ValidationError, raw: str) -> Reject:
     )
 
 
+def _finite(text: str) -> float:
+    """``1e999`` is spelled like a number and Python reads it as infinity."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("number out of range")
+    return value
+
+
+def _refuse_constant(name: str) -> NoReturn:
+    raise ValueError(f"{name} is not JSON")
+
+
+# Python's parser accepts `NaN` and `Infinity`, which are not JSON. PostgreSQL's does not, and
+# it refuses the statement they arrive in rather than the one record that carried them.
+_DECODER: Final = json.JSONDecoder(parse_float=_finite, parse_constant=_refuse_constant)
+
+
 def parse_object(raw: str, limits: ParseLimits) -> dict[str, Any] | Reject:
     """The line as a JSON object, or the first structural reason it cannot be one. Size and
     nesting are checked on the text, before the parser is given anything to do."""
@@ -173,7 +192,7 @@ def parse_object(raw: str, limits: ParseLimits) -> dict[str, Any] | Reject:
             excerpt(raw),
         )
     try:
-        parsed: object = json.loads(raw)
+        parsed: object = _DECODER.decode(raw)
     except (ValueError, RecursionError):
         return Reject(RejectReason.json_parse, "line is not valid JSON", excerpt(raw))
     if not isinstance(parsed, dict):

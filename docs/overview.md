@@ -3,7 +3,7 @@
 The README is the reference; this is the short version, for somebody deciding whether the
 reference is worth their time.
 
-![The case view: four alerts from four rules on one host, the timeline, the status control, the investigation brief with its claims marked observed or external, and a note containing script tags rendered as text](screenshots/incident-case.png)
+![The case view: four alerts from four rules on one host, the timeline, the status control, the investigation brief with the evidence told apart from its reading and each claim marked observed or external, and the form for a note](screenshots/incident-case.png)
 
 ## What it is
 

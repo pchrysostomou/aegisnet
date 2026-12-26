@@ -124,7 +124,9 @@ describe("invisible characters are written out wherever text is rendered (T-4.4)
     ...Array.from({ length: 5 }, (_, i) => 0x2060 + i),
     ...Array.from({ length: 4 }, (_, i) => 0x2066 + i),
     0xfeff,
-  ].map((point) => String.fromCharCode(point));
+    0xad,
+    0xe0041,
+  ].map((point) => String.fromCodePoint(point));
 
   /** Every construct the grammar has, each carrying every invisible character. */
   const poisoned = [
@@ -145,7 +147,7 @@ describe("invisible characters are written out wherever text is rendered (T-4.4)
     // backend's parity test covers that one.
     const html = render(poisoned);
     for (const character of INVISIBLE) {
-      expect(html, `U+${character.charCodeAt(0).toString(16)} survived rendering`).not.toContain(
+      expect(html, `U+${character.codePointAt(0)?.toString(16)} survived rendering`).not.toContain(
         character,
       );
     }

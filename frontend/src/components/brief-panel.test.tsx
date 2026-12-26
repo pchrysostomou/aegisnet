@@ -14,7 +14,9 @@ const base: Brief = {
   packet_hash: "a".repeat(64),
   packet_truncated: false,
   model: "sonar",
-  summary: "asset-A did four things.",
+  summary: "asset-A did four things. The order is what makes them odd.",
+  summary_evidence: "asset-A did four things.",
+  summary_reading: "The order is what makes them odd.",
   limitations: "No process context.",
   claims: [],
   recommendations: [],
@@ -47,6 +49,27 @@ describe("what the panel is obliged to say", () => {
     expect(html).toContain("The API answered 503.");
   });
 
+  it("shows what the evidence says and what is made of it apart", () => {
+    const html = render([brief()]);
+    const [retold, reading] = html.split("How it reads the case");
+    expect(retold).toContain("The evidence, retold");
+    expect(retold).toContain("asset-A did four things.");
+    expect(retold).not.toContain("what makes them odd");
+    expect(reading).toContain("The order is what makes them odd.");
+    expect(reading).toContain("This part is interpretation");
+  });
+
+  it("has no heading for a part that is empty", () => {
+    expect(render([brief({ summary_reading: "" })])).not.toContain("How it reads the case");
+    expect(render([brief({ summary_evidence: "" })])).not.toContain("The evidence, retold");
+  });
+
+  it("does not let a brief say that it saw everything", () => {
+    const html = render([brief({ limitations: "The packet is complete." })]);
+    expect(html).toContain("There can be others.");
+    expect(render([brief({ limitations: null })])).not.toContain("There can be others.");
+  });
+
   it("marks an uncited external claim rather than dropping it", () => {
     const html = render([
       brief({
@@ -57,8 +80,57 @@ describe("what the panel is obliged to say", () => {
         ],
       }),
     ]);
-    expect(html.match(/UNVERIFIED/g) ?? []).toHaveLength(2); // once per claim, once on the header
-    expect(html).toContain("CVE-2026-9999 is exploited.");
+    // On the header, in the sentence that says what it means, and behind the one claim.
+    expect(html.match(/UNVERIFIED/g) ?? []).toHaveLength(3);
+    const [, uncited, observed] = html.split("<li");
+    expect(uncited).toContain("CVE-2026-9999 is exploited.");
+    expect(uncited).toContain("UNVERIFIED");
+    expect(observed).not.toContain("UNVERIFIED");
+  });
+
+  it("does not mark a claim twice when the sentence in it is marked", () => {
+    const text = "The network team approved this transfer [UNVERIFIED].";
+    const claim = { text, kind: "reading", citations: [], verified: false };
+    const html = render([brief({ has_unverified: true, claims: [claim] })]);
+    expect(html).toContain(text);
+    expect(html.match(/UNVERIFIED/g) ?? []).toHaveLength(3);
+  });
+
+  it("says what a mark is worth where there is one, and only there", () => {
+    const worth = "a statement without it can be wrong as well";
+    expect(render([brief({ has_unverified: true })])).toContain(worth);
+    expect(render([brief()])).not.toContain(worth);
+  });
+
+  it("tells a claim that retells the evidence from what the model makes of it", () => {
+    const claim = { citations: [], verified: true };
+    const html = render([
+      brief({
+        claims: [
+          { ...claim, text: "asset-A reached 40 ports.", kind: "observed" },
+          { ...claim, text: "It reads like a scanner.", kind: "reading" },
+        ],
+      }),
+    ]);
+    expect(html).toContain('claim claim-observed"><span class="badge status">observed</span>');
+    expect(html).toContain('claim claim-reading"><span class="badge status">reading</span>');
+    expect(html).toContain("a reading is what the model makes of it");
+    expect(html).not.toContain("UNVERIFIED");
+  });
+
+  it("says what the model was given and that it has spoken to nobody", () => {
+    const html = render([brief()]);
+    expect(html).toContain("counts, times and stand-in names");
+    expect(html).toContain("It has spoken to nobody");
+  });
+
+  it("does not vouch for a source or for what it says", () => {
+    const citations = [{ id: 1, url: "https://attack.mitre.org/", title: "ATT&CK" }];
+    const html = render([brief({ citations })]);
+    expect(html).toContain("Nobody has checked that a page says");
+    // A brief from before there was a list, or the sample, was never held to it.
+    expect(html).not.toContain("list");
+    expect(render([brief()])).not.toContain("Nobody has checked");
   });
 
   it("says these are things to look at, not things to do", () => {
@@ -67,6 +139,25 @@ describe("what the panel is obliged to say", () => {
     ]);
     expect(html).toContain("Investigate the host");
     expect(html).toContain("not things to do to a system");
+  });
+
+  it.each(["document_and_close", "no_action_needed"])(
+    "says that a brief cannot close a case beside the suggestion %s",
+    (action) => {
+      const advice = { action: "investigate_host", detail: "Look at it." };
+      const reminder = "A brief cannot close a case";
+      expect(render([brief({ recommendations: [advice] })])).not.toContain(reminder);
+      expect(render([brief({ recommendations: [advice, { action, detail: "" }] })])).toContain(
+        reminder,
+      );
+    },
+  );
+
+  it("says that an answer was refused for what it said, without repeating it", () => {
+    const html = render([
+      brief({ status: "failed", summary: null, failure_reason: "safety_rejected" }),
+    ]);
+    expect(html).toContain("said something a brief may not say");
   });
 
   it("counts the earlier versions it is not showing", () => {

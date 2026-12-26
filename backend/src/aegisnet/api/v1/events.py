@@ -12,11 +12,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 
 from aegisnet.api.deps import AppServices, rate_limit, require, services
-from aegisnet.api.schemas import EventOut, EventPage, StatsOut
+from aegisnet.api.schemas import EventOut, EventPage, Moment, StatsOut
 from aegisnet.domain.auth import Permission, Principal
 from aegisnet.domain.enums import EventType
 from aegisnet.domain.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from aegisnet.domain.ports import EventQuery
+from aegisnet.domain.storable import MAX_BIGINT
 
 router = APIRouter(prefix="/api/v1/events", tags=["events"])
 
@@ -63,13 +64,13 @@ async def list_events(
     response: Response,
     svc: Annotated[AppServices, Depends(services)],
     principal: Annotated[Principal, Depends(require(Permission.events_read))],
-    time_from: Annotated[datetime, Query(alias="from")],
-    time_to: Annotated[datetime, Query(alias="to")],
+    time_from: Annotated[Moment, Query(alias="from")],
+    time_to: Annotated[Moment, Query(alias="to")],
     event_type: Annotated[list[EventType], Query()] = [],  # noqa: B006 - FastAPI query default
     src_ip: IPOrNetwork | None = None,
     dest_ip: IPOrNetwork | None = None,
     dest_port: Annotated[list[int], Query()] = [],  # noqa: B006 - FastAPI query default
-    flow_id: Annotated[int | None, Query(ge=0)] = None,
+    flow_id: Annotated[int | None, Query(ge=0, le=MAX_BIGINT)] = None,
     batch_id: UUID | None = None,
     asset_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
@@ -104,8 +105,8 @@ async def list_events(
 )
 async def event_stats(
     svc: Annotated[AppServices, Depends(services)],
-    time_from: Annotated[datetime, Query(alias="from")],
-    time_to: Annotated[datetime, Query(alias="to")],
+    time_from: Annotated[Moment, Query(alias="from")],
+    time_to: Annotated[Moment, Query(alias="to")],
     event_type: Annotated[list[EventType], Query()] = [],  # noqa: B006 - FastAPI query default
     asset_id: UUID | None = None,
 ) -> StatsOut:

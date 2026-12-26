@@ -1,6 +1,8 @@
 # ADR-035 — Three limits the model claimed and the code did not have
 
-- Status: accepted
+- Status: accepted; amended by
+  [ADR-041](ADR-041-an-answer-is-read-before-anybody-reads-it.md) (the list of twenty invisible
+  characters became the one Unicode keeps)
 - Date: 2026-09-06
 - Milestone: 6 (Chunk 28); closes three of the eight `partial` rows
   [ADR-034](ADR-034-the-threat-model-is-checked-by-the-suite.md) produced

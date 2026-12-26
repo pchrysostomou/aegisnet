@@ -1,6 +1,10 @@
 # ADR-030 — The model is a witness, not an authority
 
-- Status: accepted
+- Status: accepted; amended by
+  [ADR-041](ADR-041-an-answer-is-read-before-anybody-reads-it.md)
+  (`enforce_safety` and its list of verbs gave way to a reader that turns a brief away for what it
+  asks, leaves out what is out of place and marks what the model cannot know; sources are a closed
+  list; an observed claim that says more than a packet can is shown as a reading)
 - Date: 2026-09-06
 - Milestone: 5 (Chunk 22); the inbound half of the boundary [ADR-029](ADR-029-nothing-leaves-that-was-not-named.md) opened
 

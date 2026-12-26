@@ -112,6 +112,37 @@ def test_a_beacon_destination_that_cannot_be_meant_is_refused(value: str, messag
         make_settings(beacon_allowed_destinations=value)
 
 
+def test_the_sites_a_brief_may_link_to_are_a_short_list_of_curated_ones() -> None:
+    sites = make_settings().brief_sources
+    assert "attack.mitre.org" in sites
+    # Anybody can have a description published on these.
+    assert not {"cve.org", "nvd.nist.gov", "github.com", "wikipedia.org"} & set(sites)
+    assert make_settings(brief_source_domains=" a.example ,b.example, ").brief_sources == (
+        "a.example",
+        "b.example",
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("", "between 1 and 20 sites"),
+        (" , ", "between 1 and 20 sites"),
+        (",".join(f"s{n}.example" for n in range(21)), "between 1 and 20 sites"),
+        ("https://attack.mitre.org", "not a bare host name"),
+        ("attack.mitre.org,*.example", "not a bare host name"),
+        ("10.0.0.1", "not a bare host name"),
+        ("com", "not a bare host name"),
+    ],
+)
+def test_a_list_of_sites_that_would_not_narrow_anything_is_refused(
+    value: str, message: str
+) -> None:
+    """Refused at startup: an empty list sent to the API means the whole web."""
+    with pytest.raises(ValidationError, match=message):
+        make_settings(brief_source_domains=value)
+
+
 def test_database_url_uses_asyncpg_and_escapes_credentials() -> None:
     settings = make_settings(postgres_app_password="p@ss:w/rd#1234")
     url = settings.database_url

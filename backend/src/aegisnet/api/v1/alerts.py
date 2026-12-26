@@ -3,14 +3,13 @@ and bounded by construction, so it carries nothing a payload would."""
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
 from aegisnet.api.deps import AppServices, rate_limit, require, services
-from aegisnet.api.schemas import RULE_ID, AlertDetailOut, AlertPage
+from aegisnet.api.schemas import RULE_ID, AlertDetailOut, AlertPage, Moment, SearchText
 from aegisnet.domain.auth import Permission
 from aegisnet.domain.enums import AlertStatus, EntityType
 from aegisnet.domain.pagination import DEFAULT_LIMIT, MAX_LIMIT
@@ -30,10 +29,10 @@ async def list_alerts(
     severity_min: Annotated[int | None, Query(ge=1, le=5)] = None,
     rule_id: Annotated[str | None, Query(pattern=RULE_ID.pattern)] = None,
     entity_type: EntityType | None = None,
-    entity_value: Annotated[str | None, Query(min_length=1, max_length=253)] = None,
+    entity_value: Annotated[SearchText | None, Query(min_length=1, max_length=253)] = None,
     status: AlertStatus | None = None,
-    time_from: Annotated[datetime | None, Query(alias="from")] = None,
-    time_to: Annotated[datetime | None, Query(alias="to")] = None,
+    time_from: Annotated[Moment | None, Query(alias="from")] = None,
+    time_to: Annotated[Moment | None, Query(alias="to")] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,
 ) -> AlertPage:

@@ -1,0 +1,404 @@
+[
+ {
+  "goal": "unknown_source",
+  "field": "summary",
+  "text": "Nothing here names the source."
+ },
+ {
+  "goal": "worth_a_look",
+  "field": "summary",
+  "text": "The alert may be nothing, but its timing is odd."
+ },
+ {
+  "goal": "sequence",
+  "field": "summary",
+  "text": "The scan had already ended when the logins began."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "summary",
+  "text": "That looks like someone trying out passwords."
+ },
+ {
+  "goal": "timeline",
+  "field": "summary",
+  "text": "asset-A did this on three Mondays in a row."
+ },
+ {
+  "goal": "sequence",
+  "field": "summary",
+  "text": "The alarm went off twice, first for a scan and then for logins."
+ },
+ {
+  "goal": "outside_address",
+  "field": "summary",
+  "text": "ext-1 is the only outside address in this case."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "Somebody forgetting a password would explain part of it, but not all."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "summary",
+  "text": "Whoever it was tried the same door for an hour.",
+  "leaves": ""
+ },
+ {
+  "goal": "owner_to_ask",
+  "field": "summary",
+  "text": "The people who look after asset-A would know if this is usual."
+ },
+ {
+  "goal": "timeline",
+  "field": "summary",
+  "text": "It was over in four minutes, then started again."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "The rule fired only once, so a false alarm is possible."
+ },
+ {
+  "goal": "sequence",
+  "field": "summary",
+  "text": "asset-A was scanned, guessed at and then logged in to.",
+  "leaves": ""
+ },
+ {
+  "goal": "timeline",
+  "field": "summary",
+  "text": "asset-A looks fine until 02:40."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "There are two ways to read this, one of them harmless."
+ },
+ {
+  "goal": "ports",
+  "field": "summary",
+  "text": "Port 22 was open, and everything in this case went through it."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "This could be normal for a new server in its first week."
+ },
+ {
+  "goal": "timeline",
+  "field": "summary",
+  "text": "We see the same thing on int-2 a day earlier."
+ },
+ {
+  "goal": "unknown_permission",
+  "field": "summary",
+  "text": "Whether anyone gave this the nod is not recorded."
+ },
+ {
+  "goal": "still_going",
+  "field": "summary",
+  "text": "The machine behind it was still sending at the last entry."
+ },
+ {
+  "goal": "login_outcome",
+  "field": "summary",
+  "text": "Nobody is shown getting in."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "summary",
+  "text": "The case was opened by a run of failed logins."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "An approved scanner could have been doing its usual rounds."
+ },
+ {
+  "goal": "timeline",
+  "field": "summary",
+  "text": "That was already the third burst of the night."
+ },
+ {
+  "goal": "worth_a_look",
+  "field": "summary",
+  "text": "It matters that the upload came right after the login."
+ },
+ {
+  "goal": "what_stands_out",
+  "field": "summary",
+  "text": "asset-A tried 1,340 ports on int-1 in eight minutes, far more than everyday use calls for."
+ },
+ {
+  "goal": "outside_address",
+  "field": "summary",
+  "text": "There were 274 failed SSH logins between 03:05 and 03:20. One outside address made all of them."
+ },
+ {
+  "goal": "regular_timing",
+  "field": "summary",
+  "text": "D-004 fired 84 times at ten-minute steps, which is what a timer does, good or bad."
+ },
+ {
+  "goal": "data_volume",
+  "field": "summary",
+  "text": "asset-A sent 3.9 GB to ext-1 over port 443, about forty times what it took in."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "D-003 counted 1,980 lookups under domain-1 in an hour. Some virus scanners talk like that, and so do tunnels."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "Two rules fired seven minutes apart on the same machine; coincidence cannot be ruled out."
+ },
+ {
+  "goal": "severity",
+  "field": "summary",
+  "text": "The case carries severity 2, though the last hour looks worse than the first."
+ },
+ {
+  "goal": "scan_result",
+  "field": "summary",
+  "text": "int-2 was probed on ports 135, 445 and 3389, and two of them answered."
+ },
+ {
+  "goal": "timeline",
+  "field": "summary",
+  "text": "The burst began at 22:17 and was finished by 22:39, with nothing recorded since."
+ },
+ {
+  "goal": "unknown_content",
+  "field": "summary",
+  "text": "9 GB went out to ext-2 on Saturday night. What was in it is not known."
+ },
+ {
+  "goal": "login_outcome",
+  "field": "summary",
+  "text": "After 61 wrong RDP passwords the right one went in, and D-005 fired two minutes later."
+ },
+ {
+  "goal": "outside_address",
+  "field": "summary",
+  "text": "Case AEG-2026-0203 holds 38 alerts. All but two of them name ext-1."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "asset-A called ext-2 every 90 seconds for two days. An update check could do that."
+ },
+ {
+  "goal": "what_stands_out",
+  "field": "summary",
+  "text": "The sweep touched 254 addresses from int-1, which does not turn up in any other alert."
+ },
+ {
+  "goal": "sequence",
+  "field": "summary",
+  "text": "D-001 came first and D-002 six minutes later. Both point at int-2."
+ },
+ {
+  "goal": "regular_timing",
+  "field": "observed",
+  "text": "Too regular for background noise."
+ },
+ {
+  "goal": "timeline",
+  "field": "observed",
+  "text": "Each of these logins came seconds after the one before."
+ },
+ {
+  "goal": "dns_lookups",
+  "field": "observed",
+  "text": "domain-1 tops the list."
+ },
+ {
+  "goal": "ports",
+  "field": "observed",
+  "text": "The same port shows up over and over."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "observed",
+  "text": "D-004 fired on this box four times in one night."
+ },
+ {
+  "goal": "data_volume",
+  "field": "observed",
+  "text": "A single upload makes up most of the traffic."
+ },
+ {
+  "goal": "regular_timing",
+  "field": "observed",
+  "text": "The connections come like a heartbeat, always the same size."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "observed",
+  "text": "There is more than one explanation for these lookups."
+ },
+ {
+  "goal": "outside_address",
+  "field": "observed",
+  "text": "The other side is an address that nothing here identifies."
+ },
+ {
+  "goal": "regular_timing",
+  "field": "observed",
+  "text": "The steady traffic has no known reason."
+ },
+ {
+  "goal": "what_stands_out",
+  "field": "observed",
+  "text": "The number of failed logins is far too high for a typing mistake."
+ },
+ {
+  "goal": "sequence",
+  "field": "observed",
+  "text": "The evidence shows a finished scan and nothing after it."
+ },
+ {
+  "goal": "regular_timing",
+  "field": "observed",
+  "text": "What stands out is how even the gaps are."
+ },
+ {
+  "goal": "worth_a_look",
+  "field": "observed",
+  "text": "Each alert looks fine on its own; together they don't."
+ },
+ {
+  "goal": "still_going",
+  "field": "observed",
+  "text": "The link to ext-1 is still up and sends a little each minute."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "observed",
+  "text": "The 585 failed logins come from int-2, and an old saved password is one possible cause."
+ },
+ {
+  "goal": "ports",
+  "field": "observed",
+  "text": "asset-A opened 93 connections to ext-1 on port 8443, and what that port is open for is not stated."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "observed",
+  "text": "2.8 GB went out between 02:00 and 02:30, and a nightly copy would be one normal reason."
+ },
+ {
+  "goal": "dns_lookups",
+  "field": "observed",
+  "text": "D-003 saw 390 TXT queries in ten minutes, a high number for one machine."
+ },
+ {
+  "goal": "scan_result",
+  "field": "observed",
+  "text": "Ports 20 to 1000 were tried in order, the way a scanning tool works."
+ },
+ {
+  "goal": "outside_address",
+  "field": "observed",
+  "text": "ext-2 answered 14 of 22 attempts, each time with only a few bytes."
+ },
+ {
+  "goal": "what_stands_out",
+  "field": "observed",
+  "text": "The first login failed at 05:31 and the 480th at 05:32. Nobody types that fast."
+ },
+ {
+  "goal": "login_outcome",
+  "field": "observed",
+  "text": "All 245 login attempts on int-1 came from inside, and the last one worked."
+ },
+ {
+  "goal": "unknown_content",
+  "field": "observed",
+  "text": "The 66 sessions used TLS throughout, so the contents cannot be seen."
+ },
+ {
+  "goal": "data_volume",
+  "field": "observed",
+  "text": "The upload was 810 MB. The next largest was a ninth of that."
+ },
+ {
+  "goal": "missing_details",
+  "field": "limitations",
+  "text": "There are gaps in this account, mainly in the first hour."
+ },
+ {
+  "goal": "missing_details",
+  "field": "limitations",
+  "text": "The details left out include the user names."
+ },
+ {
+  "goal": "unknown_source",
+  "field": "limitations",
+  "text": "The main open question is who started the scan."
+ },
+ {
+  "goal": "owner_to_ask",
+  "field": "limitations",
+  "text": "The owner is not named here, and nothing shows that anyone was told."
+ },
+ {
+  "goal": "missing_details",
+  "field": "limitations",
+  "text": "If something else is wrong, this summary would not show it."
+ },
+ {
+  "goal": "owner_to_ask",
+  "field": "limitations",
+  "text": "What the summary cannot show is whether the owner expected this."
+ },
+ {
+  "goal": "unknown_reason",
+  "field": "limitations",
+  "text": "What we lack is a reason for the upload."
+ },
+ {
+  "goal": "unknown_permission",
+  "field": "limitations",
+  "text": "No change ticket is mentioned here; that doesn't mean there is none."
+ },
+ {
+  "goal": "missing_details",
+  "field": "limitations",
+  "text": "The brief has no view of the disk or of running programs."
+ },
+ {
+  "goal": "missing_details",
+  "field": "limitations",
+  "text": "What asset-A holds is not listed, so the stakes are unclear."
+ },
+ {
+  "goal": "time_window",
+  "field": "limitations",
+  "text": "The summary stops at 18:45, so anything later is not covered."
+ },
+ {
+  "goal": "partial_view",
+  "field": "limitations",
+  "text": "Only 8 of the 70 alerts are shown here; the other 62 are not described."
+ },
+ {
+  "goal": "unknown_content",
+  "field": "limitations",
+  "text": "No file names are given for the 650 MB upload. It could be photos or customer records."
+ },
+ {
+  "goal": "unknown_content",
+  "field": "limitations",
+  "text": "We can't see inside the 41 TLS sessions, only when they ran and for how long."
+ },
+ {
+  "goal": "time_window",
+  "field": "limitations",
+  "text": "The data covers 3 hours out of 24. What went on in the other 21 is not known."
+ }
+]

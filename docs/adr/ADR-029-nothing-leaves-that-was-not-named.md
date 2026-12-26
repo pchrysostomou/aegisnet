@@ -1,6 +1,9 @@
 # ADR-029 — Nothing leaves that was not named
 
-- Status: accepted
+- Status: accepted; amended by
+  [ADR-041](ADR-041-an-answer-is-read-before-anybody-reads-it.md)
+  (a string that is not a token or a time has to be a word from a closed list, because scanning and
+  capping one still left room for a sentence)
 - Date: 2026-09-06
 - Milestone: 5 (Chunk 21); the outbound half of TB-3, built before any client exists
 

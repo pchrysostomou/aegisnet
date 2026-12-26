@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from aegisnet.domain.briefs.wording import MARK
 from aegisnet.domain.enums import (
     AlertStatus,
     AssetEnvironment,
@@ -38,7 +39,7 @@ from aegisnet.domain.ports import (
     NoteRecord,
     TimelineEntryRecord,
 )
-from aegisnet.domain.reports import UNVERIFIED, escape, render_report
+from aegisnet.domain.reports import UNVERIFIED, escape, prose, render_report
 
 pytestmark = pytest.mark.unit
 
@@ -307,7 +308,42 @@ def test_the_offline_sample_is_never_presented_as_something_a_model_said() -> No
         incident=incident(), briefs=[brief(source=BriefSource.offline_fixture, model=None)]
     )
     assert "the offline sample committed to this repository, not a model" in document
+    assert "The same sample is shown for every case" in document
     assert "model `sonar`" not in document
+    assert "Written by a language model" not in document
+
+
+def test_a_brief_says_what_it_was_written_from() -> None:
+    document = render_report(incident=incident(), briefs=[brief()])
+    assert "Written by a language model from a redacted summary" in document
+    assert "It has spoken to nobody" in document
+    assert "The same sample" not in document
+
+
+def test_what_the_evidence_says_and_what_is_made_of_it_are_shown_apart() -> None:
+    """A reader in a hurry reads the first paragraph, and that one may not hold an opinion."""
+    retold, reading = "#### The evidence, retold", "#### How it reads the case"
+
+    both = render_report(
+        incident=incident(),
+        briefs=[brief(summary="It reached 40 ports. It is hard to explain. None answered.")],
+    )
+    assert f"{retold}\n\n{prose('It reached 40 ports. None answered.')}\n\n{reading}" in both
+    assert f"{prose('It is hard to explain.')}\n\n_This part is interpretation" in both
+
+    plain = render_report(incident=incident(), briefs=[brief(summary="It reached 40 ports.")])
+    assert retold in plain and reading not in plain
+
+    opinion = render_report(incident=incident(), briefs=[brief(summary="It is hard to explain.")])
+    assert retold not in opinion and reading in opinion
+
+
+def test_the_list_of_gaps_does_not_claim_to_be_whole() -> None:
+    """A steered brief would say that nothing is missing, so the document says otherwise itself."""
+    others = "_A brief names the gaps it noticed. There can be others._"
+    said = render_report(incident=incident(), briefs=[brief(limitations="The packet is complete.")])
+    assert f"{prose('The packet is complete.')}\n\n{others}" in said
+    assert others not in render_report(incident=incident(), briefs=[brief(limitations=None)])
 
 
 def test_an_uncited_external_claim_is_marked_rather_than_dropped() -> None:
@@ -323,14 +359,51 @@ def test_an_uncited_external_claim_is_marked_rather_than_dropped() -> None:
         has_unverified=True,
     )
     document = render_report(incident=incident(), briefs=[unverified])
-    assert escape("CVE-2026-9999") in document, "the claim is kept"
-    assert UNVERIFIED in document, "and marked"
+    assert f"{escape('CVE-2026-9999 is being exploited in the wild.')} {UNVERIFIED}" in document
+    assert "stands behind what neither the evidence nor an accepted source backs" in document
+
+
+def test_a_sentence_that_is_marked_is_not_marked_again() -> None:
+    text = f"The network team approved it {MARK}."
+    claim = {"text": text, "kind": "observed", "citations": [], "verified": False}
+    marked = brief(claims=[claim], has_unverified=True)
+    document = render_report(incident=incident(), briefs=[marked])
+    assert f"{escape(text)}\n" in document
+    assert f"{escape(text)} {UNVERIFIED}" not in document
+
+
+def test_a_claim_that_goes_beyond_the_evidence_is_called_a_reading() -> None:
+    claims = [
+        {"text": text, "kind": "observed", "citations": [], "verified": True}
+        for text in ("asset-A reached 40 ports.", "It reads like a scanner.")
+    ]
+    document = render_report(incident=incident(), briefs=[brief(claims=claims)])
+    assert f"- _observed_ — {escape('asset-A reached 40 ports.')}\n" in document
+    assert f"- _reading_ — {escape('It reads like a scanner.')}\n" in document
+    assert "a reading is what the model makes of it" in document
+    assert UNVERIFIED not in document
+
+
+def test_a_source_is_named_and_not_vouched_for() -> None:
+    """Not for its place either: a brief from before there was a list, or the sample, was never
+    held to it."""
+    document = render_report(incident=incident(), briefs=[brief()])
+    assert "Nobody has checked that a page says what the brief says it does." in document
+    assert "operator" not in document
 
 
 def test_the_recommendations_say_what_they_are_not() -> None:
     document = render_report(incident=incident(), briefs=[brief()])
     assert "`investigate_host`" in document, "a list item, so still a code span"
     assert "things to look at, not things to do to a system" in document
+
+
+@pytest.mark.parametrize("action", ["document_and_close", "no_action_needed"])
+def test_a_suggestion_that_would_end_the_work_is_answered_beside_it(action: str) -> None:
+    reminder = "A brief cannot close a case"
+    assert reminder not in render_report(incident=incident(), briefs=[brief()])
+    ending = brief(recommendations=[{"action": action, "detail": ""}])
+    assert reminder in render_report(incident=incident(), briefs=[ending])
 
 
 def test_a_truncated_case_says_so_rather_than_trailing_off() -> None:
@@ -428,7 +501,7 @@ def test_the_document_states_what_it_is_not() -> None:
     document = render_report(**whole_case())  # type: ignore[arg-type]
     assert "## Limitations of this document" in document
     assert "not proof of what happened" in document
-    assert "Detector accuracy is unmeasured" in document
+    assert "a rule can be wrong. How often these are has not been measured on a live" in document
     assert "changed nothing about the case and is not a finding" in document
 
 

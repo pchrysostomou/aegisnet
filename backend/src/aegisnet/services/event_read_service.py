@@ -14,6 +14,7 @@ from uuid import UUID
 
 from aegisnet.domain.pagination import InvalidCursorError, check_limit, decode_time_id
 from aegisnet.domain.ports import EventQuery, EventReadStore, EventRow, EventStats, Page
+from aegisnet.domain.storable import MAX_BIGINT
 
 DEFAULT_MAX_SPAN: Final = timedelta(days=30)
 
@@ -45,8 +46,8 @@ class EventReadService:
             raise EventQueryError(str(error)) from error
         if any(not 0 <= port <= 65535 for port in query.dest_ports):
             raise EventQueryError("dest_port must be between 0 and 65535")
-        if query.flow_id is not None and query.flow_id < 0:
-            raise EventQueryError("flow_id must not be negative")
+        if query.flow_id is not None and not 0 <= query.flow_id <= MAX_BIGINT:
+            raise EventQueryError(f"flow_id must be between 0 and {MAX_BIGINT}")
         if query.cursor is not None:
             try:
                 decode_time_id(query.cursor)

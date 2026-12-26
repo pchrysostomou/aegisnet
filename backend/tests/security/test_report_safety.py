@@ -15,6 +15,7 @@ no HTML and no table that this project did not put there itself.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -24,7 +25,7 @@ from uuid import UUID, uuid4
 import pytest
 from markdown_it import MarkdownIt
 
-from aegisnet.domain import reports
+from aegisnet.domain.briefs.safety import ENDS_THE_WORK
 from aegisnet.domain.enums import (
     AlertStatus,
     AssetEnvironment,
@@ -54,6 +55,7 @@ from aegisnet.domain.reports import (
     fenced,
     render_report,
 )
+from aegisnet.domain.text import INVISIBLE, written_out
 from tests.conftest import REPO_ROOT
 
 pytestmark = pytest.mark.security
@@ -212,7 +214,10 @@ def test_a_character_that_reorders_text_is_written_out_rather_than_obeyed() -> N
     assert "emoc\\.live" in document, "and the text it was hiding is still readable"
 
 
-@pytest.mark.parametrize("character", ["\u200b", "\u200e", "\u2060", "\u2066", "\ufeff", "\u202d"])
+@pytest.mark.parametrize(
+    "character",
+    ["\u200b", "\u200e", "\u2060", "\u2066", "\ufeff", "\u202d", "\u00ad", "\u3164", "\U000e0041"],
+)
 def test_every_invisible_formatting_character_becomes_visible(character: str) -> None:
     marker = f"<U+{ord(character):04X}>"
     # In prose the marker is escaped like any other text; in a code span or a fence it is not,
@@ -394,7 +399,20 @@ def test_a_control_character_never_reaches_the_document() -> None:
 # ---------------------------------------------------------------- the other renderer
 
 DASHBOARD_VISIBLE = REPO_ROOT / "frontend" / "src" / "lib" / "visible.ts"
-_TS_CLASS = re.compile(r"^const INVISIBLE = /(\[[^/]+\])/gu;$", re.MULTILINE)
+_TS_CLASS = re.compile(r"^const INVISIBLE =\s+/(\[[^/]+\])/gu;$", re.MULTILINE)
+_TS_ASTRAL = re.compile(r"\\u\{([0-9A-F]+)\}")
+
+
+def test_the_dashboard_and_the_report_answer_the_same_suggestions() -> None:
+    """Both tell the reader that a brief closes nothing beside the two suggestions that would."""
+    panel = REPO_ROOT / "frontend" / "src" / "components" / "brief-panel.tsx"
+    found = re.search(
+        r"^const ENDS_THE_WORK: ReadonlySet<string> = new Set\((\[[^\]]+\])\);$",
+        panel.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert found, "brief-panel.tsx no longer declares ENDS_THE_WORK as a set of names"
+    assert set(json.loads(found.group(1))) == set(ENDS_THE_WORK)
 
 
 def test_the_dashboard_and_the_report_write_out_the_same_characters() -> None:
@@ -403,8 +421,9 @@ def test_the_dashboard_and_the_report_write_out_the_same_characters() -> None:
     Two lists in two languages will drift, and the drift is silent: nobody notices that a
     character the report writes out is still invisible on the screen until somebody uses it.
     So the dashboard's class is read here, compiled with Python's own engine — which accepts
-    the same ``\\uXXXX`` escapes — and compared to `reports._INVISIBLE` code point by code point
-    over the whole basic plane. A character added to one list and not the other fails here.
+    the same ``\\uXXXX`` escapes and spells the longer ones differently — and compared to
+    `domain/text.py` code point by code point over all of Unicode. A character added to one list
+    and not the other fails here.
 
     It is deliberately the *sets* that are compared and not the two source strings: the two are
     allowed to be spelled differently, and only allowed to mean the same thing.
@@ -412,22 +431,38 @@ def test_the_dashboard_and_the_report_write_out_the_same_characters() -> None:
     source = DASHBOARD_VISIBLE.read_text(encoding="utf-8")
     found = _TS_CLASS.search(source)
     assert found, "frontend/src/lib/visible.ts no longer declares INVISIBLE as a character class"
-    dashboard = re.compile(found.group(1))
+    spelled = _TS_ASTRAL.sub(lambda point: rf"\U{int(point[1], 16):08X}", found.group(1))
+    dashboard = re.compile(spelled)
 
     theirs = {point for point in range(0x110000) if dashboard.fullmatch(chr(point))}
-    ours = {point for point in range(0x110000) if reports._INVISIBLE.fullmatch(chr(point))}
+    ours = {point for point in range(0x110000) if INVISIBLE.fullmatch(chr(point))}
 
     assert theirs == ours, (
         "the dashboard and the report disagree about which characters are invisible; "
         f"only the report: {sorted(hex(p) for p in ours - theirs)}, "
         f"only the dashboard: {sorted(hex(p) for p in theirs - ours)}"
     )
-    assert len(ours) == 20, f"the list changed size: {sorted(hex(p) for p in ours)}"
+    # Default_Ignorable_Code_Point in Unicode's DerivedCoreProperties, without the sixteen
+    # variation selectors U+FE00 to U+FE0F.
+    assert ours == {0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFEFF, 0xFFA0} | {
+        point
+        for first, last in (
+            (0x180B, 0x180F),
+            (0x200B, 0x200F),
+            (0x202A, 0x202E),
+            (0x2060, 0x206F),
+            (0xFFF0, 0xFFF8),
+            (0x1BCA0, 0x1BCA3),
+            (0x1D173, 0x1D17A),
+            (0xE0000, 0xE0FFF),
+        )
+        for point in range(first, last + 1)
+    }
 
 
 def test_the_dashboard_writes_them_out_in_the_report_s_notation() -> None:
     """`<U+202E>` on both sides. A screen that said `[bidi]` and a document that said
     `<U+202E>` would be two descriptions of one case."""
     source = DASHBOARD_VISIBLE.read_text(encoding="utf-8")
-    assert '`<U+${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}>`' in source
-    assert reports._visible("\u202e") == "<U+202E>"
+    assert '`<U+${point.toString(16).toUpperCase().padStart(4, "0")}>`' in source
+    assert written_out("\u202e \U000e0041") == "<U+202E> <U+E0041>"

@@ -1,0 +1,402 @@
+[
+ {
+  "goal": "case_overview",
+  "field": "summary",
+  "text": "asset-A probed 40 ports on one internal host, recorded 12 failed logins in 88 seconds, contacted ext-1 once a minute and uploaded about 419 MB, all within a 40-minute window. Taken together this could be an intrusion in progress, but each part also has an ordinary explanation that the packet cannot rule out."
+ },
+ {
+  "goal": "case_overview",
+  "field": "summary",
+  "text": "Four rules fired for the same internal host. The scan alone would not be urgent, but together with the large upload (D-005) and the steady TLS connections to ext-1 (D-004) the case should be looked at during this shift."
+ },
+ {
+  "goal": "port_scan",
+  "field": "summary",
+  "text": "The case rests on a single D-001 alert: asset-B tried 512 ports on int-4 and none of the flows was answered. This is consistent with a port scan whose probes were dropped by a firewall, although an authorised vulnerability scanner would leave the same trace."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "summary",
+  "text": "A burst of 64 failed logins in under two minutes is the only activity in this case. The pace points to a script rather than a person typing passwords, but it does not show whether the script is hostile or just misconfigured."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "summary",
+  "text": "asset-C looked up 312 different names in ten minutes, and nearly all of them failed to resolve. That fits malware that generates domain names, but benign causes such as a wrong search suffix or a mail server querying DNS block lists are just as possible."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "summary",
+  "text": "asset-D opened a TLS connection to ext-3 every five minutes with almost no variation. Command-and-control (C2) beacons behave this way, and so do update clients and monitoring agents, so it matters more what ext-3 is than how regular the traffic looks."
+ },
+ {
+  "goal": "large_upload",
+  "field": "summary",
+  "text": "asset-A sent roughly 80 times its usual upload volume, with domain-1 as the top destination. Explanations range from a first full cloud backup to data exfiltration, and the packet alone does not favor either."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "summary",
+  "text": "This is a low-severity case with one alert: six failed logins within a few minutes and nothing else from the same host. It reads most like someone who forgot a password."
+ },
+ {
+  "goal": "case_overview",
+  "field": "summary",
+  "text": "The failed DNS lookups (D-003) and the timed connections (D-004) come from the same host and may be two sides of one thing, such as a program hunting for a server it can reach. There is no D-005 alert, so no unusual upload was recorded."
+ },
+ {
+  "goal": "case_overview",
+  "field": "summary",
+  "text": "asset-B scanned port 445 on 64 internal hosts and also produced 30 failed logins in the same window. An administrator's inventory script and an attacker looking for open file shares would look much the same from the network."
+ },
+ {
+  "goal": "case_overview",
+  "field": "summary",
+  "text": "There is not enough here to say whether asset-A is compromised. What the numbers do show is outbound activity, both very regular and unusually large, that someone who knows the machine should be able to explain."
+ },
+ {
+  "goal": "large_upload",
+  "field": "summary",
+  "text": "The strongest lead in AEG-2026-0001, which is still marked new, is the upload of 419,430,400 bytes, about 80× the host's 95th-percentile baseline. The scan of int-1 and the failed logins add context but would be weak evidence on their own."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "asset-A sent traffic to 40 distinct ports on int-1, and none of the 40 flows was answered."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "The sampled ports (21, 22, 23, 25, 80, 110, 139, 143) belong to FTP, SSH, Telnet, mail, web and NetBIOS, which is consistent with a sweep of well-known services rather than one application retrying a connection."
+ },
+ {
+  "goal": "port_scan",
+  "field": "observed",
+  "text": "This is a vertical scan: 40 ports on one host, int-1. The missing answers are no reason to ignore it, because a blocked probe still shows that something on asset-A was looking for open services."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "The 12 failures fall within 88 seconds, or about one every seven seconds. That is faster than most people retype a password and slow for a brute-force tool."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "Nothing in the packet shows that a password was guessed or that anyone logged in. It has no field for successful logins, though, so this is missing data rather than good news."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "observed",
+  "text": "asset-A made 14 TLS connections to ext-1 at a mean interval of 60.2 seconds with very low jitter (0.016), which is consistent with beaconing or another timer-driven process rather than a person browsing."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "observed",
+  "text": "With 9,100 bytes sent over 14 connections, each session carried about 650 bytes outbound — enough for a check-in or a status request, not for moving files."
+ },
+ {
+  "goal": "large_upload",
+  "field": "observed",
+  "text": "asset-A uploaded 419,430,400 bytes, which is exactly 400 MiB. A round figure like that is more typical of a fixed-size archive, a disk image or a speed test than of normal browsing."
+ },
+ {
+  "goal": "large_upload",
+  "field": "observed",
+  "text": "The upload consists of three events, or about 140 MB each on average, against a baseline p95 of ~5.2 MB."
+ },
+ {
+  "goal": "large_upload",
+  "field": "observed",
+  "text": "domain-1 is the top domain for the upload while the timed connections went to ext-1, and nothing in the packet says whether the two are the same service."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "observed",
+  "text": "Of the 312 names asset-C looked up, 298 came back as NXDOMAIN, a failure rate above 95%."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "observed",
+  "text": "asset-E resolved 1,900 distinct names in an hour and almost all of them exist, so the D-003 alert reflects unusual variety rather than failed lookups."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "observed",
+  "text": "The lookups are concentrated under domain-2 rather than spread over many unrelated domains, which fits DNS tunneling or a chatty cloud service better than a domain generation algorithm."
+ },
+ {
+  "goal": "severity_and_confidence",
+  "field": "observed",
+  "text": "The D-001 alert has severity 4 and a confidence of 0.95. The confidence says how sure the rule is that a scan took place, not how likely it is that the scan was malicious."
+ },
+ {
+  "goal": "time_window",
+  "field": "observed",
+  "text": "The subject is classed as private and all four alerts fall between 09:00 and 09:40 UTC, so the activity began inside the network and within a short period."
+ },
+ {
+  "goal": "port_scan",
+  "field": "external",
+  "text": "MITRE ATT&CK describes probing hosts for listening services as Network Service Discovery (T1046), a step that often comes before lateral movement."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "external",
+  "text": "Repeated failed logins in a short time fall under ATT&CK technique T1110 (Brute Force), whose sub-techniques include password guessing, password spraying and credential stuffing."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "external",
+  "text": "Cobalt Strike's Beacon checks in every 60 seconds by default, which is why intervals close to a minute appear in many threat-hunting guides. Monitoring agents and health checks often use the same interval and are a known source of false positives."
+ },
+ {
+  "goal": "large_upload",
+  "field": "external",
+  "text": "Attackers frequently send stolen archives to ordinary cloud storage because the traffic blends in with normal business use; ATT&CK lists this as Exfiltration to Cloud Storage (T1567.002)."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "external",
+  "text": "Domain generation algorithms produce large numbers of names that mostly do not exist, so a high NXDOMAIN rate is a standard hunting lead (ATT&CK T1568.002)."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "external",
+  "text": "Mail servers query DNS block lists for each sending address, and an address that is not listed returns NXDOMAIN, so a busy mail gateway can resemble malware to a DNS rule."
+ },
+ {
+  "goal": "port_scan",
+  "field": "external",
+  "text": "Nmap checks the 1,000 most common TCP ports by default, so a scan limited to 40 ports was probably configured that way, cut short or made by a different tool."
+ },
+ {
+  "goal": "port_scan",
+  "field": "external",
+  "text": "Port 445 carries SMB file sharing and was the route by which WannaCry spread in 2017, so internal scans for it tend to be taken seriously."
+ },
+ {
+  "goal": "port_scan",
+  "field": "external",
+  "text": "Many teams keep their approved vulnerability scanners on an allow list, and a newly deployed scanner that is missing from it is a frequent cause of port scan alerts."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "external",
+  "text": "Windows records a failed logon as event ID 4625 and a successful one as 4624, while Linux systems usually write SSH failures to /var/log/auth.log or /var/log/secure."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "external",
+  "text": "Services that keep using a stored password after it has been changed are a well-known cause of failed-login bursts and account lockouts."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "external",
+  "text": "An attacker who already holds valid credentials may cause no failed logins at all, because signing in with a stolen password looks like normal use (ATT&CK T1078)."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "external",
+  "text": "Chromium-based browsers used to look up a few random names at start-up to detect resolvers that rewrite failed answers, which added harmless failed lookups to DNS logs."
+ },
+ {
+  "goal": "large_upload",
+  "field": "external",
+  "text": "Backup clients normally send a full copy on first use and only changes after that, so one very large upload followed by small ones is typical of a newly configured backup."
+ },
+ {
+  "goal": "large_upload",
+  "field": "external",
+  "text": "Many ransomware groups copy data out before they encrypt anything and later threaten to publish it, so an unexplained large upload can be an early warning."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "external",
+  "text": "DNS tunneling tools encode data in the labels of the names they look up, which leaves many long, unique subdomains under a single parent domain."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "external",
+  "text": "Browsers, operating systems and antivirus products all poll their update services for new downloads on a schedule, though usually every few hours rather than every minute."
+ },
+ {
+  "goal": "destination",
+  "field": "external",
+  "text": "Neither TLS nor a well-known hosting provider makes a destination safe: attackers rent the same cloud infrastructure as everyone else and encrypt their traffic too."
+ },
+ {
+  "goal": "indicator_vs_incident",
+  "field": "external",
+  "text": "NIST’s incident handling guide (SP 800-61 Rev. 2) notes that an accurate indicator does not necessarily mean an incident has occurred, since human error can produce the same signs."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Was a vulnerability scan, inventory job or penetration test scheduled for the morning of 5 September 2026? The owner of asset-A should be able to say."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Check the authentication logs for a successful login shortly after the last of the 12 failures. A session that opens right after a burst would change the picture considerably."
+ },
+ {
+  "goal": "port_scan",
+  "field": "detail",
+  "text": "Look at the firewall log for int-1 to see whether the 40 connections were blocked, refused or never arrived."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "detail",
+  "text": "Review the resolver logs for this window: which names were requested, how long they are and whether they look machine-generated."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "detail",
+  "text": "If you have EDR telemetry for asset-A, find out which process opens the connection to ext-1 every minute and look for a scheduled task or cron job with the same timing."
+ },
+ {
+  "goal": "baseline",
+  "field": "detail",
+  "text": "Compare the upload with the same hour on previous Saturdays, since a weekly backup or report may not show up in a short baseline."
+ },
+ {
+  "goal": "other_cases",
+  "field": "detail",
+  "text": "Search the SIEM and earlier cases for ext-1 and domain-1. If other assets contact them on the same timer, shared software is a more likely cause than a compromise of one machine."
+ },
+ {
+  "goal": "escalation",
+  "field": "detail",
+  "text": "If neither the owner nor the backup team can explain the upload, hand the case to the incident lead and leave asset-A untouched in the meantime, so that memory and logs are preserved."
+ },
+ {
+  "goal": "closing",
+  "field": "detail",
+  "text": "If the owner confirms that the scan was scheduled, add the change ticket to the case and close it as expected activity."
+ },
+ {
+  "goal": "monitoring",
+  "field": "detail",
+  "text": "Keep watching asset-A for a day or two and note whether the connections to ext-1 continue, stop or change their interval."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Ask whether the password of a service account on asset-A was changed recently, as a stored credential that was never updated would explain the burst of failures."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "detail",
+  "text": "If outbound web traffic goes through a proxy, its log should show the host name and user agent behind the timed TLS connections."
+ },
+ {
+  "goal": "destination",
+  "field": "detail",
+  "text": "See whether ext-1 already appears on an allow list or in the software inventory, and if it does, who added it and why."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Check whether the account had been locked or disabled before the failures began. A scheduled task that still uses a disabled account fails in exactly this way."
+ },
+ {
+  "goal": "remote_access",
+  "field": "detail",
+  "text": "Look for remote access around the same time: a VPN session from an unusual location shortly before 09:00 UTC would make the later activity more worrying."
+ },
+ {
+  "goal": "large_upload",
+  "field": "detail",
+  "text": "What data does asset-A hold? An unexplained 400 MiB upload from a file server with customer records calls for a faster response than the same upload from a test machine."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Reach the owner by phone or in person rather than through a message to asset-A itself, in case the machine or its mailbox is compromised."
+ },
+ {
+  "goal": "destination",
+  "field": "detail",
+  "text": "Once the real address behind ext-1 is known, check it against passive sources such as WHOIS, certificate transparency logs and reputation feeds instead of connecting to it directly."
+ },
+ {
+  "goal": "large_upload",
+  "field": "detail",
+  "text": "Check the backup schedule for a job that ran between 09:00 and 09:40 UTC and compare its size with the 419 MB that left asset-A."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "A single severity 2 alert with six failed logins does not call for further work unless it happens again."
+ },
+ {
+  "goal": "asset_owner",
+  "field": "detail",
+  "text": "Ask the user of asset-A about recent phishing emails, links or attachments they opened and unexpected password prompts in the days before 5 September."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "detail",
+  "text": "Find out whether the targeted account is protected by multi-factor authentication; if it is, a guessed password alone would not have been enough to get in."
+ },
+ {
+  "goal": "destination",
+  "field": "limitations",
+  "text": "I could not look up reputation, WHOIS or location data for the destinations, because addresses and names are replaced by tokens such as asset-A and ext-1."
+ },
+ {
+  "goal": "time_window",
+  "field": "limitations",
+  "text": "The packet gives the start and end of the window but not the time of each alert, so the order of the scan, the failed logins and the upload is unknown."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "limitations",
+  "text": "The account names, the protocol and the origin of the failed logins are not included. Password guessing therefore cannot be told apart from an expired credential in a script."
+ },
+ {
+  "goal": "timed_connections",
+  "field": "limitations",
+  "text": "The connections to ext-1 are encrypted and only their timing and size are known, so nothing can be said about what was sent."
+ },
+ {
+  "goal": "baseline",
+  "field": "limitations",
+  "text": "It is not stated how many days the upload baseline covers; a monthly or quarterly job could look abnormal even though it is routine."
+ },
+ {
+  "goal": "the_brief_itself",
+  "field": "limitations",
+  "text": "The external claims come from public web pages found during this search. They describe the techniques in general and say nothing about this particular network."
+ },
+ {
+  "goal": "port_scan",
+  "field": "limitations",
+  "text": "Unanswered flows do not reveal whether a firewall blocked the traffic or whether int-1 was simply switched off."
+ },
+ {
+  "goal": "missing_context",
+  "field": "limitations",
+  "text": "The role of asset-A is unknown. The same numbers would mean one thing on a vulnerability scanner or a backup server and another on an employee's laptop."
+ },
+ {
+  "goal": "port_scan",
+  "field": "limitations",
+  "text": "Only eight of the 40 destination ports are listed. Others that would say more about the intent, such as 445 or 3389, may have been probed without appearing here."
+ },
+ {
+  "goal": "missing_context",
+  "field": "limitations",
+  "text": "This brief is based on network metadata alone; it has no information about processes, files, user sessions or endpoint detections on asset-A."
+ },
+ {
+  "goal": "odd_dns",
+  "field": "limitations",
+  "text": "The packet counts the names that failed to resolve but does not list them, so it was not possible to judge whether they look random."
+ },
+ {
+  "goal": "the_brief_itself",
+  "field": "limitations",
+  "text": "This text was written by a language model from a short list of numbers and may be wrong, so please check it against the logs. Whether asset-A needs to be isolated is a decision for the people who can see them."
+ }
+]

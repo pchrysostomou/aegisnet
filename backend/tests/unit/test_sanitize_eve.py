@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from aegisnet.adapters.files.registry import load_registry, resolve_dataset
 from tests.conftest import REPO_ROOT
 
 pytestmark = pytest.mark.unit
@@ -291,11 +292,27 @@ def test_the_manifest_publishes_the_hour_aligned_sweep_window() -> None:
     assert manifest["sanitizer_version"] == sanitize_eve.SANITIZER_VERSION
 
 
-def _checkout(tmp_path: Path, capture: str) -> Path:
+def _entry(dataset_id: str, path: str) -> str:
+    return (
+        f"  - id: {dataset_id}\n    path: {path}  # beside its manifest\n    sha256: {'ab' * 32}\n"
+        "    format: suricata_eve_ndjson\n    licence: MIT\n    description: >-\n      A test.\n"
+    )
+
+
+REGISTRY = (
+    "version: 1\ndatasets:\n"
+    + _entry("first", "first.ndjson")
+    + _entry("lab-capture-01", "lab/lab-capture-01.ndjson")
+    + _entry("last", "last.ndjson")
+)
+
+
+def _checkout(tmp_path: Path, capture: str, registry: str = REGISTRY) -> Path:
     """A miniature checkout: the two files the tool uses to recognise one, plus a capture."""
     for marker in sanitize_eve.LAYOUT:
         (tmp_path / marker).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / marker).write_text("marker\n", encoding="utf-8")
+    (tmp_path / sanitize_eve.REGISTRY_FILE).write_text(registry, encoding="utf-8")
     source = tmp_path / sanitize_eve.CAPTURE_FILE
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text(capture, encoding="utf-8")
@@ -332,6 +349,46 @@ def test_the_cli_refuses_an_unpublishable_capture(
     monkeypatch.chdir(root)
     assert sanitize_eve.main([]) == 1
     assert not (root / sanitize_eve.EXCERPT_FILE).exists(), "nothing is written on a refusal"
+
+
+def test_a_new_capture_can_be_imported_as_soon_as_it_is_sanitised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`make lab-capture`, `make lab-sanitize`, `make eval-lab`: the third refused what the second
+    had written, because nothing had told the registry its checksum."""
+    root = _checkout(tmp_path, _line() + "\n")
+    monkeypatch.chdir(root)
+    assert sanitize_eve.main([]) == 0
+    samples = root / "samples"
+    resolved = resolve_dataset(samples, load_registry(samples), "lab-capture-01")
+    assert resolved.path == root / sanitize_eve.EXCERPT_FILE
+
+    written = (root / sanitize_eve.REGISTRY_FILE).read_text(encoding="utf-8").splitlines()
+    changed = [
+        (old, new) for old, new in zip(REGISTRY.splitlines(), written, strict=True) if old != new
+    ]
+    assert len(changed) == 1, "one checksum, and nobody else's entry or comment"
+
+
+@pytest.mark.parametrize("registry", ["version: 1\n", REGISTRY.replace("lab-capture-01", "other")])
+def test_a_registry_without_the_entry_stops_the_run_before_anything_is_written(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    registry: str,
+) -> None:
+    root = _checkout(tmp_path, _line() + "\n", registry)
+    monkeypatch.chdir(root)
+    assert sanitize_eve.main([]) == 1
+    assert "no checksum to update" in capsys.readouterr().err
+    assert not (root / sanitize_eve.EXCERPT_FILE).exists()
+    assert (root / sanitize_eve.REGISTRY_FILE).read_text(encoding="utf-8") == registry
+
+
+@pytest.mark.skipif(not EXCERPT.is_file(), reason="the committed lab excerpt is absent")
+def test_the_committed_registry_already_says_what_the_tool_would_write() -> None:
+    registry = (REPO_ROOT / sanitize_eve.REGISTRY_FILE).read_text(encoding="utf-8")
+    assert sanitize_eve.register(registry, EXCERPT.read_bytes()) == registry
 
 
 @pytest.mark.skipif(not EXCERPT.is_file(), reason="the committed lab excerpt is absent")

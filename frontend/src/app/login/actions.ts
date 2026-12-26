@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { explainAttempt } from "@/lib/api/account";
@@ -11,6 +11,7 @@ import {
   ACCESS_COOKIE,
   CHALLENGE_COOKIE,
   SESSION_COOKIE,
+  addressOf,
   cookieOptions,
   finishLogin,
   login,
@@ -22,8 +23,9 @@ import type { SignInState } from "./state";
 
 async function write(written: readonly SessionCookie[]): Promise<void> {
   const jar = await cookies();
+  const address = addressOf(await headers());
   for (const cookie of written) {
-    jar.set(cookie.name, cookie.value, cookieOptions(cookie.maxAge));
+    jar.set(cookie.name, cookie.value, cookieOptions(cookie.maxAge, address));
   }
 }
 

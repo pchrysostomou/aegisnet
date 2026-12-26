@@ -12,12 +12,22 @@ tested without a running Redis.
 
 from __future__ import annotations
 
+from typing import Final
+
 import dramatiq
 import redis
 from dramatiq.brokers.redis import RedisBroker
 from periodiq import PeriodiqMiddleware
 
 from aegisnet.config import Settings, get_settings
+
+MAINTENANCE_CHANCE: Final = 50_000
+"""How many calls to Redis in a million also give back the jobs of a worker that died.
+
+Dramatiq's own 1,000 suits a broker that is called thousands of times a second. Here one worker
+asks each queue about once a second, so a job whose worker was killed waited for twelve minutes on
+average. With one call in twenty it waits for little more than the minute of silence after which
+a worker counts as dead."""
 
 
 def build_redis_client(settings: Settings) -> redis.Redis:
@@ -44,7 +54,9 @@ def build_broker(settings: Settings) -> RedisBroker:
     # call is still untyped. The ignore is narrow and deliberate rather than a project-wide
     # mypy relaxation — and it is now the only one left here: the three on `enqueue` and
     # `add_middleware` became errors of their own once 2.x typed them.
-    broker = RedisBroker(client=build_redis_client(settings))  # type: ignore[no-untyped-call]
+    broker = RedisBroker(  # type: ignore[no-untyped-call]
+        client=build_redis_client(settings), maintenance_chance=MAINTENANCE_CHANCE
+    )
     # Declares the ``periodic`` actor option and drops scheduled ticks that waited longer
     # than the skip delay (ADR-020). Harmless on the API side, which never sends them.
     broker.add_middleware(PeriodiqMiddleware(skip_delay=settings.schedule_skip_delay_seconds))

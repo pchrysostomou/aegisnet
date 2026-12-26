@@ -75,15 +75,15 @@ def test_the_ingest_service_role_can_only_ingest() -> None:
 
 
 def test_principals_carry_their_role_permissions_and_a_stable_subject() -> None:
-    user_id, token_id = uuid4(), uuid4()
-    user = principal_for_user(user_id, UserRole.analyst, "a@example.test", token_id="jti-1")
+    user_id, token_id, session_id = uuid4(), uuid4(), uuid4()
+    user = principal_for_user(user_id, UserRole.analyst, "a@example.test", session_id)
     service = principal_for_service_token(token_id, ServiceTokenRole.ingest_service)
     assert user.kind is PrincipalKind.user and user.subject == f"user:{user_id}"
     assert user.can(Permission.events_payload) and not user.can(Permission.audit_read)
-    assert user.token_id == "jti-1" and user.email == "a@example.test"
+    assert user.session_id == session_id and user.email == "a@example.test"
     assert service.subject == f"service_token:{token_id}"
     assert service.can(Permission.ingest_write) and not service.can(Permission.ingest_read)
-    assert service.email is None and service.token_id is None
+    assert service.email is None and service.session_id is None
 
 
 def test_principals_are_immutable() -> None:

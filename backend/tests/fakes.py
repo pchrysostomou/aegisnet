@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.auth_store import EmailTakenError
@@ -314,9 +315,6 @@ class FakeEventStore:
     def __init__(self) -> None:
         self.queries: list[EventQuery] = []
         self.rows: dict[UUID, EventRow] = {}
-        # What ``batch_span`` answers for a batch with no rows here (the ingest fake keeps
-        # its own rows); tests set it to exercise the post-ingest sweep.
-        self.default_span: tuple[datetime, datetime] | None = None
 
     async def query(self, query: EventQuery) -> Page[EventRow]:
         self.queries.append(query)
@@ -341,12 +339,6 @@ class FakeEventStore:
             key=lambda r: (r.event_time, r.id.int),
         )
         return tuple(rows[:max_events]), len(rows) > max_events
-
-    async def batch_span(self, batch_id: UUID) -> tuple[datetime, datetime] | None:
-        times = sorted(r.event_time for r in self.rows.values() if r.batch_id == batch_id)
-        if times:
-            return times[0], times[-1]
-        return self.default_span
 
     async def hourly_outbound_bytes(
         self, networks: Sequence[IPNetwork], start: datetime, end: datetime
@@ -441,6 +433,22 @@ class FakeUserStore:
         if user is None:
             return None
         self._replace(user.id, failed_login_count=0, locked_until=None)
+        return self.rows[user.id]
+
+    async def change(
+        self, email: str, now: datetime, *, role: UserRole | None, active: bool | None
+    ) -> UserRecord | None:
+        user = await self.get_by_email(email)
+        if user is None:
+            return None
+        self._replace(
+            user.id,
+            role=user.role if role is None else role,
+            is_active=user.is_active if active is None else active,
+        )
+        if active is False:
+            self._end_sessions(user.id)
+            self.resets = {code: row for code, row in self.resets.items() if row[0] != user.id}
         return self.rows[user.id]
 
     async def record_success(self, user_id: UUID, now: datetime) -> None:
@@ -561,8 +569,11 @@ class FakeRefreshTokenStore:
         values.update(changes)
         self.rows[token_id] = RefreshTokenRecord(**values)  # type: ignore[arg-type]
 
-    async def rotate(self, old_id: UUID, new_id: UUID, now: datetime) -> None:
+    async def rotate(self, old_id: UUID, new_id: UUID, now: datetime) -> bool:
+        if self.rows[old_id].revoked_at is not None:
+            return False
         self._replace(old_id, rotated_to=new_id, revoked_at=now)
+        return True
 
     async def revoke_chain(self, token_id: UUID, now: datetime) -> int:
         revoked = 0
@@ -576,6 +587,12 @@ class FakeRefreshTokenStore:
                 revoked += 1
             current = row.rotated_to
         return revoked
+
+    async def is_open(self, token_id: UUID) -> bool:
+        row = self.rows.get(token_id)
+        while row is not None and row.rotated_to is not None:
+            row = self.rows.get(row.rotated_to)
+        return row is not None and row.revoked_at is None
 
 
 class FakeServiceTokenStore:
@@ -662,8 +679,6 @@ class FakeRateLimiter:
         self, name: str, subject: str, *, limit: int, window_seconds: int, cost: int = 1
     ) -> RateLimitDecision:
         if self.broken:
-            from redis.exceptions import ConnectionError as RedisConnectionError
-
             raise RedisConnectionError("redis is down")
         now = self.clock.timestamp()
         index = int(now // window_seconds)
@@ -681,11 +696,18 @@ class FakeRateLimiter:
 class FakeDenylist:
     def __init__(self) -> None:
         self.denied: set[str] = set()
+        self.broken = False
+
+    def _answer(self) -> None:
+        if self.broken:
+            raise RedisConnectionError("redis is down")
 
     async def add(self, token_id: str, ttl_seconds: int) -> None:
+        self._answer()
         self.denied.add(token_id)
 
     async def contains(self, token_id: str) -> bool:
+        self._answer()
         return token_id in self.denied
 
 
@@ -1313,21 +1335,34 @@ class FakeWiring:
         )
         self.sweeps: list[tuple[datetime, datetime]] = []
         self.baseline_requests: list[int] = []
+        self.queue_is_down = False
+
+    def lose_redis(self) -> None:
+        """All that a dead Redis takes with it: the counters, the used challenges, the queue."""
+        self.limiter.broken = self.denylist.broken = self.queue_is_down = True
+
+    def _queue(self) -> None:
+        if self.queue_is_down:
+            raise RedisConnectionError("redis is down")
 
     def services(self) -> AppServices:
         async def enqueue_upload(batch_id: UUID, spool_name: str, source_label: str) -> str:
+            self._queue()
             self.enqueued.append(("import_upload", batch_id, spool_name, source_label))
             return f"msg-{len(self.enqueued)}"
 
         async def enqueue_import(batch_id: UUID, dataset_id: str, source_label: str) -> str:
+            self._queue()
             self.enqueued.append(("import_dataset", batch_id, dataset_id, source_label))
             return f"msg-{len(self.enqueued)}"
 
         async def enqueue_sweep(start: datetime, end: datetime) -> str:
+            self._queue()
             self.sweeps.append((start, end))
             return f"sweep-{len(self.sweeps)}"
 
         async def enqueue_baselines(window_days: int) -> str:
+            self._queue()
             self.baseline_requests.append(window_days)
             return f"baselines-{len(self.baseline_requests)}"
 

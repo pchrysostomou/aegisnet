@@ -5,8 +5,8 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 
 ## What is here today
 
-- **Sign in and sign out.** The API's access token and refresh cookie are kept in this app's own
-  `HttpOnly` cookies. The browser never holds a credential and never learns the API's address.
+- **Sign in and sign out.** The API's access token and refresh token are kept in this app's own
+  `HttpOnly` cookies. No script in the page can read them, and the browser never learns the API's address.
 - **Your account** ([ADR-040](../docs/adr/ADR-040-a-second-step-the-database-cannot-give-away.md)):
   turn two-step sign-in on or off and change the password. `/reset` is for somebody who has
   forgotten theirs and has a code from an administrator. The QR code is one SVG path drawn by
@@ -15,14 +15,17 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
   minimum severity and open-only, paginated by the API's keyset cursor.
 - **The boundary**: `src/lib/api/schemas.ts` restates the API's DTOs as zod schemas and every
   response is parsed before a component sees it.
-- **The case view**: the linked alerts, the timeline, and the notes analysts wrote.
+- **The case view**: the linked alerts, the timeline, and the notes analysts wrote. Repeated D-004
+  alerts about one destination share one row that opens.
   An analyst also gets a status control — offering exactly the moves the API listed in
   `allowed_transitions`, never a list computed here — and a note form. A viewer gets neither,
   and is told why.
+- **The evidence behind one alert** (`/alerts/[id]`): the Suricata samples the rule kept, each with up
+  to five matching Zeek records, the volume against its baseline for D-005, and the destination and
+  interval for D-004 ([sensor evidence](../docs/sensor-evidence.md)).
 - **`SafeMarkdown`** ([ADR-027](../docs/adr/ADR-027-markdown-is-parsed-into-elements-never-into-html.md)):
   a small markdown grammar parsed straight into React elements. No HTML string is produced
   anywhere, so hostile markdown cannot become markup. No links and no images, on purpose.
-
 - **The asset inventory** and the **admin-only audit viewer**.
 - **The investigation brief panel**
   ([ADR-032](../docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md),
@@ -39,10 +42,11 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 - **The Markdown export**: `/incidents/[id]/report.md` is a route handler in this app, not a
   link to the API. The browser never learns the API's address, so the bytes come through here.
 - **A browser suite** ([ADR-028](../docs/adr/ADR-028-a-browser-suite-for-what-the-other-tests-cannot-see.md)):
-  Playwright against a running stack, covering what the unit tests cannot — a stored payload
-  rendering inert, a viewer offered no control, keyboard operation, a brief generated and shown
-  as the offline sample it is, one case exported twice to the same bytes, and an account taken
-  from its first reset code through two-step sign-in and back.
+  Playwright against a running stack, covering what the unit tests cannot — a stored payload rendering
+  inert, a viewer offered no control and refused by the API when the request is forged, keyboard
+  operation, the queue at phone width, an alert traced to the records of both sensors, a brief generated
+  and shown as the offline sample it is, one case exported twice to the same bytes, a tab left open past
+  its token, and an account taken from its first reset code through two-step sign-in and back.
 
 ## Layout
 
@@ -52,12 +56,15 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 | `src/app/account/` | The signed-in user's own settings, and the page that sets two-step sign-in up |
 | `src/app/incidents/` | The queue and its filters, server-rendered |
 | `src/app/incidents/[id]/` | The case view, its server actions, the three controls an analyst gets, and the `report.md` route handler |
-| `src/components/` | Badges, timestamps, `SafeMarkdown`, the brief panel and the citation list — display only, no data access |
+| `src/app/alerts/[id]/` | The evidence behind one alert |
+| `src/components/` | What the pages draw with: badges, timestamps, titles, the alert table of a case, the volume and beacon evidence, `SafeMarkdown`, the brief panel, the citation list, the new-password fields, the section links. All display only except `masthead`, which asks the API who is signed in |
 | `src/lib/api/` | The one module that talks to the API, and the schemas it parses with |
-| `src/lib/session.ts` | Cookie names, lifetimes and the role check the UI draws controls from |
+| `src/lib/session.ts` | Cookie names, lifetimes, when a cookie needs https, and the role check the UI draws controls from |
+| `src/lib/` (the rest) | `session-ended.ts` (back to `/login` when the API has ended the session), `safe-path.ts` (where a sign-in may land), `visible.ts` (writes out characters that do not show), `form.ts`, `qr.ts`, `beacon-evidence.ts` |
 | `src/app/assets/`, `src/app/audit/` | The inventory, and the audit trail an admin reads |
+| `src/app/api/health/` | What Compose's healthcheck calls |
+| `src/proxy.ts` | Renews an expired session before the render, redirects signed-out users to `/login`, and answers `503` with a page that tries again when the API cannot be reached |
 | `e2e/` | The browser suite; `playwright/.auth/` holds live sessions and is gitignored |
-| `src/proxy.ts` | Rotates an expired session before the render and redirects signed-out users to `/login` |
 
 ## Commands
 
@@ -74,7 +81,7 @@ pnpm e2e:shots        # regenerate docs/screenshots/ from the committed scenario
 ```
 
 The browser suite needs a stack with cases in it — `make up && make migrate && make demo-scenario`,
-which is the chain the `e2e` CI job runs, because every spec opens a case by clicking an `AEG-`
+which is the chain the `e2e` CI job runs, because nearly every spec opens a case by clicking an `AEG-`
 link and `make up` alone neither migrates nor loads anything. It also needs Chromium, once:
 `pnpm e2e:install`. Then three accounts, whose credentials it takes from the
 environment with no default — a misconfigured run should fail with a sentence, not silently
@@ -92,9 +99,10 @@ The third is an account nobody uses: the suite sets its password, with a fresh c
 
 It signs in **once per role** and reuses the session: the API allows five logins per account
 per fifteen minutes and fails closed there, so a suite that signed in per test would be
-measuring the rate limiter. The account test signs in four times as its own user. Every sign-in
-comes from the web container's one address, so set `RATE_LIMIT_LOGIN_IP_PER_15MIN=50` in `.env`
-on a stack you run this against, as CI does.
+measuring the rate limiter. Two of the viewer's tests sign in again, one straight at the API to send a
+request the page would never offer, and one for a session it can use up. The account test signs in four
+times as its own user. Every sign-in through the page comes from the web container's one address, so set
+`RATE_LIMIT_LOGIN_IP_PER_15MIN=50` in `.env` on a stack you run this against, as CI does.
 
 `AEGISNET_API_URL` defaults to `http://localhost:8000`; Compose sets it to `http://api:8000`.
 It is a **server** variable on purpose — see ADR-026.
@@ -104,8 +112,7 @@ It is a **server** variable on purpose — see ADR-026.
 - `dangerouslySetInnerHTML`, `innerHTML` and `outerHTML` are banned by the linter (T-1.3).
   Every string rendered here came from a packet somebody else sent.
 - Markdown is parsed into elements, never into HTML, and supports no links or images (T-4.4).
-- Severity is a number and a word, never colour alone; contrast is computed against WCAG AA
+- Severity is a number and a word, and a status is a word, never colour alone; contrast is computed against WCAG AA
   in `src/app/contrast.test.ts` rather than asserted in a document.
-- No token, and no API address, may reach the browser (T-2.4).
-- Severity and status are shown as words as well as colour; contrast meets WCAG AA.
+- No script in the browser may be able to read a token, and no API address may reach it (T-2.4).
 - The API decides what a role may do. This app only decides which controls to draw.

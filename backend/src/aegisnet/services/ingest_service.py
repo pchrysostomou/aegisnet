@@ -39,6 +39,7 @@ from aegisnet.domain.ports import (
     BatchFilter,
     BatchProvenance,
     BatchSummary,
+    ImportedBatch,
     IngestStore,
     Page,
     RejectedLine,
@@ -82,6 +83,11 @@ class _Progress:
 
     counts: BatchCounts = field(default_factory=BatchCounts)
     limit_hit: bool = False
+    covers: tuple[datetime, datetime] | None = None
+
+    def saw(self, event_time: datetime) -> None:
+        first, last = self.covers or (event_time, event_time)
+        self.covers = min(first, event_time), max(last, event_time)
 
 
 class IngestService:
@@ -104,6 +110,11 @@ class IngestService:
     async def open_batch(self, provenance: BatchProvenance) -> UUID:
         """Create the batch row ahead of processing, e.g. before enqueueing async work."""
         return await self._store.open_batch(provenance, self._clock())
+
+    async def abandon(self, batch_id: UUID) -> None:
+        """Close a batch that no worker will be told about, so that it does not look as if it
+        were still waiting for one."""
+        await self._store.finish_batch(batch_id, IngestStatus.failed, BatchCounts(), self._clock())
 
     async def get_batch(self, batch_id: UUID) -> BatchSummary | None:
         return await self._store.get_batch(batch_id)
@@ -130,7 +141,7 @@ class IngestService:
         provenance: BatchProvenance | None = None,
         *,
         batch_id: UUID | None = None,
-    ) -> BatchSummary:
+    ) -> ImportedBatch:
         started_at = self._clock()
         if batch_id is None:
             if provenance is None:
@@ -185,7 +196,7 @@ class IngestService:
         summary = await self._store.get_batch(batch_id)
         if summary is None:  # pragma: no cover - the row was written moments ago
             raise RuntimeError("batch vanished during ingest")
-        return summary
+        return ImportedBatch.of(summary, progress.covers)
 
     async def _consume(
         self,
@@ -223,6 +234,7 @@ class IngestService:
                 rejects.append(RejectedLine(line_number, outcome))
             else:
                 events.append(outcome)
+                progress.saw(outcome.event_time)
             if len(events) >= self._chunk_size or len(rejects) >= self._chunk_size:
                 progress.counts = await self._flush(batch_id, events, rejects, progress.counts)
         progress.counts = await self._flush(batch_id, events, rejects, progress.counts)
@@ -259,16 +271,14 @@ class IngestService:
         batch_id: UUID | None = None,
         actor_user_id: UUID | None = None,
         actor_token_id: UUID | None = None,
-    ) -> BatchSummary:
+    ) -> ImportedBatch:
         """Ingest a registered dataset. With ``batch_id`` (the async path) a batch row already
         exists; a registry failure then marks it failed instead of leaving it ``received``."""
         try:
             resolved = self.resolve(samples_dir, dataset_id)
         except RegistryError:
             if batch_id is not None:
-                await self._store.finish_batch(
-                    batch_id, IngestStatus.failed, BatchCounts(), self._clock()
-                )
+                await self.abandon(batch_id)
             raise
         provenance = provenance_for(
             resolved, source_label, actor_user_id=actor_user_id, actor_token_id=actor_token_id

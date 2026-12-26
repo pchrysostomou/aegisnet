@@ -1,6 +1,29 @@
 # Release checklist
 
+## Version 2.2.0
+
+Released on 2026-12-26, and the last one.
+
+| Check | Result |
+|---|---|
+| `make check` | Ruff, both import contracts, mypy and 2,377 hermetic tests passed. |
+| PostgreSQL 16 | `make test-db`: 124 database tests passed. |
+| Dashboard | TypeScript, ESLint, 238 unit tests and the production build passed. |
+| Browser suite | 26 Playwright checks passed against the stack below, as an analyst and as a viewer. |
+| Load | `make load-test`: seven tests passed. |
+| A fresh clone | The five commands of the README's quickstart, with an empty build cache: the stack was up after 50 seconds and showed the three cases. Every command that the README names was then run once. |
+| An update from v2.1.1 | Cases, notes, briefs, accounts and reports were all there after `git pull`, `make up` and `make migrate`. |
+| Backup | Restored over the same database, into an empty stack with other passwords, and from the schema before this one. A file cut in the middle and a file that is no backup were refused with the database untouched. |
+| Outages | Each of the six services was stopped in turn. [What happened](../ARCHITECTURE.md#7-when-a-part-fails) |
+| Detector evaluation | All 39 labelled cases as labelled, and D-004 on recorded malware. [Methods and results](evaluation.md#d-004-version-2-on-recorded-malware-2026-12-26) |
+| Documents | Every statement read against the code, and every link and anchor followed. |
+
+The tag is only put on a commit of `main` whose checks are all green. To verify a download, put both assets in
+one directory and run `shasum -a 256 -c SHA256SUMS`.
+
 ## Version 2.1.0
+
+Released on 2026-11-29.
 
 | Check | Result |
 |---|---|
@@ -11,12 +34,17 @@
 | Load | Seven tests passed with an analyst and an ingest token on an isolated network. Set `AEGISNET_LOAD_NETWORK` to select a custom stack. |
 | Detector evaluation | The seven committed D-004 fixtures and independent benign and heartbeat measurements informed the threshold decision. [Methods and results](evaluation.md#independent-d-004-threshold-comparison) |
 
+Version 2.1.1 followed on the same day with the incident queue on small screens. Its checks are the ones
+its pull request ran, and it has no table of its own.
+
 Verify a release download with `shasum -a 256 -c SHA256SUMS` from the directory containing both assets. The release points to the tested commit on `main`. [Release history](https://github.com/pchrysostomou/aegisnet/releases)
 
 ## Version 1.0.0
 
 Ticked below for **v1.0.0 (2026-09-06)**. Every box was checked against the repository at
-the commit being tagged, not from memory.
+the commit being tagged, not from memory. The numbers and the two disclaimers in §5 are from that day;
+[`STATUS.md`](STATUS.md) has the present ones, and the trackers that §2 speaks of are now in the
+[status log](history/status-log.md).
 
 ---
 
@@ -36,7 +64,9 @@ the commit being tagged, not from memory.
       they own. `docs/evaluation.md` §10 records both the original measurements and the
       post-release run on 2026-11-29, which passed all seven tests.
 
-The weekly **Load tests** workflow runs the full suite on a fresh runner. Before a new release, check its last successful run or dispatch it on the candidate branch.
+The **Load tests** workflow runs the full suite on a fresh runner, weekly for as long as the repository is
+active (GitHub stops schedules after 60 days without activity). Before a new release, dispatch it on the
+candidate branch.
 
 ## 2. The claims
 
@@ -91,13 +121,15 @@ and a `SECURITY.md` "not there yet" list naming two things that had shipped.
       | sort -u` and check each. This has bitten twice: Node 20 removal caught
       `actions/upload-artifact@v4` ten days before it would have broken, and only because an
       unrelated failure prompted the audit.
-- [x] Every action pinned to an exact release, not a moving major.
+- [x] Every action pinned to a release tag: the major one where the publisher moves it (`actions/*`,
+      `gitleaks-action`, `codeql-action`), an exact one otherwise.
 
 ## 5. The tag
 
-- [x] Version bumped in all three places that carry it: `backend/src/aegisnet/__init__.py`,
-      `backend/pyproject.toml`, `frontend/package.json`. No test pins the literal — the meta test
-      reads `APP_VERSION` — so a partial bump would not have failed anything. Check all three.
+- [x] Version bumped in all four places that carry it: `backend/src/aegisnet/__init__.py`,
+      `backend/pyproject.toml`, `backend/uv.lock` (`uv lock` writes it), `frontend/package.json`. No test
+      pins the literal — the meta test reads `APP_VERSION` — so a partial bump would not have failed
+      anything. Check all four.
 - [x] `CHANGELOG.md`'s `[Unreleased]` converted to a dated release heading.
 - [x] The two standing disclaimers survive the release and are still true: **detector accuracy on
       real traffic is unmeasured**, and **no outbound API call has ever been made from this
@@ -111,12 +143,13 @@ and a `SECURITY.md` "not there yet" list naming two things that had shipped.
 
 Worth writing down, because a checklist that reads as exhaustive is its own hazard.
 
-- **Accuracy.** Nothing here tests whether the detectors are any good on real traffic. §8 measures
-  them against data this repository generated; §9 is one lab run. A green release says the rules do
-  what their specifications say, not that the specifications are right.
+- **Accuracy.** Nothing here tests whether the detectors are any good on real traffic. §8 of the
+  [evaluation](evaluation.md) measures them against data this repository generated; §9 is one lab run and,
+  since v2.1, recorded traffic: benign captures, and malware for D-004 only. A green release says the rules
+  do what their specifications say, not that the specifications are right.
 - **The datastore images.** `postgres:16-alpine` and `redis:7-alpine` are scanned and *reported*,
   not gated. A HIGH finding there will print and will not stop a release (R-10).
-- **A tampered upstream tag.** Base images follow minor tags, so an image that changes to something
+- **A tampered upstream tag.** Base images follow tags, so an image that changes to something
   malicious but free of known CVEs passes every check here. That is what digest pinning would have
   covered, and R-10 records why it was not applied.
 - **Anything a single maintainer cannot see about their own work.** The claims audit above was run

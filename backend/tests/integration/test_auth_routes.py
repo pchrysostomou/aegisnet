@@ -113,7 +113,7 @@ def test_refresh_rotates_and_a_replayed_cookie_kills_the_chain(
     assert wiring.audit_actions().count("auth.refresh") == 1
 
 
-def test_logout_denies_the_access_token_and_revokes_the_refresh_chain(
+def test_logout_ends_the_session_for_both_of_its_tokens(
     client: TestClient, wiring: FakeWiring, ana: UserRecord
 ) -> None:
     login = _login(client)

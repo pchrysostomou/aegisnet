@@ -23,11 +23,22 @@ describe("explainAttempt", () => {
     expect(said(new ApiError(429, "rate_limited", "x"))).toContain("Wait a few minutes");
     expect(said(new ApiError(409, "conflict", "x"))).toContain("Reload the page");
     for (const error of [
-      new ApiError(500, "internal_error", "psycopg: relation x"),
       new ApiError(422, "validation_failed", "psycopg: relation x"),
       new TypeError("fetch failed"),
     ]) {
       expect(said(error)).toBe("The API could not be reached. Try again.");
     }
+  });
+
+  it("does not call an API that answered unreachable", () => {
+    for (const status of [500, 503]) {
+      const error = new ApiError(status, "internal_error", "psycopg: relation x");
+      expect(said(error)).toBe("AegisNet cannot do this right now. Try again in a moment.");
+    }
+  });
+
+  it("names the step that is missing after an update", () => {
+    const error = new ApiError(503, "database_not_migrated", "x");
+    expect(said(error)).toContain("Run make migrate");
   });
 });

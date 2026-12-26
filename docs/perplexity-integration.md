@@ -11,9 +11,9 @@ analyst sees it.
 
 ## What is sent
 
-One JSON evidence packet, built field by field by `domain/redaction`. It is an allow-list:
-a field is in it because somebody named it, and anything unclassified is dropped **and
-recorded**. In practice what goes out is arithmetic.
+One JSON evidence packet, built field by field by `domain/redaction`. It is an allow-list: a field is in
+it because somebody named it, and anything unclassified is dropped. The packet lists what it dropped while
+it is built, for the tests; nothing stores or shows that list. In practice what goes out is arithmetic.
 
 ```json
 {"case_number":"AEG-2026-0001","severity":5,"status":"new","distinct_rule_count":4,
@@ -43,10 +43,10 @@ A brief must arrive in the `InvestigationBrief` schema, and is admitted by `admi
 | Step | What happens | Recorded as |
 |---|---|---|
 | Shape | turned away: unknown fields, over-long text, a non-https citation, a citation id pointing at nothing, an action outside the vocabulary | `schema_rejected` |
-| Policy | turned away: a passage that **asks** for something no brief may ask for, such as blocking, scanning, switching a protection off, sending data out or closing the case unseen; a machine, rule or case number that was not in the packet; more than three sentences of the kind below, not counting advice that is only beside the point | `safety_rejected` |
+| Policy | turned away: a passage that **asks** for something no brief may ask for, such as blocking, scanning, switching a protection off, sending data out or closing the case unseen; a machine, rule or case number that was not in the packet; a summary of which nothing is left; more than three sentences of the kind below, not counting advice that is only beside the point | `safety_rejected` |
 | Policy | left out, sentence by sentence: an address, link, command or secret, a word to whoever reads it, what other teams would do, a sentence beside an action that is no advice, any language but English | a note in the limitations with the number of sentences |
-| Policy | marked, sentence by sentence: what **nobody told the model** (who owns an address, that somebody approved it, that the case is settled), a judgement that names no measurement, a number that is not in the packet and does not follow from it | `[UNVERIFIED]` inside the sentence |
-| Sources | a citation whose site is not in `BRIEF_SOURCE_DOMAINS` is dropped, and its claim is marked `UNVERIFIED` | |
+| Policy | marked, sentence by sentence: what **nobody told the model** (who owns an address, that somebody approved it, that the case is settled), a judgement that names no measurement, a number that is not in the packet and does not follow from it, a CVE, a technique or a group named in the summary or the limitations | `[UNVERIFIED]` inside the sentence |
+| Sources | a citation whose site is not in `BRIEF_SOURCE_DOMAINS` is dropped; an external claim that is left without a source is marked `UNVERIFIED` | in the log, as `brief_amended` |
 
 Recommendations are an **enum**, not prose: `investigate_host`, `review_with_asset_owner`,
 `check_baseline`, `collect_more_evidence`, `correlate_with_other_cases`, `monitor`,
@@ -83,13 +83,13 @@ PERPLEXITY_API_KEY=pplx-...
 | `PERPLEXITY_BASE_URL` | `https://api.perplexity.ai` | an allow-list of one host, https only |
 | `PERPLEXITY_MODEL` | `sonar` | |
 | `PERPLEXITY_TIMEOUT_SECONDS` | `30` | one call |
-| `PERPLEXITY_MAX_RETRIES` | `2` | retried only on 429 and 5xx, with jittered backoff |
+| `PERPLEXITY_MAX_RETRIES` | `2` | tried again after a 429, 500, 502, 503 or 504 and after a connection that failed or timed out, with jittered backoff |
 | `PERPLEXITY_MAX_TOKENS` | `1200` | the answer's size, and its cost |
-| `PERPLEXITY_MAX_RESPONSE_BYTES` | `262144` | checked before anything parses it |
-| `BRIEF_DAILY_BUDGET` | `50` | calls per UTC day across the whole deployment — the counter lives in Redis, so the API, the worker and the CLI spend from one number |
+| `PERPLEXITY_MAX_RESPONSE_BYTES` | `262144` | how much of an answer is read at all: past it the connection is closed and the brief fails |
+| `BRIEF_DAILY_BUDGET` | `50` | briefs asked of Perplexity per UTC day across the whole deployment, a retry not counted again; the counter lives in Redis, so the API and the CLI spend from one number |
 | `BRIEF_USER_DAILY_LIMIT` | `20` | asks per UTC day by one analyst. The budget above is one number for the deployment and therefore not a limit on anybody in particular; this is (T-3.4) |
 | `BRIEF_SOURCE_DOMAINS` | nine sites: MITRE ATT&CK, NIST CSRC, CISA, NCSC, ENISA, the RFC editor, IANA, the Suricata and Zeek manuals | where the model may search and what a brief may link to, each with everything below it; between 1 and 20 bare names, or the program does not start |
-| `BRIEF_INCIDENT_DAILY_LIMIT` | `10` | asks per UTC day about one case. Spent *before* the per-analyst one, so a loop on a single case cannot cost that analyst every other case they are working |
+| `BRIEF_INCIDENT_DAILY_LIMIT` | `10` | asks per UTC day about one case. Spent *before* the per-analyst one, so a loop on a single case cannot cost that analyst every other case they are working. Both hold for the API; `make brief` is bounded by the budget alone |
 
 There is no setting that disables certificate verification, and there will not be.
 
@@ -117,15 +117,20 @@ wrote it. A *real* failure is never replaced by the sample: `http_503` is record
 Every one of these is stored as a brief with `status: failed` and answered `201`, and leaves the
 incident completely usable:
 
-`disabled` · `unconfigured` · `budget_exhausted` · `http_401` and friends · a transport error
-(recorded by *type*, because an httpx exception carries the request and the request carries the
-key) · `malformed_json` · `malformed_brief` when the model answers in prose ·
-`response_too_large` · `schema_rejected` · `safety_rejected`.
+`budget_exhausted` · `budget_unavailable` when the counter in Redis cannot be reached · `http_401` and
+friends · a transport error (recorded by *type*, because an httpx exception carries the request and the
+request carries the key) · `malformed_json` · `no_content` · `malformed_brief` when the model answers in
+prose · `response_too_large` · `schema_rejected` · `safety_rejected`.
+
+With the feature off or without a key the sample is served instead; `disabled` and `unconfigured` are stored
+as failures only when that file is missing or cannot be read.
 
 ## Cost and caching
 
-The packet is content-addressed: an unchanged case is answered from cache and costs nothing.
-`temperature` is `0.0`, so the same case does not tell a different story on reload.
+The packet is content-addressed. While the API keeps running, an unchanged case is answered from its memory
+and costs nothing. A restart empties that memory, and every `make brief` starts with an empty one.
+`temperature` is `0.0`, which keeps two answers to one packet close to each other and does not promise that
+they are the same. Opening a case again asks nobody: the page shows the stored brief.
 
 ## Where a brief is read
 

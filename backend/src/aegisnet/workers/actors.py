@@ -19,7 +19,7 @@ from datetime import datetime
 from uuid import UUID
 
 import dramatiq
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aegisnet.adapters.db import engine as db_engine
 from aegisnet.adapters.db.asset_store import SqlAssetStore
@@ -44,8 +44,8 @@ from aegisnet.adapters.queue.names import (
     RUN_DETECTORS_ACTOR,
 )
 from aegisnet.config import Settings, get_settings
-from aegisnet.domain.enums import IngestStatus, SourceType
-from aegisnet.domain.ports import BatchSummary
+from aegisnet.domain.enums import IngestStatus
+from aegisnet.domain.ports import ImportedBatch
 from aegisnet.logging import get_logger
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.baseline_service import BaselineService
@@ -64,20 +64,16 @@ logger = get_logger(__name__)
 IMPORT_TIME_LIMIT_MS = 30 * 60 * 1000
 
 
-async def sweep_after(summary: BatchSummary, engine: AsyncEngine, settings: Settings) -> int:
+async def sweep_after(summary: ImportedBatch, settings: Settings) -> int:
     """Queue the post-ingest sweep for a completed batch; returns how many were queued."""
     if not settings.post_ingest_sweep or summary.status is not IngestStatus.complete:
-        return 0
-    if summary.source_type is not SourceType.suricata_eve or summary.counts.stored == 0:
         return 0
     queue = RedisDetectionQueue(dramatiq.get_broker())
 
     async def enqueue(start: datetime, end: datetime) -> str:
         return queue.enqueue_sweep(start, end)
 
-    intervals = await sweep_batch(
-        SqlEventReadStore(make_session_factory(engine)), summary.batch_id, enqueue
-    )
+    intervals = await sweep_batch(summary, enqueue)
     logger.info(
         "post_ingest_sweep_queued",
         extra={"batch_id": str(summary.batch_id), "sweeps": len(intervals)},
@@ -105,7 +101,7 @@ async def run_import(batch_id: UUID, dataset_id: str, source_label: str) -> None
                 "rejected": summary.counts.rejected,
             },
         )
-        await sweep_after(summary, engine, settings)
+        await sweep_after(summary, settings)
     finally:
         await db_engine.dispose(engine)
 
@@ -145,7 +141,7 @@ async def run_upload(batch_id: UUID, spool_name: str) -> None:
                 "rejected": summary.counts.rejected,
             },
         )
-        await sweep_after(summary, engine, settings)
+        await sweep_after(summary, settings)
     finally:
         await db_engine.dispose(engine)
 

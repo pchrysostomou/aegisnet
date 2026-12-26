@@ -3,6 +3,7 @@ auth service running end to end on them."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -19,9 +20,14 @@ from aegisnet.adapters.db.auth_store import (
     SqlUserStore,
 )
 from aegisnet.adapters.db.session import make_session_factory
-from aegisnet.domain.auth import RefreshReuseError, generate_token, hash_token
+from aegisnet.domain.auth import (
+    NotAuthenticatedError,
+    RefreshReuseError,
+    generate_token,
+    hash_token,
+)
 from aegisnet.domain.enums import ServiceTokenRole, UserRole
-from aegisnet.services.auth_service import AuthPolicy, AuthService
+from aegisnet.services.auth_service import AuthPolicy, AuthService, LoginOutcome
 from tests.fakes import TEST_HASHER, Clock, FakeDenylist
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
@@ -81,8 +87,10 @@ async def test_refresh_tokens_rotate_and_revoke_as_a_chain(stores: Stores) -> No
     assert await refresh.get_by_hash(hashes[0]) == first
     assert await refresh.get_by_hash(b"\x00" * 32) is None
     assert first.rotated_to is None and first.revoked_at is None
-    await refresh.rotate(first.id, second.id, T0 + timedelta(minutes=1))
-    await refresh.rotate(second.id, third.id, T0 + timedelta(minutes=2))
+    assert await refresh.rotate(first.id, second.id, T0 + timedelta(minutes=1))
+    assert await refresh.rotate(second.id, third.id, T0 + timedelta(minutes=2))
+    assert not await refresh.rotate(first.id, third.id, T0 + timedelta(minutes=2)), "spent"
+    assert [await refresh.is_open(token.id) for token in (first, second, third)] == [True] * 3
     rotated = await refresh.get_by_hash(hashes[0])
     assert rotated is not None and rotated.rotated_to == second.id
     assert rotated.revoked_at == T0 + timedelta(minutes=1)
@@ -92,6 +100,32 @@ async def test_refresh_tokens_rotate_and_revoke_as_a_chain(stores: Stores) -> No
     assert tail is not None and tail.revoked_at == T0 + timedelta(minutes=3)
     assert await refresh.revoke_chain(first.id, T0 + timedelta(minutes=4)) == 0
     assert await refresh.revoke_chain(uuid4(), T0) == 0
+    assert [await refresh.is_open(token.id) for token in (first, second, third)] == [False] * 3
+    assert not await refresh.is_open(uuid4())
+
+
+async def test_signing_out_waits_for_a_renewal_that_is_under_way(
+    stores: Stores, app_engine: AsyncEngine
+) -> None:
+    """The token that the renewal is about to hand out belongs to the session that is ending."""
+    users, refresh, _ = stores
+    user = await users.create("ana@example.test", "Ana", "$argon2id$x", UserRole.viewer, T0)
+    expires = T0 + timedelta(days=14)
+    old, new = [
+        await refresh.create(user.id, generate_token()[1], T0, expires, None, None, 0)
+        for _ in range(2)
+    ]
+    async with app_engine.connect() as renewal:
+        await renewal.execute(
+            text("UPDATE refresh_tokens SET rotated_to = :new, revoked_at = :now WHERE id = :old"),
+            {"new": new.id, "old": old.id, "now": T0},
+        )
+        signing_out = asyncio.create_task(refresh.revoke_chain(old.id, T0))
+        await asyncio.sleep(0.2)
+        assert not signing_out.done()
+        await renewal.commit()
+    assert await signing_out == 1
+    assert not await refresh.is_open(new.id)
 
 
 async def test_service_tokens_are_unique_by_name_and_track_use_and_revocation(
@@ -123,10 +157,9 @@ async def test_service_tokens_are_unique_by_name_and_track_use_and_revocation(
     assert plaintext not in repr(listed)
 
 
-async def test_the_auth_service_runs_end_to_end_on_the_sql_stores(stores: Stores) -> None:
+def _auth(stores: Stores, clock: Clock) -> AuthService:
     users, refresh, service = stores
-    clock = Clock(T0)
-    auth = AuthService(
+    return AuthService(
         users,
         refresh,
         service,
@@ -144,6 +177,27 @@ async def test_the_auth_service_runs_end_to_end_on_the_sql_stores(stores: Stores
         clock=clock,
         hasher=TEST_HASHER,
     )
+
+
+async def test_of_many_uses_of_one_refresh_token_at_once_one_counts(stores: Stores) -> None:
+    auth = _auth(stores, Clock(T0))
+    await auth.register_user("ana@example.test", "Ana", "correct horse battery", UserRole.viewer)
+    first = await auth.login("ana@example.test", "correct horse battery", ip=None, user_agent=None)
+    assert isinstance(first, LoginOutcome)
+    outcomes = await asyncio.gather(
+        *(auth.refresh(first.refresh_token, ip=None, user_agent=None) for _ in range(6)),
+        return_exceptions=True,
+    )
+    renewed = [outcome for outcome in outcomes if isinstance(outcome, LoginOutcome)]
+    assert len(renewed) == 1
+    assert sum(isinstance(outcome, RefreshReuseError) for outcome in outcomes) == 5
+    with pytest.raises(NotAuthenticatedError):  # five replays, so nobody keeps the session
+        await auth.authenticate_access(renewed[0].access_token)
+
+
+async def test_the_auth_service_runs_end_to_end_on_the_sql_stores(stores: Stores) -> None:
+    clock = Clock(T0)
+    auth = _auth(stores, clock)
     user = await auth.register_user(
         "root@example.test", "Root", "correct horse battery", UserRole.admin
     )

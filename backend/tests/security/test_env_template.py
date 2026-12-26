@@ -35,7 +35,7 @@ def test_every_secret_variable_is_a_placeholder() -> None:
 
 
 def test_no_assignment_has_a_trailing_comment() -> None:
-    """Compose env_file keeps a trailing `# comment` as part of the value."""
+    """Compose drops one, but `docker run --env-file` keeps it as part of the value."""
     for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
         if line and not line.startswith("#"):
             assert "#" not in line, line

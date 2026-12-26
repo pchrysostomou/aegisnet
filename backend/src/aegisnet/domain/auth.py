@@ -108,8 +108,8 @@ class Principal:
     role: str
     permissions: frozenset[Permission]
     email: str | None = None
-    token_id: str | None = None
-    """The access token's ``jti`` for users; lets logout deny it for its remaining life."""
+    session_id: UUID | None = None
+    """The stored session a user's access token belongs to; what signing out ends."""
 
     @property
     def subject(self) -> str:
@@ -120,7 +120,7 @@ class Principal:
 
 
 def principal_for_user(
-    user_id: UUID, role: UserRole, email: str, token_id: str | None = None
+    user_id: UUID, role: UserRole, email: str, session_id: UUID | None = None
 ) -> Principal:
     return Principal(
         kind=PrincipalKind.user,
@@ -128,7 +128,7 @@ def principal_for_user(
         role=role.value,
         permissions=ROLE_PERMISSIONS[role.value],
         email=email,
-        token_id=token_id,
+        session_id=session_id,
     )
 
 

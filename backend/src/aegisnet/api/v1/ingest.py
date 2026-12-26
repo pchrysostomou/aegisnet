@@ -10,13 +10,14 @@ by bytes per hour, and every batch creation is audited (T-1.8).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
 from starlette.datastructures import UploadFile
 
 from aegisnet.adapters.files.spool import SpoolTooLargeError
@@ -48,8 +49,11 @@ from aegisnet.domain.auth import Permission, Principal, PrincipalKind
 from aegisnet.domain.enums import AuditResult, IngestMethod, IngestStatus, SourceType
 from aegisnet.domain.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from aegisnet.domain.ports import BatchFilter, BatchProvenance
+from aegisnet.logging import get_logger
 from aegisnet.services.ingest_service import provenance_for
 from aegisnet.services.schedule import sweep_batch
+
+logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/v1/ingest", tags=["ingest"])
 
@@ -217,12 +221,15 @@ async def _upload(
         finally:
             svc.spool.remove(name)
         sweeps: list[tuple[datetime, datetime]] = []
-        if (
-            source_type is SourceType.suricata_eve
-            and settings.post_ingest_sweep
-            and summary.counts.stored
-        ):
-            sweeps = await sweep_batch(svc.detection, summary.batch_id, svc.enqueue_sweep)
+        if settings.post_ingest_sweep:
+            try:
+                sweeps = await sweep_batch(summary, svc.enqueue_sweep)
+            except RedisError:
+                # The events are stored, so the upload is not a failure and a second one would
+                # only find duplicates. The audit entry says that no sweep was queued.
+                logger.error(
+                    "post_ingest_sweep_not_queued", extra={"batch_id": str(summary.batch_id)}
+                )
         await svc.audit.record(
             "ingest.batch_created",
             target_type="ingest_batch",
@@ -245,26 +252,26 @@ async def _upload(
         )
         return JSONResponse(BatchOut.from_summary(summary).model_dump(mode="json"))
 
-    batch_id = await svc.ingest.open_batch(provenance)
     try:
-        await svc.enqueue_upload(batch_id, name, source_label)
+        batch_id = await svc.ingest.open_batch(provenance)
+        await svc.audit.record(
+            "ingest.batch_created",
+            target_type="ingest_batch",
+            target_id=str(batch_id),
+            detail={
+                "mode": "async",
+                "method": method.value,
+                "source_label": source_label,
+                "bytes": size,
+            },
+            principal=principal,
+            actor_ip=ip,
+            correlation_id=correlation_id(),
+        )
+        await _hand_over(svc, batch_id, svc.enqueue_upload(batch_id, name, source_label))
     except Exception:
         svc.spool.remove(name)
         raise
-    await svc.audit.record(
-        "ingest.batch_created",
-        target_type="ingest_batch",
-        target_id=str(batch_id),
-        detail={
-            "mode": "async",
-            "method": method.value,
-            "source_label": source_label,
-            "bytes": size,
-        },
-        principal=principal,
-        actor_ip=ip,
-        correlation_id=correlation_id(),
-    )
     accepted = IngestAccepted(
         batch_id=batch_id,
         bytes_received=size,
@@ -272,6 +279,15 @@ async def _upload(
         poll_url=f"/api/v1/ingest/batches/{batch_id}",
     )
     return JSONResponse(accepted.model_dump(mode="json"), status_code=status.HTTP_202_ACCEPTED)
+
+
+async def _hand_over(svc: AppServices, batch_id: UUID, queued: Awaitable[str]) -> None:
+    """Give a batch to the worker, or close it if the worker cannot be told."""
+    try:
+        await queued
+    except Exception:
+        await svc.ingest.abandon(batch_id)
+        raise
 
 
 @router.post(
@@ -293,7 +309,6 @@ async def import_dataset(
         resolved, body.source_label, actor_user_id=actor_user_id, actor_token_id=actor_token_id
     )
     batch_id = await svc.ingest.open_batch(provenance)
-    await svc.enqueue_import(batch_id, body.dataset_id, body.source_label)
     await svc.audit.record(
         "ingest.import_requested",
         target_type="ingest_batch",
@@ -302,6 +317,9 @@ async def import_dataset(
         principal=principal,
         actor_ip=client_ip(request),
         correlation_id=correlation_id(),
+    )
+    await _hand_over(
+        svc, batch_id, svc.enqueue_import(batch_id, body.dataset_id, body.source_label)
     )
     return IngestAccepted(
         batch_id=batch_id,

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import Any, Final, Protocol
 from uuid import UUID
@@ -83,6 +83,19 @@ class BatchSummary:
     started_at: datetime
     finished_at: datetime | None
     source_type: SourceType = SourceType.suricata_eve
+
+
+@dataclass(frozen=True, slots=True)
+class ImportedBatch(BatchSummary):
+    """A batch as the import that has just read its file knows it."""
+
+    covers: tuple[datetime, datetime] | None = None
+    """The first and the last event time among the good lines, new or already stored."""
+
+    @classmethod
+    def of(cls, batch: BatchSummary, covers: tuple[datetime, datetime] | None) -> ImportedBatch:
+        known = {item.name: getattr(batch, item.name) for item in fields(batch)}
+        return cls(**known, covers=covers)
 
 
 @dataclass(frozen=True, slots=True)
@@ -785,11 +798,6 @@ class EventWindowStore(Protocol):
         ``max_events`` of them; the flag says whether the cap cut the window short."""
         ...
 
-    async def batch_span(self, batch_id: UUID) -> tuple[datetime, datetime] | None:
-        """``(min, max)`` event time of the batch's stored events, ``None`` when it stored
-        nothing; the post-ingest sweep covers exactly this span (ADR-020)."""
-        ...
-
 
 # ---------------------------------------------------------------- users, tokens (FR-10)
 
@@ -839,6 +847,14 @@ class UserStore(Protocol):
 
     async def unlock(self, email: str, now: datetime) -> UserRecord | None:
         """Clear the account lock and append its operator audit entry atomically."""
+        ...
+
+    async def change(
+        self, email: str, now: datetime, *, role: UserRole | None, active: bool | None
+    ) -> UserRecord | None:
+        """The operator's: another role, or the account closed or reopened, with its audit entry.
+        Closing it also ends every session and any reset code, so reopening it brings none of them
+        back. ``None`` when there is no such user."""
         ...
 
     async def record_success(self, user_id: UUID, now: datetime) -> None:
@@ -928,12 +944,18 @@ class RefreshTokenStore(Protocol):
 
     async def get_by_hash(self, token_hash: bytes) -> RefreshTokenRecord | None: ...
 
-    async def rotate(self, old_id: UUID, new_id: UUID, now: datetime) -> None:
-        """Mark ``old_id`` rotated to ``new_id`` and revoked."""
+    async def rotate(self, old_id: UUID, new_id: UUID, now: datetime) -> bool:
+        """Mark ``old_id`` rotated to ``new_id`` and revoked. False, with nothing changed, when it
+        was spent or revoked already: of two uses at the same moment only one gets it."""
         ...
 
     async def revoke_chain(self, token_id: UUID, now: datetime) -> int:
         """Revoke ``token_id`` and every token it was rotated into. Returns how many."""
+        ...
+
+    async def is_open(self, token_id: UUID) -> bool:
+        """Whether the session that ``token_id`` began or carried on is still going: the token it
+        ends in has not been revoked. False for a token that does not exist."""
         ...
 
 
@@ -1033,6 +1055,8 @@ class RateLimiter(Protocol):
 
 
 class TokenDenylist(Protocol):
+    """Sign-in challenges that have been used, so that none starts a second session."""
+
     async def add(self, token_id: str, ttl_seconds: int) -> None: ...
 
     async def contains(self, token_id: str) -> bool: ...

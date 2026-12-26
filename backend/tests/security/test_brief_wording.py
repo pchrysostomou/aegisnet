@@ -659,7 +659,8 @@ def test_sentences_too_short_to_tell_are_read_together() -> None:
     ],
 )
 def test_short_and_technical_sentences_are_still_english(text: str) -> None:
-    assert read(text, Voice.account) == Reading(text)
+    """As a claim, because one of them names a technique, and that takes a source."""
+    assert read(text, Voice.account, sourced=True) == Reading(text)
 
 
 @pytest.mark.parametrize(

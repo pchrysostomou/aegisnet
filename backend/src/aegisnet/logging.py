@@ -24,10 +24,14 @@ import re
 import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from traceback import walk_tb
+from types import TracebackType
 from typing import Any, Final
 
 REDACTED: Final = "***REDACTED***"
 MAX_VALUE_CHARS: Final = 512
+MAX_STEPS: Final = 12
+"""How much of the way an exception came is logged; the end of it, where the fault is."""
 
 # Every C0 and C1 control character except tab (0x09). LF and CR are stripped
 # deliberately: the log format is one JSON object per line, so a literal newline inside a
@@ -128,6 +132,17 @@ class SecretScrubber(logging.Filter):
         return True
 
 
+def _way(trace: TracebackType | None) -> list[str]:
+    """The lines of this package that an exception passed through, and the one that raised it. By
+    module and not by file, so no path is in it."""
+    steps = [
+        (str(frame.f_globals.get("__name__")), line, frame.f_code.co_name)
+        for frame, line in walk_tb(trace)
+    ]
+    ours = [step for step in steps[:-1] if step[0].startswith("aegisnet.")] + steps[-1:]
+    return [f"{module}:{line} {function}" for module, line, function in ours[-MAX_STEPS:]]
+
+
 class JsonFormatter(logging.Formatter):
     """Emits one JSON object per record. No secret, no raw untrusted text."""
 
@@ -152,11 +167,11 @@ class JsonFormatter(logging.Formatter):
             payload[key] = safe_value(value)
 
         if record.exc_info:
-            # Exception type only. Tracebacks are useful locally but must not become a
-            # structured field that could be forwarded anywhere. Uvicorn still prints the
-            # traceback to stderr in development.
-            exc_type = record.exc_info[0]
+            # The type and the way it came, which is what finds a fault. Never the message: an
+            # exception may quote what it was given, and that can be anybody's text.
+            exc_type, _, trace = record.exc_info
             payload["exception"] = exc_type.__name__ if exc_type else "UnknownException"
+            payload["raised_at"] = _way(trace)
 
         return self._scrubber.scrub_text(json.dumps(payload, default=str, ensure_ascii=False))
 

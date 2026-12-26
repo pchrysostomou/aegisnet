@@ -2,6 +2,7 @@
 
 ``sweep(start, end)`` loads the interval's events once, bounded, then runs every
 registered rule over its own grid of ``window_seconds`` buckets sliced from that load.
+An interval that holds more than the bound is swept in halves, down to single hours.
 Each rule's outcome is one ``detector_runs`` row; a rule that raises is recorded as
 ``error`` and never stops the others. Alerts get their severity here, where the asset
 inventory is reachable, with the rationale that reproduces it, and are handed to the store
@@ -11,6 +12,7 @@ under their ``dedup_key``, so sweeping the same interval twice creates nothing n
 from __future__ import annotations
 
 import bisect
+import math
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -57,6 +59,9 @@ from aegisnet.services.asset_service import AssetService
 logger = get_logger(__name__)
 
 MAX_RUNS_LISTED = 200
+
+
+HOUR_SECONDS = 3600
 
 
 class SweepError(ValueError):
@@ -189,8 +194,33 @@ class DetectionService:
 
     async def sweep(self, start: datetime, end: datetime) -> SweepOutcome:
         validate_interval(start, end)
-        rules = await self.sync_rules()
+        return await self._sweep(start, end, await self.sync_rules())
+
+    def _halves(self, start: datetime, end: datetime) -> tuple[tuple[datetime, datetime], ...]:
+        """Two shorter intervals that together find what this one would. They meet on an hour where
+        a window of every rule begins, so no rule sees one of its windows cut in two. There are
+        none when no such hour lies between the ends."""
+        windows = (detector.spec.window_seconds for detector in self._detectors)
+        step = math.lcm(HOUR_SECONDS, *windows)
+        middle = window_bucket(start + (end - start) / 2, step)
+        if middle <= start:
+            middle = window_bucket(start, step) + timedelta(seconds=step)
+        return ((start, middle), (middle, end)) if start < middle < end else ()
+
+    async def _sweep(
+        self, start: datetime, end: datetime, rules: Mapping[str, RuleRecord]
+    ) -> SweepOutcome:
         events, truncated = await self._events.load(start, end, max_events=self._max_events)
+        if truncated and (halves := self._halves(start, end)):
+            del events  # as many as one sweep may hold, and each half loads its own
+            parts = [await self._sweep(*half, rules) for half in halves]
+            return SweepOutcome(
+                start,
+                end,
+                sum(part.events_examined for part in parts),
+                any(part.truncated for part in parts),
+                tuple(run for part in parts for run in part.runs),
+            )
         times = [event.event_time for event in events]
         baselines = await self._baselines_for(events) if not truncated else {}
         runs: list[DetectorRunRecord] = []
@@ -336,10 +366,6 @@ class DetectionService:
         )
 
     # ---------------------------------------------------------------- reads
-    async def batch_span(self, batch_id: UUID) -> tuple[datetime, datetime] | None:
-        """The event-time span a completed batch covers, for the post-ingest sweep."""
-        return await self._events.batch_span(batch_id)
-
     async def list_alerts(self, query: AlertFilter) -> Page[AlertRecord]:
         check_limit(query.limit)
         if query.cursor is not None:

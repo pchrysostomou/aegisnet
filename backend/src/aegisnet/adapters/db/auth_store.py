@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from aegisnet.adapters.db.models import (
     AuditLog,
@@ -53,7 +54,7 @@ def _user(row: User) -> UserRecord:
     )
 
 
-def _by_operator(row: User, action: str, now: datetime) -> AuditLog:
+def _by_operator(row: User, action: str, now: datetime, **detail: object) -> AuditLog:
     """The audit entry for a change made from the operator CLI. It is added to the transaction
     that makes the change, so neither can exist without the other."""
     return AuditLog(
@@ -62,7 +63,7 @@ def _by_operator(row: User, action: str, now: datetime) -> AuditLog:
         target_type="user",
         target_id=str(row.id),
         result=AuditResult.success,
-        detail={"via": "cli"},
+        detail={"via": "cli", **detail},
     )
 
 
@@ -173,6 +174,27 @@ class SqlUserStore:
             if row is None:
                 return None
             session.add(_by_operator(row, "user.unlocked", now))
+            return _user(row)
+
+    async def change(
+        self, email: str, now: datetime, *, role: UserRole | None, active: bool | None
+    ) -> UserRecord | None:
+        values: dict[str, object] = {"updated_at": now}
+        if role is not None:
+            values["role"] = role
+        if active is not None:
+            values["is_active"] = active
+        if active is False:
+            values["session_epoch"] = User.session_epoch + 1
+        statement = update(User).where(User.email == email).values(**values).returning(User)
+        async with self._sessions() as session, session.begin():
+            row = (await session.scalars(statement)).one_or_none()
+            if row is None:
+                return None
+            if active is False:
+                await _spend_all(session, PasswordReset, row.id, now)
+            now_is = {"role": row.role.value, "is_active": row.is_active}
+            session.add(_by_operator(row, "user.changed", now, **now_is))
             return _user(row)
 
     async def record_success(self, user_id: UUID, now: datetime) -> None:
@@ -412,13 +434,15 @@ class SqlRefreshTokenStore:
             ).scalar_one_or_none()
             return None if row is None else _refresh(row)
 
-    async def rotate(self, old_id: UUID, new_id: UUID, now: datetime) -> None:
+    async def rotate(self, old_id: UUID, new_id: UUID, now: datetime) -> bool:
+        statement = (
+            update(RefreshToken)
+            .where(RefreshToken.id == old_id, RefreshToken.revoked_at.is_(None))
+            .values(rotated_to=new_id, revoked_at=now)
+            .returning(RefreshToken.id)
+        )
         async with self._sessions() as session, session.begin():
-            await session.execute(
-                update(RefreshToken)
-                .where(RefreshToken.id == old_id)
-                .values(rotated_to=new_id, revoked_at=now)
-            )
+            return (await session.execute(statement)).scalar_one_or_none() is not None
 
     async def revoke_chain(self, token_id: UUID, now: datetime) -> int:
         revoked = 0
@@ -427,7 +451,8 @@ class SqlRefreshTokenStore:
             seen: set[UUID] = set()
             while current is not None and current not in seen:
                 seen.add(current)
-                row = await session.get(RefreshToken, current)
+                # Locked, so that a rotation under way is waited for and its new token found.
+                row = await session.get(RefreshToken, current, with_for_update=True)
                 if row is None:
                     break
                 if row.revoked_at is None:
@@ -435,6 +460,24 @@ class SqlRefreshTokenStore:
                     revoked += 1
                 current = row.rotated_to
         return revoked
+
+    async def is_open(self, token_id: UUID) -> bool:
+        chain = (
+            select(RefreshToken.id, RefreshToken.rotated_to, RefreshToken.revoked_at)
+            .where(RefreshToken.id == token_id)
+            .cte("chain", recursive=True)
+        )
+        later = aliased(RefreshToken)
+        chain = chain.union(
+            select(later.id, later.rotated_to, later.revoked_at).where(
+                later.id == chain.c.rotated_to
+            )
+        )
+        statement = select(chain.c.id).where(
+            chain.c.rotated_to.is_(None), chain.c.revoked_at.is_(None)
+        )
+        async with self._sessions() as session:
+            return (await session.execute(statement)).first() is not None
 
 
 class SqlServiceTokenStore:

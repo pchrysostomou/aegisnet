@@ -6,6 +6,8 @@ import pytest
 
 from aegisnet.domain.text import plain, written_out
 
+pytestmark = pytest.mark.unit
+
 
 def tags(text: str) -> str:
     """``text`` in the letters nobody sees."""

@@ -85,7 +85,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
         <table className="queue-table">
           <caption>
             {page.items.length} case{page.items.length === 1 ? "" : "s"}
-            {page.next_cursor || filters.cursor ? " on this page" : ""} · newest activity first
+            {page.next_cursor || filters.cursor ? " on this page" : ""} · newest case first
           </caption>
           <thead>
             <tr>

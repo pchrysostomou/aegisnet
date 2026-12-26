@@ -37,21 +37,22 @@ A series of connections is a beacon when it passes one of three tests, tried in 
 
 1. **`regular`.** The gaps deviate by at most 15 %, as before, or at least 80 % of them lie within
    15 % of the *median* gap. A missed beat moves the median not at all.
-2. **`regular_pairs`.** The same, over every second gap, with the bound divided by √2. Two
-   independent gaps added together vary by less than either did, so without the division a pair
-   would quietly be allowed more jitter than a single gap.
+2. **`regular_pairs`.** The same, for the time from each connection to the next but one, with the
+   bound divided by √2. Two independent gaps added together vary by less than either did, so without
+   the division a pair would quietly be allowed more jitter than a single gap.
 3. **`steady_rate`.** Half an hour or more in which every five-minute slot holds connections,
    twenty or more on average, and the count varies by at most 25 % between slots.
 
 The alert says which test it passed, and its confidence is lowest for the third.
-[`docs/detection-rules.md`](../detection-rules.md#d-004-periodic-beaconing--implemented-version-2)
+[`docs/detection-rules.md`](../detection-rules.md#d-004-periodic-beaconing)
 has the full specification.
 
 ### The rule was fixed before it was judged
 
 The three captures that showed the problem were used to design the solution, so they cannot also
-prove it. The rule, the measuring tool and four criteria were committed (`b822538`) before any
-other capture was scored:
+prove it. The rule and the measuring tool were committed (`b822538`) before any other capture was
+scored. The four criteria were written down at the same time but committed only with the results
+(`d4129c4`), so the history shows the first and not the second:
 
 | Adopt version 2 only if, on captures the project had never used | Result |
 |---|---|

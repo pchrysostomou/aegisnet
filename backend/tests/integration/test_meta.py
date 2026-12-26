@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,8 +20,9 @@ REAL = "production-grade-secret-0123456789"
 
 
 @pytest.fixture
-def production_wiring(tmp_path: object) -> FakeWiring:
+def production_wiring(tmp_path: Path) -> FakeWiring:
     settings = make_settings(
+        spool_dir=tmp_path / "spool",
         env=Environment.production,
         secret_key=REAL,
         postgres_app_password=REAL,

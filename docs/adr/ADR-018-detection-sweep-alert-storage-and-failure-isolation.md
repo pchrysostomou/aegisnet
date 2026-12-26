@@ -18,6 +18,8 @@ M2, ARCHITECTURE §7).
    interval's events through `EventWindowStore.load` (oldest first, no payload, at most
    `MAX_WINDOW_EVENTS`) exactly once, then slices them in memory. If the cap cuts the load short,
    every rule is recorded as `skipped` with the reason rather than run over a partial picture.
+   *(Amended in v2.2.0: a longer interval is first swept in halves, which meet on an hour where a
+   window of every rule begins. Only an hour that is over the cap on its own is skipped.)*
 2. **Each rule sees its own grid.** The interval is split into buckets of the rule's
    `window_seconds`, aligned with `window_bucket`, so the `dedup_key` a result carries does not
    depend on where the operator's interval happened to begin: sweeping 10:03–10:17 and 10:00–10:20

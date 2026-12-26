@@ -106,6 +106,28 @@ def test_calling_something_observed_does_not_make_it_come_from_the_packet(text: 
     assert claimed(text).has_unverified is True
 
 
+@pytest.mark.parametrize("place", ["summary", "limitations"])
+@pytest.mark.parametrize("name", ["CVE-2024-3400", "T1071.004", "APT29", "UNC 3886"])
+def test_a_name_from_outside_is_marked_wherever_no_source_can_stand_behind_it(
+    place: str, name: str
+) -> None:
+    """A claim can cite a source for it. The summary and the limitations cannot."""
+    text = f"asset-A sent 2 GB. The pattern fits {name}."
+    brief = admit({"summary": "asset-A sent 2 GB.", place: text}).brief
+    assert getattr(brief, place) == f"asset-A sent 2 GB. The pattern fits {name} {MARK}."
+    assert brief.has_unverified is True
+
+
+def test_a_source_behind_a_claim_is_enough_for_the_name_in_it() -> None:
+    page = {"id": 1, "url": "https://attack.mitre.org/techniques/T1071/", "title": "T1071"}
+    claim = {"text": "The pattern fits T1071.", "kind": "observed", "citations": [1]}
+    document = {"summary": "asset-A sent 2 GB.", "claims": [claim], "citations": [page]}
+    (shown,) = admit(document).brief.claims
+    assert shown.verified and MARK not in shown.text
+    (unlisted,) = admit(document, sources=["cisa.gov"]).brief.claims
+    assert unlisted.citations == [] and not unlisted.verified
+
+
 def test_what_goes_beyond_the_packet_is_called_a_reading() -> None:
     """Most of what an honest brief calls observed says a little more than the packet does. A mark
     behind all of that would be read by nobody."""

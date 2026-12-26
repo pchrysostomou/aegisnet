@@ -28,7 +28,7 @@ from aegisnet.api.deps import (
 from aegisnet.api.schemas import BriefOut
 from aegisnet.domain.auth import Permission, Principal, PrincipalKind
 from aegisnet.domain.enums import AuditResult, BriefStatus
-from aegisnet.services.brief_service import BriefIncidentNotFoundError
+from aegisnet.services.brief_service import BriefIncidentNotFoundError, audited
 
 DAY_SECONDS: Final = 24 * 60 * 60
 """The limiter's window index is `int(now // window_seconds)`, so at a day it *is* the UTC
@@ -120,16 +120,7 @@ async def generate_brief(
         result=(
             AuditResult.success if record.status is BriefStatus.complete else AuditResult.error
         ),
-        # The packet hash, not the packet: this records *which* question was asked, and the
-        # question itself is reconstructible from the case.
-        detail={
-            "version": record.version,
-            "status": record.status.value,
-            "source": record.source.value,
-            "packet_hash": record.packet_hash,
-            "has_unverified": record.has_unverified,
-            **({"reason": record.failure_reason} if record.failure_reason else {}),
-        },
+        detail=audited(record),
         principal=principal,
         actor_ip=client_ip(request),
         correlation_id=correlation_id(),

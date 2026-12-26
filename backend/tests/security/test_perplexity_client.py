@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -372,17 +373,66 @@ async def test_a_response_that_is_not_json_fails_gracefully() -> None:
     assert refused.value.reason == "malformed_json"
 
 
-async def test_an_enormous_response_is_not_parsed(caplog: pytest.LogCaptureFixture) -> None:
-    """T-4.5: the cap is checked against the bytes before anything tries to read them."""
-    huge = httpx.Response(200, content=b'{"choices":[]}' + b" " * 5000)
-    tight = PerplexityClient(
-        settings(perplexity_max_response_bytes=2048),
-        transport=transport_returning(huge),
-        sleep=_no_sleep,
+class Endless(httpx.AsyncByteStream):
+    """A body with no end in sight, that counts what was taken of it."""
+
+    def __init__(self) -> None:
+        self.taken = 0
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        while self.taken < 1024 * 1024:
+            self.taken += 1024
+            yield b" " * 1024
+        raise AssertionError("nobody stopped reading")
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def test_an_answer_without_end_is_given_up_at_the_cap() -> None:
+    """T-4.5: the cap is on what is received. Looking at the length afterwards would be too late,
+    because the memory has been spent by then."""
+    endless = Endless()
+    sent: list[httpx.Request] = []
+    tight = client(
+        httpx.Response(200, stream=endless), record=sent, perplexity_max_response_bytes=4096
     )
     with pytest.raises(BriefUnavailableError) as refused:
         await tight.brief(PACKET)
     assert refused.value.reason == "response_too_large"
+    assert endless.taken == 5120, "one piece past the cap, and not another"
+    assert endless.closed
+    # Compressed, five kilobytes could be five megabytes.
+    assert sent[0].headers["accept-encoding"] == "identity"
+    assert len(sent) == 1, "asking again would only be told the same"
+
+
+async def test_the_body_of_a_refusal_is_not_received_at_all() -> None:
+    endless = Endless()
+    with pytest.raises(BriefUnavailableError) as refused:
+        await client(httpx.Response(403, stream=endless)).brief(PACKET)
+    assert refused.value.reason == "http_403"
+    assert endless.taken == 0 and endless.closed
+
+
+async def test_an_answer_of_exactly_the_cap_is_read() -> None:
+    body = json.dumps(fixture("good")).encode()
+    exact = client(httpx.Response(200, content=body), perplexity_max_response_bytes=len(body))
+    assert (await exact.brief(PACKET)).brief.summary
+
+
+async def test_an_answer_that_breaks_off_is_asked_for_again() -> None:
+    class Broken(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b'{"choices":'
+            raise httpx.ReadError("gone")
+
+    sent: list[httpx.Request] = []
+    result = await client(
+        httpx.Response(200, stream=Broken()), ok(fixture("good")), record=sent
+    ).brief(PACKET)
+    assert result.brief.summary and len(sent) == 2
 
 
 async def test_a_model_that_answers_in_prose_is_refused() -> None:

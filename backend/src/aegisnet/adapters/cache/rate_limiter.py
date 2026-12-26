@@ -1,4 +1,4 @@
-"""Redis-backed rate limiting and access-token denylist (FR-10.4, T-2.4).
+"""Redis-backed rate limiting, and the list of sign-in challenges already used (FR-10.4, T-2.4).
 
 Fixed windows: one counter per (name, subject, window index), incremented atomically and
 given the window's TTL on first use. Simple, cheap, and honest about its edge: a burst

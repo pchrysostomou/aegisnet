@@ -16,9 +16,13 @@ from typing import Any, Final
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as NoFreeConnectionError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from aegisnet.adapters.db.engine import DatabaseUnreachableError, not_migrated
 from aegisnet.adapters.files.registry import (
     ChecksumMismatchError,
     DatasetNotFoundError,
@@ -26,7 +30,7 @@ from aegisnet.adapters.files.registry import (
     UnsafeDatasetPathError,
 )
 from aegisnet.adapters.files.spool import SpoolTooLargeError
-from aegisnet.api.deps import RateLimitedError, client_ip, correlation_id
+from aegisnet.api.deps import CORRELATION_HEADER, RateLimitedError, client_ip, correlation_id
 from aegisnet.api.v1.briefs import BriefNotFoundError
 from aegisnet.domain.assets import (
     AssetNotFoundError,
@@ -55,6 +59,7 @@ from aegisnet.services.event_read_service import EventNotFoundError, EventQueryE
 from aegisnet.services.incident_service import IncidentNotFoundError
 from aegisnet.services.ingest_service import BatchNotFoundError, IngestLimitExceededError
 from aegisnet.services.report_service import ReportIncidentNotFoundError
+from aegisnet.version import schema_revision
 
 logger = get_logger(__name__)
 
@@ -160,28 +165,37 @@ STATEMENT_TIMEOUT_SQLSTATE: Final = "57014"
 
 
 async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    """A statement the database gave up on is a `503`, not a `500`.
+    """A statement the database gave up on is a `503`, not a `500`, and so is one whose
+    connection was lost, or that found the tables of another version.
 
-    Only the cancellation is treated this way; every other driver error keeps the generic
-    500 path, delegated to explicitly rather than re-raised so nothing depends on middleware
-    ordering. The distinction is worth drawing because the two mean different things to an
-    operator: a cancelled statement is a query that asked for too much, and retrying a smaller
-    one is a sensible next step, which `service_unavailable` and `Retry-After` say.
+    Every other driver error keeps the generic 500 path, delegated to explicitly rather than
+    re-raised so nothing depends on middleware ordering. The distinction is worth drawing
+    because each means something else to the caller: a cancelled statement is a query that asked
+    for too much, so a narrower one may work; a lost connection says to send the same one again;
+    missing tables wait for whoever runs AegisNet; and anything else is a fault that no
+    repetition will cure.
 
     Nothing about the statement reaches the response or the log line. The engine is built with
     `hide_parameters=True`, so the bound values are not in the exception's string form either.
     """
+    if getattr(exc, "connection_invalidated", False):
+        return await unreachable_handler(request, exc)
+    if not_migrated(exc):
+        logger.error(
+            "database_not_migrated",
+            extra={**_where(request), "expected": schema_revision(), "remedy": "make migrate"},
+            exc_info=exc,
+        )
+        return _respond(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "database_not_migrated",
+            "The database does not have this version's tables yet.",
+            headers={"Retry-After": "30"},
+        )
     sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
     if sqlstate != STATEMENT_TIMEOUT_SQLSTATE:
         return await unhandled_exception_handler(request, exc)
-    matched = request.scope.get("route")
-    logger.warning(
-        "statement_timeout",
-        extra={
-            "route": getattr(matched, "path", None) or "unmatched",
-            "method": KNOWN_METHODS.get(request.method, "other"),
-        },
-    )
+    logger.warning("statement_timeout", extra=_where(request))
     return _respond(
         status.HTTP_503_SERVICE_UNAVAILABLE,
         "service_unavailable",
@@ -194,24 +208,56 @@ KNOWN_METHODS: Final = {
 }
 
 
-async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    # The exception type is logged; the response says nothing about it. Nothing the client
-    # sent is logged either: the route is the matched template from the routing table (or
-    # "unmatched"), and the method is looked up in a fixed set, so the log line carries
-    # only server-owned strings (T-2.7, log injection).
+def _where(request: Request) -> dict[str, str]:
+    """The request as a log line may name it. Nothing the client sent is in it: the route is the
+    matched template from the routing table (or "unmatched"), and the method is looked up in a
+    fixed set (T-2.7, log injection)."""
     matched = request.scope.get("route")
+    return {
+        "route": getattr(matched, "path", None) or "unmatched",
+        "method": KNOWN_METHODS.get(request.method, "other"),
+    }
+
+
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """The exception goes to the log and the response says nothing about it, except the id that
+    finds the one from the other.
+
+    Starlette calls this outside every middleware, so the id comes from the request, and the
+    header that the middleware puts on every other response is written here.
+    """
+    reference = getattr(request.state, "correlation_id", None)
+    token = correlation_id_var.set(reference)
+    try:
+        logger.error(
+            "unhandled_exception",
+            extra={**_where(request), "exception_type": type(exc).__name__},
+            exc_info=exc,
+        )
+        return _respond(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "internal_error",
+            GENERIC_SERVER_MESSAGE,
+            headers=None if reference is None else {CORRELATION_HEADER: reference},
+        )
+    finally:
+        correlation_id_var.reset(token)
+
+
+async def unreachable_handler(request: Request, exc: Exception) -> JSONResponse:
+    """PostgreSQL or Redis is not there (ADR-042). That is a `503`, which says to try again, and
+    not a fault of the API that somebody has to report. A limit that cannot be counted is
+    decided in `deps.enforce_limit` and does not arrive here."""
     logger.error(
-        "unhandled_exception",
-        extra={
-            "route": getattr(matched, "path", None) or "unmatched",
-            "method": KNOWN_METHODS.get(request.method, "other"),
-            "exception_type": type(exc).__name__,
-        },
+        "dependency_unreachable",
+        extra={**_where(request), "exception_type": type(exc).__name__},
         exc_info=exc,
     )
-    return JSONResponse(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content=_envelope("internal_error", GENERIC_SERVER_MESSAGE),
+    return _respond(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "service_unavailable",
+        "AegisNet cannot reach a service that this request needs. Try again shortly.",
+        headers={"Retry-After": "30"},
     )
 
 
@@ -356,6 +402,13 @@ def register_error_handlers(app: FastAPI) -> None:
         app.add_exception_handler(too_large, payload_too_large_handler)
     app.add_exception_handler(UploadTimeoutError, upload_timeout_handler)
     app.add_exception_handler(DBAPIError, database_error_handler)
+    for unreachable in (
+        DatabaseUnreachableError,
+        NoFreeConnectionError,
+        RedisConnectionError,
+        RedisTimeoutError,
+    ):
+        app.add_exception_handler(unreachable, unreachable_handler)
     for invalid in (
         ValidationFailedError,
         EventQueryError,

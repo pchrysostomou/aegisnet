@@ -29,10 +29,10 @@ datasets:
     licence: MIT (captured in this repository's own isolated lab, infra/lab/)
     citation: null
     description: >-
-      Real Suricata 8.0.6 output from the isolated lab (ADR-021): 463 events
-      captured on an internal-only Docker network between two containers this project
-      creates, then sanitised by tools/sanitize_eve.py. Alert, http, flow and dns records;
-      sensor records, payloads, packets and bodies removed. TEST-NET-3 addresses only.
+      Real Suricata 8.0.6 output from the isolated lab (ADR-021), captured on an
+      internal-only Docker network between two containers this project creates, then
+      sanitised by tools/sanitize_eve.py. Alert, http, flow and dns records; sensor
+      records, payloads, packets and bodies removed. TEST-NET-3 addresses only.
       The operator attests that every system in the run is their own (docs/evaluation.md
       §7, L-3).
   - id: demo-scenario-multi-stage-01

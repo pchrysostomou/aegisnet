@@ -5,7 +5,7 @@
 #   dev     — deps + dev group, used by docker-compose.test.yml and CI
 #   runtime — minimal non-root image used by the api, worker and scheduler services
 #
-# Base images are pinned by minor tag, not digest: nothing here bumps a digest, so a digest pin
+# Base images are pinned by tag, not digest: nothing here bumps a digest, so a digest pin
 # would stop security patches arriving. See THREAT_MODEL.md R-10 (#14); `make pin-digests`
 # prints the digests for anyone who decides otherwise.
 

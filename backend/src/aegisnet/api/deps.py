@@ -51,6 +51,7 @@ from aegisnet.services.report_service import ReportService
 
 logger = get_logger(__name__)
 
+CORRELATION_HEADER = "X-Correlation-ID"
 INGEST_TOKEN_HEADER = "X-Ingest-Token"  # noqa: S105 - a header name, not a credential
 REFRESH_COOKIE = "aegisnet_refresh"
 

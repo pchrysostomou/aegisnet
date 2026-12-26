@@ -1,4 +1,4 @@
-import { VIEWER, expect, test } from "./fixtures";
+import { VIEWER, expect, signIn, test } from "./fixtures";
 
 /** Run with the viewer's stored session (see playwright.config.ts). The Milestone 4 criterion:
  * a viewer sees no mutation control, and a forged request is refused by the API regardless of
@@ -102,4 +102,30 @@ test("a viewer can inspect the primary beacon destination and its recorded inter
   await expect(evidence.getByText("Unavailable")).toHaveCount(0);
   await expect(evidence.locator("dd").first()).toHaveText(/:\d+$/);
   await expect(evidence.getByText("Mean interval", { exact: true })).toBeVisible();
+});
+
+test.describe("a tab that was left open", () => {
+  // A session of its own: a renewal spends the token that the other tests share.
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("stays signed in when several requests find the access token gone (T-2.4)", async ({
+    page,
+    context,
+  }) => {
+    await signIn(page, VIEWER);
+    for (const round of [1, 2]) {
+      await context.clearCookies({ name: "aegisnet_access" });
+      const answers = await Promise.all(
+        ["/incidents", "/assets", "/incidents?open=1", "/account", "/incidents"].map((path) =>
+          page.request.get(path, { maxRedirects: 0 }),
+        ),
+      );
+      expect(answers.map((answer) => answer.status()), `round ${round}`).toEqual(
+        [200, 200, 200, 200, 200],
+      );
+    }
+    await page.goto("/incidents");
+    await expect(page).toHaveURL(/\/incidents$/);
+    await expect(page.getByRole("link", { name: /AEG-/ }).first()).toBeVisible();
+  });
 });

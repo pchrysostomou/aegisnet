@@ -1,7 +1,6 @@
-# AegisNet — Detection and alerts API (v1.0.0)
+# Detections API: alerts, rules, runs, sweeps and baselines
 
-Status: **Alerts, rules, runs, sweeps, baselines and the post-ingest sweep implemented.**
-Conventions, the error envelope, auth and rate limits are those of
+Conventions, the error envelope, sign-in and rate limits are those of
 [`api-milestone-1.md`](api-milestone-1.md). Permissions: `alerts.read` (viewer and above),
 `detections.read` (analyst and above), `detections.run` (admin).
 
@@ -22,8 +21,16 @@ Conventions, the error envelope, auth and rate limits are those of
 ```
 Evidence is derived and bounded by construction (ADR-017), which is why viewers may read it.
 
-**`GET /api/v1/alerts/{id}`** — `alerts.read` · the alert plus `events` (`event_id`, `role`
-`first|last|peak|sample`, at most 50) and `assets` (`asset_id`, `role` `source|destination`).
+**`GET /api/v1/alerts/{id}`** — `alerts.read` · the alert plus
+
+- `events`: the saved samples, at most 50, each with its `event_id` and `role`
+  (`first|last|peak|sample`);
+- `assets`: `asset_id` and `role` (`source|destination`);
+- `observations`: each saved sample again, with its columns, and up to five Zeek records that match it
+  ([`sensor-evidence.md`](sensor-evidence.md)). A row has `sample_id`, `event_id`, `batch_id`,
+  `source_type`, `source_label`, `sensor_uid`, `event_time`, `event_type`, `src_ip`, `dest_ip`,
+  `src_port`, `dest_port`, `proto`, `bytes_toserver` and `dns_query`.
+
 `404 not_found` otherwise.
 
 ### Detections
@@ -50,14 +57,20 @@ The worker summarises each asset's hourly outbound history. Audit: `detection.ba
 
 ### Sweeps nobody asked for (ADR-020)
 
-A batch that completes with stored events queues `run_detectors` over the hour-aligned span
-of its event times: after `import_dataset` and `import_upload` in the worker, and inline after
-`POST /api/v1/ingest/eve?mode=sync`, whose `ingest.batch_created` audit entry now carries
-`sweeps_queued`. The `scheduler` service sends `scheduled_sweep` every ten minutes over the
-last hour and `nightly_baselines` at 02:00. All of them show up as ordinary rows in
-`GET /api/v1/detections/runs`; a client that wants to know whether an upload has been judged
-polls the runs after the batch reports `complete`. The worker files what each sweep finds into
-cases straight after it (ADR-039), so `GET /api/v1/incidents` needs no further request.
+A **Suricata** batch that completes queues `run_detectors` over the hours that its good lines fall in, new or
+already stored, in pieces of at most 24 hours: in the worker after an upload or an import, and inline after
+`POST /api/v1/ingest/eve?mode=sync`, whose `ingest.batch_created` audit entry carries `sweeps_queued`. A
+Zeek batch queues none, and neither does any batch with `POST_INGEST_SWEEP=false`.
+
+The `scheduler` service sends `scheduled_sweep` every ten minutes, for the last hour. It also sends
+`nightly_baselines` at 02:00 and `nightly_retention` at 03:00 UTC; the second does nothing unless
+`RETENTION_ENABLED` is on.
+
+Every sweep shows up as ordinary rows in `GET /api/v1/detections/runs`, one for each rule, and one set for
+each part when an interval of more than 200,000 events had to be swept in shorter ones. A client that
+wants to know whether an upload has been judged polls the runs after the batch reports `complete`. The
+worker files what a sweep finds into cases straight after it, in the same job (ADR-039), so
+`GET /api/v1/incidents` needs no further request.
 
 ## Acceptance criteria
 

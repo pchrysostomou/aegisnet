@@ -1,11 +1,11 @@
 """Build and version metadata.
 
-``GIT_SHA`` is injected as a build argument by CI and by ``docker compose build``.
+``GIT_SHA`` is an environment variable that Compose hands to the containers and CI sets.
 It is intentionally reported only outside production (see api/v1/meta.py).
 
 ``schema_revision()`` is the Alembic head found in the migration scripts shipped with this
 build: the revision the code *expects*, not necessarily the one the database *has*. The two
-are compared by ``make migrate-status``; a readiness check on the difference is deferred.
+are compared by ``make migrate-status``.
 """
 
 from __future__ import annotations

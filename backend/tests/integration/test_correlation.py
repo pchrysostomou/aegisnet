@@ -8,8 +8,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from aegisnet.api.deps import CORRELATION_HEADER
 from aegisnet.logging import correlation_id_var
-from aegisnet.main import CORRELATION_HEADER, canonical_correlation_id
+from aegisnet.main import canonical_correlation_id
 
 pytestmark = pytest.mark.integration
 

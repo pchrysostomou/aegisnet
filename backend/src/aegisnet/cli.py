@@ -19,6 +19,7 @@ Commands:
     events --from T --to T         query events (filters, keyset pagination, --payload)
     event-stats --from T --to T    counts by type and by hour
     create-user EMAIL --role R     create a user; the password is read from stdin
+    change-user EMAIL              give an account another role, close it, or reopen it
     unlock-user EMAIL              clear an account lock
     reset-password EMAIL           issue a one-time code to choose a new password; printed once
     reset-mfa EMAIL                turn two-step sign-in off for somebody who lost their phone
@@ -63,6 +64,9 @@ from uuid import UUID
 
 import yaml
 from pydantic import ValidationError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+from sqlalchemy.exc import DBAPIError
 
 from aegisnet.adapters.cache import redis_client
 from aegisnet.adapters.db import engine as db_engine
@@ -96,7 +100,14 @@ from aegisnet.adapters.queue.ingest_queue import RedisIngestQueue
 from aegisnet.config import Settings, get_settings
 from aegisnet.domain.assets import AssetError, AssetSpec
 from aegisnet.domain.auth import check_password_policy
-from aegisnet.domain.enums import AssetEnvironment, EventType, IngestStatus, UserRole
+from aegisnet.domain.enums import (
+    AssetEnvironment,
+    AuditResult,
+    BriefStatus,
+    EventType,
+    IngestStatus,
+    UserRole,
+)
 from aegisnet.domain.pagination import DEFAULT_LIMIT, InvalidCursorError
 from aegisnet.domain.ports import (
     AlertFilter,
@@ -113,7 +124,7 @@ from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
 from aegisnet.services.baseline_service import BaselineService
-from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefService
+from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefService, audited
 from aegisnet.services.correlation_service import (
     CorrelationService,
     summarise,
@@ -165,13 +176,13 @@ _CASE_REFERENCE_HELP = "AEG-2026-0001 or a uuid"
 
 
 class _NoDenylist:
-    """The CLI never verifies or revokes access tokens, so it holds no denylist."""
+    """Nobody signs in through the CLI, so it has no used challenges to remember."""
 
     async def add(self, token_id: str, ttl_seconds: int) -> None:
-        raise NotImplementedError("the CLI does not revoke access tokens")
+        raise NotImplementedError("nobody signs in through the CLI")
 
     async def contains(self, token_id: str) -> bool:
-        raise NotImplementedError("the CLI does not verify access tokens")
+        raise NotImplementedError("nobody signs in through the CLI")
 
 
 class Services:
@@ -376,6 +387,14 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="read the password from the first line of stdin (the only way to supply it)",
     )
+    change = commands.add_parser(
+        "change-user", help="give one account another role, close it or reopen it, and audit it"
+    )
+    change.add_argument("email")
+    change.add_argument("--role", choices=[r.value for r in UserRole], default=None)
+    change.add_argument(
+        "--active", choices=["yes", "no"], default=None, help="no closes the account, at once"
+    )
     unlock = commands.add_parser("unlock-user", help="clear one account lock and audit it")
     unlock.add_argument("email")
     reset = commands.add_parser(
@@ -538,7 +557,11 @@ def cmd_import(settings: Settings, samples_dir: Path, args: argparse.Namespace) 
         resolved = services.ingest.resolve(samples_dir, args.dataset_id)
         batch_id = await services.ingest.open_batch(provenance_for(resolved, label))
         queue = RedisIngestQueue(install_broker(settings))
-        message_id = queue.enqueue_import(batch_id, args.dataset_id, label)
+        try:
+            message_id = queue.enqueue_import(batch_id, args.dataset_id, label)
+        except Exception:
+            await services.ingest.abandon(batch_id)
+            raise
         return {"batch_id": batch_id, "status": "received", "message_id": message_id}
 
     if args.mode == "sync":
@@ -723,6 +746,19 @@ def cmd_create_user(settings: Settings, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_change_user(settings: Settings, args: argparse.Namespace) -> int:
+    if args.role is None and args.active is None:
+        raise ValueError("say what to change: --role, --active, or both")
+    role = None if args.role is None else UserRole(args.role)
+    active = None if args.active is None else args.active == "yes"
+    user = _run(settings, lambda s: s.account.change_user(args.email, role=role, active=active))
+    if user is None:
+        _emit({"error": "unknown user"})
+        return EXIT_FAILED
+    _emit(public_user(user))
+    return EXIT_OK
+
+
 def cmd_unlock_user(settings: Settings, email: str) -> int:
     user = _run(settings, lambda services: services.auth.unlock_user(email))
     if user is None:
@@ -889,7 +925,17 @@ def cmd_brief(settings: Settings, reference: str) -> int:
             if detail is None:
                 return None
             incident_id = detail.incident.id
-        return await services.briefs.generate(incident_id)
+        record = await services.briefs.generate(incident_id)
+        await services.audit.record(
+            "brief.generated",
+            target_type="incident",
+            target_id=str(record.incident_id),
+            result=(
+                AuditResult.success if record.status is BriefStatus.complete else AuditResult.error
+            ),
+            detail={**audited(record), "via": "cli"},
+        )
+        return record
 
     record = _run(settings, action)
     if record is None:
@@ -915,7 +961,18 @@ def cmd_export(settings: Settings, reference: str, stream: TextIO | None = None)
             if detail is None:
                 return None
             incident_id = detail.incident.id
-        return await services.reports.markdown(incident_id)
+        case_number, document = await services.reports.markdown(incident_id)
+        await services.audit.record(
+            "report.exported",
+            target_type="incident",
+            target_id=str(incident_id),
+            detail={
+                "case_number": case_number,
+                "bytes": len(document.encode("utf-8")),
+                "via": "cli",
+            },
+        )
+        return case_number, document
 
     found = _run(settings, action)
     if found is None:
@@ -1130,6 +1187,8 @@ def dispatch(settings: Settings, samples_dir: Path, args: argparse.Namespace) ->
             return cmd_event_stats(settings, args)
         case "create-user":
             return cmd_create_user(settings, args)
+        case "change-user":
+            return cmd_change_user(settings, args)
         case "unlock-user":
             return cmd_unlock_user(settings, args.email)
         case "reset-password":
@@ -1198,8 +1257,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         # them here the operator gets a traceback where every other command prints an envelope.
         BriefIncidentNotFoundError,
         ReportIncidentNotFoundError,
+        db_engine.DatabaseUnreachableError,
     ) as error:
         _emit({"error": str(error)})
+        return EXIT_FAILED
+    except (RedisConnectionError, RedisTimeoutError) as error:
+        _emit({"error": f"Redis cannot be reached ({type(error).__name__})."})
+        return EXIT_FAILED
+    except DBAPIError as error:
+        if not db_engine.not_migrated(error):
+            raise
+        _emit(
+            {"error": "The database does not have this version's tables yet. Run `make migrate`."}
+        )
         return EXIT_FAILED
     except ValidationError as error:
         _emit({"error": "invalid input", "details": error.errors(include_url=False)})

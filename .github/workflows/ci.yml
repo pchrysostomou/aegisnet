@@ -4,10 +4,10 @@
 # infra/scripts/bootstrap_env.py inside the runner, holds random throwaway values, and is
 # discarded with the runner. No repository or organisation secret is read anywhere here.
 #
-# Every action runs on the Node 24 runtime. Actions are pinned by major tag where the publisher
-# still moves one; astral-sh/setup-uv stopped publishing major tags at v8 and is pinned to an
-# exact release tag instead. Pinning by commit digest is tracked with the container base images
-# (THREAT_MODEL.md R-10).
+# The JavaScript actions here run on the Node 24 runtime. Actions are pinned by major tag where the
+# publisher still moves one; astral-sh/setup-uv stopped publishing major tags at v8 and is pinned to
+# an exact release tag instead. Pinning by commit digest is one decision with the container base
+# images (THREAT_MODEL.md R-10).
 #
 # Nothing here runs on a tag, so a tag is only as verified as the commit under it: that is why
 # `docs/RELEASE_CHECKLIST.md` requires CI to be green on the exact commit being tagged.
@@ -128,7 +128,8 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f docker-compose.test.yml config --quiet
-          # The opt-in lab (ADR-021). Parsed, never started: CI has no reason to capture packets.
+          # The opt-in lab (ADR-021). Only parsed here; the `lab` job below starts its target, and
+          # nothing in CI captures a packet.
           docker compose -f infra/lab/docker-compose.lab.yml --profile lab config --quiet
 
       - name: Prove the ignore rules hold
@@ -147,10 +148,10 @@ jobs:
           config: .hadolint.yaml
 
   migrations:
-    # The database suite from docker-compose.test.yml (profile db): the baseline revision
-    # upgrades, the ORM matches the migrated schema, the runtime role holds exactly the
-    # documented privileges (T-5.3), and downgrade leaves nothing behind. The only .env is
-    # the throwaway one generated on the runner.
+    # The database suite from docker-compose.test.yml (profile db): every revision applies, the
+    # ORM matches the migrated schema, the runtime role holds exactly the documented privileges
+    # (T-5.3), and downgrade leaves nothing behind. The only .env is the throwaway one generated
+    # on the runner.
     name: migrations · upgrade, grants, downgrade on PostgreSQL 16
     runs-on: ubuntu-latest
     steps:
@@ -312,6 +313,23 @@ jobs:
           echo "$cases"
           echo "$cases" | grep -q '"title":"D-001 on '
 
+      - name: A backup brings back what was lost, and a file that was cut short is refused
+        run: |
+          set -euo pipefail
+          in_db() { docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
+          rows() { echo 'select count(*) from events; select count(*) from alerts;' | in_db; }
+          before=$(rows)
+          make backup
+          head -c 20000 aegisnet.dump > cut.dump
+          if make restore FILE=cut.dump; then exit 1; fi
+          test "$(rows)" = "$before"
+          echo 'truncate events, alerts cascade;' | in_db
+          make restore
+          test "$(rows)" = "$before"
+          # The token from before the backup still opens the API, so the session came back as well.
+          curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS" \
+            'http://127.0.0.1:8000/api/v1/incidents?limit=5' | grep -q '"title":"D-001 on '
+
       - name: Show service state and logs
         if: always()
         run: |
@@ -379,7 +397,7 @@ jobs:
       - name: Enable the pnpm version pinned in package.json
         run: corepack enable
 
-      # Every browser here reaches the API through the web container, so all of the suite's
+      # Every browser here reaches the API through the web container, so nearly all of the suite's
       # sign-ins draw on one per-address budget (R-9). The per-account budget keeps its default.
       - name: Generate a throwaway .env, with room for the suite's sign-ins
         run: |

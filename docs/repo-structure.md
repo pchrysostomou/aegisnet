@@ -1,21 +1,14 @@
-# AegisNet — Monorepo Structure
+# Repository structure
 
-Status: **the layout as it is at `v1.0.0`.** Last updated: 2026-09-07.
-
-This file used to describe a *planned* layout, written with the planning documents before any code
-existed, and it stayed that way until `v1.0.0` while the tree moved underneath it. Two
-ADRs recorded it going out of date as an accepted cost ([ADR-012](adr/ADR-012-migrations-in-package-and-role-grants.md),
-[ADR-014](adr/ADR-014-ingest-entrypoints-ports-and-worker-layer.md)) and nobody came back. What it
-listed by the end was a `.github/workflows/frontend.yml` and a `frontend/tailwind.config.ts` that
-were never built, `base.py` and `auth_failure.py` and `pseudonymizer.py` and `export_service.py`
-under names the code does not use, and PascalCase component files in a directory that is entirely
-kebab-case. It is now a description rather than a plan, and the shorter map in
-[`README.md`](../README.md#repository-map) is the one to read first.
+What is in every directory, as of `v2.2.0`. The shorter map is in the
+[README](../README.md#repository-map); [`ARCHITECTURE.md`](../ARCHITECTURE.md) says how the parts work
+together, and [`backend/README.md`](../backend/README.md) and
+[`frontend/README.md`](../frontend/README.md) go module by module.
 
 ```
 aegisnet/
-├── README.md                          the entry point: what it does, how to run it, the roadmap
-├── ARCHITECTURE.md                    components, layering, the data-flow diagram, ADR-001 … ADR-007
+├── README.md                          the entry point: what it does, how to run it, where things are
+├── ARCHITECTURE.md                    components, layers, how work flows, and the first seven decisions
 ├── THREAT_MODEL.md                    STRIDE per boundary, residual risks, and §6 — the coverage
 │                                      matrix `tests/security/test_threat_coverage.py` parses
 ├── SECURITY.md                        credential model, RBAC matrix, audit actions, limits
@@ -24,13 +17,17 @@ aegisnet/
 ├── PLANNING.md                        the planning index, kept for its reading order
 ├── CHANGELOG.md                       Keep a Changelog; `[Unreleased]` is work after the tag
 ├── LICENSE                            MIT
-├── Makefile                           every operator and developer task; `make help` lists them
+├── Makefile                           running the stack, operating it and checking the backend;
+│                                      `make help` lists every target
 ├── docker-compose.yml                 the six-service stack: db, redis, api, worker, scheduler, web
-├── docker-compose.test.yml            the hermetic test runner and its ephemeral database
+├── docker-compose.test.yml            the test runners: the hermetic suite, the database suite with
+│                                      its ephemeral PostgreSQL, the load suite against a running stack
 ├── docker-compose.override.yml.example
+│                                      optional local overrides, to copy and edit
 ├── .env.example                       every setting, no real values
-├── .pre-commit-config.yaml            ruff, ruff-format, secret scan, PII canary scan
-├── .gitleaks.toml                      the secret scan's four allowed fakes, by value not by path
+├── .pre-commit-config.yaml            file checks, ruff, ruff-format, gitleaks, and a refusal to
+│                                      commit .env, packet captures or live sensor output
+├── .gitleaks.toml                     the secret scan's four allowed fakes, by value not by path
 ├── .hadolint.yaml  .sonarcloud.properties  .gitattributes  .gitignore  .dockerignore
 │
 ├── .github/
@@ -39,31 +36,37 @@ aegisnet/
 │   │                                  anything exploitable to private reporting
 │   └── workflows/
 │       ├── ci.yml                     backend · frontend · manifests · migrations · stack · lab · e2e
+│       ├── load.yml                   the load suite on a fresh stack: every week, and when it or
+│       │                              the code behind the limits changes
 │       └── security.yml               gitleaks · pip-audit · pnpm audit · trivy (images)
 │
 ├── docs/
 │   ├── overview.md                    the two-minute version of the README
 │   ├── STATUS.md                      what was built, what was measured, and what was not
 │   ├── history/
-│   │   └── status-log.md              the working record until 2026-12-25, with its evidence log
-│   ├── PRD.md                         scope, out-of-scope, the v1.0 Definition of Done
-│   ├── delivery-plan.md               six milestones, acceptance criteria, commands
+│   │   ├── status-log.md              the working record until 2026-12-25, with its evidence log
+│   │   └── threat-model-reviews.md    what each review of the threat model changed, and when
+│   ├── PRD.md                         the original requirements and the v1.0 Definition of Done
+│   ├── delivery-plan.md               the original plan: six milestones and their acceptance criteria
+│   ├── milestone-1-implementation-prompt.md
+│   │                                  the instruction the first milestone was built from
 │   ├── data-model.md                  the PostgreSQL schema, indexes, retention periods
-│   ├── api-milestone-1.md             the v1 conventions, error envelope, auth, rate limits
+│   ├── api-milestone-1.md             the v1 conventions, error envelope, auth and account routes,
+│   │                                  rate limits, ingest, assets, events, audit
 │   ├── api-milestone-2.md             alerts, rules, runs, sweeps, baselines
 │   ├── api-milestone-3.md             incidents: list, detail, timeline, notes, transitions
 │   ├── api-milestone-5.md             briefs and the Markdown export (there is no
 │   │                                  api-milestone-4.md: the dashboard is a client of these)
 │   ├── detection-rules.md             D-001 … D-005 specs, parameters, guards, limitations
-│   ├── evaluation.md                  method, §8 labelled results, §9 the lab run, §10 the limits
-│   ├── sensor-evidence.md             Zeek and Suricata evidence behind each alert (v2.1)
+│   ├── evaluation.md                  method, §8 labelled results, §9 the lab run and recorded
+│   │                                  traffic, §10 the rate limits, §11 the filter on AI answers
+│   ├── sensor-evidence.md             Zeek and Suricata evidence behind each alert (since v2.1)
 │   ├── perplexity-integration.md      what is sent, what is accepted back, how it fails
 │   ├── demo-script.md                 three minutes from a running stack to a case
 │   ├── RELEASE_CHECKLIST.md           what is checked before a tag, and why that check
 │   ├── fresh-clone-transcript.txt     the reproduction run, including the step that failed
-│   ├── milestone-1-implementation-prompt.md
 │   ├── repo-structure.md              this file
-│   ├── adr/                           ADR-009 … ADR-041, one file per decision, and an index
+│   ├── adr/                           ADR-009 … ADR-042, one file per decision, and an index
 │   │                                  (ADR-001 … ADR-007 are paragraphs in ARCHITECTURE.md §5,
 │   │                                  written before the directory existed)
 │   └── screenshots/                   generated by `pnpm e2e:shots`, never taken by hand
@@ -71,29 +74,32 @@ aegisnet/
 ├── backend/
 │   ├── pyproject.toml                 ruff, mypy, pytest, import-linter config
 │   ├── uv.lock                        pinned deps
-│   ├── Dockerfile                     multi-stage, non-root
+│   ├── Dockerfile  .dockerignore      multi-stage, non-root
 │   ├── alembic.ini                    no URL; points into the package (ADR-012)
-│   ├── README.md                      required by packaging; points back here
+│   ├── README.md                      the package module by module, and what each suite covers
 │   ├── src/aegisnet/
 │   │   ├── main.py                    FastAPI app factory
 │   │   ├── config.py                  pydantic-settings, SecretStr for every secret
 │   │   ├── logging.py                 structured JSON logs, secret scrubbing filter
 │   │   ├── version.py                 the app version and the schema revision it expects
-│   │   ├── cli.py                     argparse (ADR-014): ingest, inventory, detection,
-│   │   │                              correlation, briefs, export, retention, evaluation
+│   │   ├── cli.py                     argparse (ADR-014): ingest, inventory, users and tokens,
+│   │   │                              detection, correlation, briefs, export, retention, evaluation
 │   │   │
 │   │   ├── api/
-│   │   │   ├── deps.py                auth, RBAC, pagination, rate-limit dependencies
+│   │   │   ├── deps.py                authentication, permissions, rate limits, and the container
+│   │   │   │                          of services the routes read from
 │   │   │   ├── errors.py              global handlers, correlation ids
-│   │   │   ├── schemas.py             every request/response DTO, `extra="forbid"`
-│   │   │   └── v1/                    health · auth · ingest · assets · events · alerts
+│   │   │   ├── schemas.py             the request and response DTOs; every inbound body forbids
+│   │   │   │                          unknown fields
+│   │   │   └── v1/                    health · auth · account · ingest · assets · events · alerts
 │   │   │                              detections · incidents · briefs · reports · audit · meta
 │   │   │
 │   │   ├── domain/                    PURE. no I/O, no ORM, no clock, no network.
 │   │   │   ├── ports.py               the Protocols services call and adapters implement
-│   │   │   ├── models.py              frozen dataclasses: NormalizedEvent, EventWindow, …
+│   │   │   ├── models.py              frozen dataclasses: NormalizedEvent, Reject
 │   │   │   ├── enums.py               the schema enumerations both layers need
 │   │   │   ├── eve/                   schema · normalizer · sanitize · hashing · limits
+│   │   │   ├── zeek.py                the native Zeek connection and DNS log formats
 │   │   │   ├── detectors/             model.py (window and result bounds), severity.py,
 │   │   │   │                          baselines.py, registry.py, evaluation.py and the five
 │   │   │   │                          rules: port_scan · auth_burst · dns_anomaly ·
@@ -107,8 +113,10 @@ aegisnet/
 │   │   │   ├── correlation.py         entity+time windowed grouping (ADR-023)
 │   │   │   ├── correlation_eval.py    pairwise scoring of the grouping (ADR-025)
 │   │   │   ├── incidents.py           the workflow as data: transitions, severity, case number
-│   │   │   ├── assets.py  auth.py  pagination.py  retention.py  text.py  totp.py  zeek.py
-│   │   │   └── reports.py             the deterministic Markdown renderer (ADR-032)
+│   │   │   ├── reports.py             the deterministic Markdown renderer (ADR-032)
+│   │   │   ├── totp.py                one-time codes for two-step sign-in (ADR-040)
+│   │   │   ├── storable.py            what PostgreSQL cannot hold, refused before it gets there
+│   │   │   └── assets.py  auth.py  pagination.py  retention.py  text.py
 │   │   │
 │   │   ├── services/                  use-cases; orchestrate domain + adapters
 │   │   │   ├── ingest_service.py  detection_service.py  correlation_service.py
@@ -118,25 +126,30 @@ aegisnet/
 │   │   │   └── evaluation_service.py  scenario_service.py  schedule.py
 │   │   │
 │   │   ├── adapters/
-│   │   │   ├── db/                    engine, session, models, the SQL stores, and
+│   │   │   ├── db/                    engine, session, models, the SQL stores, sensor_evidence.py
+│   │   │   │                          (the records that match an alert's samples), and
 │   │   │   │                          migrations/ (Alembic in-package, ADR-012; head 0008)
 │   │   │   ├── queue/                 broker factory, queue and actor names, the enqueuers
 │   │   │   │                          (the actors themselves live in workers/: ADR-014)
-│   │   │   ├── cache/                 redis_client.py, rate_limiter.py (limiter + denylist)
+│   │   │   ├── cache/                 redis_client.py, rate_limiter.py (the limiter, and the used
+│   │   │   │                          sign-in challenges)
 │   │   │   ├── perplexity/            client.py, budget.py, errors.py — the only outbound path
 │   │   │   └── files/                 registry · spool · ndjson · labelled · provenance
 │   │   │
-│   │   └── workers/                   main.py (the dramatiq entrypoint), actors.py, and
-│   │                                  schedule.py — the three periodic actors (ADR-020, ADR-033)
+│   │   └── workers/                   main.py (the entrypoint of the worker and the scheduler),
+│   │                                  actors.py (the jobs), and schedule.py — the three periodic
+│   │                                  actors (ADR-020, ADR-033)
 │   │
 │   └── tests/
 │       ├── conftest.py  fakes.py      the app factory, the fakes the services are tested against
+│       ├── hostile.py  injections.py  lines no sensor would write, and text meant for a model
 │       ├── unit/                      pure logic, including unit/eve/
 │       ├── detectors/                 the five rules, the registry, the sweep, the harness
 │       ├── integration/               every route over HTTP against the fakes
-│       ├── security/                  marker `security`: RBAC, redaction canaries, payload
-│       │                              limits, path traversal, the compose and lab policies,
-│       │                              the image scan, and the THREAT_MODEL §6 parser
+│       ├── security/                  marker `security`: RBAC, limits, path traversal, hostile
+│       │                              parameters, redaction and prompt injection, the filter on AI
+│       │                              answers, the committed manifests (Compose, Dockerfiles, lab,
+│       │                              image scan, secret scan), and the THREAT_MODEL §6 parser
 │       ├── db/                        marker `db`, opt-in: a real PostgreSQL (AEGISNET_DB_TESTS=1)
 │       ├── load/                      marker `load`, opt-in: whole rate-limit budgets at once
 │       │                              against a running stack (AEGISNET_LOAD_TESTS=1)
@@ -146,18 +159,25 @@ aegisnet/
 │
 ├── frontend/
 │   ├── package.json  pnpm-lock.yaml  tsconfig.json
-│   ├── next.config.mjs  eslint.config.mjs  vitest.config.ts  playwright.config.ts
-│   ├── Dockerfile                     multi-stage, non-root, no npm in the runtime image
+│   ├── next.config.mjs  eslint.config.mjs  vitest.config.mts  playwright.config.ts
+│   ├── Dockerfile  .dockerignore      multi-stage, non-root, no npm in the runtime image
 │   ├── README.md                      what the dashboard is, and how to run its suites
+│   ├── public/                        empty; the image copies it
 │   ├── src/
-│   │   ├── proxy.ts                   rotates an expired session before the render
-│   │   ├── app/                       login/ · incidents/ · incidents/[id]/ · assets/ · audit/
-│   │   │                              and api/health/ — the route Compose's healthcheck calls
-│   │   │                              and incidents/[id]/report.md/ (the export route handler)
-│   │   ├── components/                kebab-case, display only: safe-markdown · brief-panel ·
-│   │   │                              citation-list · badges · masthead · timestamp
-│   │   └── lib/                       api/ (the one module that calls the API, and its zod
-│   │                                  schemas), session.ts, safe-path.ts, visible.ts
+│   │   ├── proxy.ts                   renews an expired session before the render
+│   │   ├── app/                       login/ · reset/ · account/ · account/two-step/ · incidents/ ·
+│   │   │                              incidents/[id]/ · alerts/[id]/ (the evidence behind one
+│   │   │                              alert) · assets/ · audit/, and two route handlers:
+│   │   │                              api/health/, which Compose's healthcheck calls, and
+│   │   │                              incidents/[id]/report.md/ (the export)
+│   │   ├── components/                kebab-case: badges · beacon-evidence · brief-panel ·
+│   │   │                              case-alerts · case-title · citation-list · masthead ·
+│   │   │                              new-password · safe-markdown · section-nav ·
+│   │   │                              severity-profile · timestamp · volume-evidence
+│   │   └── lib/                       api/ (client.ts, the one module that calls the API; its zod
+│   │                                  schemas; account, incidents and inventory), session.ts,
+│   │                                  session-ended.ts, safe-path.ts, visible.ts, form.ts, qr.ts,
+│   │                                  beacon-evidence.ts
 │   ├── e2e/                           the Playwright suite; two auth setup projects
 │   └── playwright/                    .auth/ holds live sessions and is gitignored
 │
@@ -166,7 +186,8 @@ aegisnet/
 │   ├── registry.yml                   dataset id → file, checksum, licence, citation
 │   ├── synthetic/                     committed, generated EVE (the primary demo path)
 │   ├── lab/                           one sanitised capture of real Suricata output
-│   ├── scenarios/                     the multi-stage scenario and its ground truth
+│   ├── scenarios/                     the multi-stage scenario, its ground truth, and one Zeek
+│   │                                  connection that matches its volume alert
 │   ├── assets/                        asset inventory seed files
 │   ├── briefs/                        the offline brief served when the feature is off
 │   └── external/                      gitignored; operator-fetched public datasets
@@ -191,20 +212,25 @@ aegisnet/
     └── sanitize_eve.py                makes a lab capture publishable, or refuses
 ```
 
+The tree leaves out four files at the root of `frontend/src/app/`: `layout.tsx`, `page.tsx`,
+`globals.css` and `patch-panel.jpg`.
+
 ## Conventions
 
-- **Import discipline:** `domain/` may not import from `adapters/`, `services/` or `api/`, and
-  `api`, `workers` and `cli` are siblings that may not import each other. Both are import-linter
-  contracts checked by `make lint` and by CI. This is what keeps detectors pure and testable.
+- **Import discipline:** `domain/` may not import from `adapters/`, `services/` or `api/`, and `api`,
+  `workers` and `cli` are siblings that may not import each other. Both are import-linter contracts
+  checked by `make lint` and by CI. This is what keeps detectors pure and testable.
 - **Naming:** a detector module is named after its rule (`D-001` → `port_scan.py`), and
-  [`docs/detection-rules.md`](detection-rules.md) is the single source of truth for ids, versions
-  and default parameters.
-- **Migrations:** every schema change ships an Alembic revision in the same commit; no
-  auto-create in any environment, and `tests/db/test_migrations.py` proves the models and the
+  [`detection-rules.md`](detection-rules.md) is the single source of truth for ids, versions and
+  thresholds.
+- **Migrations:** every schema change ships an Alembic revision in the same commit; nothing creates
+  tables by itself in any environment, and `tests/db/test_migrations.py` proves that the models and the
   migrated database agree.
-- **Fixtures:** every labelled fixture directory contains a `labels.yml` stating the expected
-  detections, so the evaluation harness never hardcodes expectations in test bodies.
-- **Nothing real in `samples/synthetic/`:** every address is from RFC 5737 or RFC 1918 and every
-  name is under `example.com` or `example.test`. `samples/lab/` is the one exception, and it is
-  real output from traffic this project generated against itself, put through `sanitize_eve.py`.
-- **Every operator task is a `make` target**, added by the commit that makes it work.
+- **Fixtures:** every labelled case has a `labels.yml` beside its events that says what must be found,
+  so the evaluation never hardcodes an expectation in a test body.
+- **Nothing real in `samples/synthetic/`:** every address is from RFC 5737 or RFC 1918 and every name is
+  under `example.com` or `example.test`. `samples/lab/` is the one exception, and it is real output from
+  traffic this project generated against itself, put through `sanitize_eve.py`.
+- **The tasks an operator repeats are `make` targets**, added by the commit that makes them work;
+  `python -m aegisnet.cli` has a few more commands for looking things up, and the dashboard's own tasks
+  are `pnpm` scripts.

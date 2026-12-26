@@ -144,6 +144,9 @@ class CaseEvidencePacket:
     alerts: tuple[AlertEvidence, ...]
     timeline: tuple[str, ...]
     truncated: bool
+    """Whether alerts or lines of the timeline were left out for want of room. A list inside an
+    alert that is shorter here is not counted: its name calls it a sample, and the number of
+    everything stands beside it."""
     dropped_fields: tuple[str, ...]
     """Every key this packet refused, with the reason, so a reviewer can see what was withheld
     rather than having to infer it from an absence."""
@@ -319,8 +322,11 @@ def build_packet(
     # names before they are scanned. Without that the timeline would carry the very values the
     # rest of the packet withholds, which is what the canary suite caught.
     lines: list[str] = []
+    story_cut = False
     for index, summary in enumerate(timeline_summaries or []):
         if len(lines) >= MAX_TIMELINE:
+            story_cut = True
+            dropped.append(f"timeline[{index}:]: line cap of {MAX_TIMELINE}")
             break
         cleaned = clean_free_text(names.scrub(summary), field=f"timeline[{index}]", limit=120)
         if cleaned is None:
@@ -339,7 +345,7 @@ def build_packet(
         subject_class=_subject_class(subject),
         alerts=tuple(kept),
         timeline=tuple(lines),
-        truncated=len(alerts) > bounds.max_alerts,
+        truncated=story_cut or len(alerts) > bounds.max_alerts,
         dropped_fields=tuple(dropped),
     )
     return _fit(packet, bounds), names

@@ -168,6 +168,35 @@ async def test_what_an_operator_does_is_audited_in_the_same_transaction(
     assert await trail() == expected
 
 
+async def test_closing_an_account_ends_what_it_had_open_and_says_so(
+    users: SqlUserStore, ana: UserRecord, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    async def trail() -> list[dict[str, object]]:
+        async with sessions() as session:
+            query = text("SELECT detail FROM audit_log WHERE action = 'user.changed' ORDER BY id")
+            return [row.detail for row in await session.execute(query)]
+
+    later = T0 + timedelta(hours=1)
+    assert await users.change("nobody@example.test", T0, role=None, active=False) is None
+    await users.issue_reset(ana.email, CODES[0], T0, later)
+
+    closed = await users.change(ana.email, T0, role=None, active=False)
+    assert closed is not None and not closed.is_active and closed.role is ana.role
+    assert closed.session_epoch == ana.session_epoch + 1
+    assert await users.issue_reset(ana.email, CODES[1], T0, later) is None
+
+    back = await users.change(ana.email, T0, role=UserRole.viewer, active=True)
+    assert back is not None and back.is_active and back.role is UserRole.viewer
+    assert back.session_epoch == closed.session_epoch, "nothing was open that could be ended"
+    assert await users.open_reset(CODES[0], T0) is None, "the code did not come back with it"
+
+    role = ana.role.value
+    assert await trail() == [
+        {"via": "cli", "role": role, "is_active": False},
+        {"via": "cli", "role": "viewer", "is_active": True},
+    ]
+
+
 async def test_the_schema_refuses_what_the_code_never_writes(
     users: SqlUserStore, ana: UserRecord, sessions: async_sessionmaker[AsyncSession]
 ) -> None:

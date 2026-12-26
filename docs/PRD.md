@@ -1,9 +1,12 @@
 # AegisNet — Product Requirements Document (v1.0 target)
 
-Status: **Delivered at `v1.0.0`.** §8's ten acceptance criteria are ticked against the same evidence
-rows `docs/STATUS.md` carries. §3's non-goals are permanent, and the lab suite enforces the
-offensive-tooling one directly (`test_the_lab_contains_no_offensive_tooling`).
-Owner: Makis · Last updated: 2026-09-06 (Chunk 31, the release gate)
+Status: **the original requirements, delivered at `v1.0.0` (2026-09-06) and not kept up to date since.**
+The ticks and numbers in §8 are from that release. For the project as it is now, read
+[`README.md`](../README.md) and [`STATUS.md`](STATUS.md); the evidence rows (E-N) are in the
+[status log](history/status-log.md#evidence). The safety limits in §3 are permanent, and the lab suite
+enforces the offensive-tooling one directly (`test_the_lab_contains_no_offensive_tooling`). The two rows
+there that say *in v1* were about v1 only: Zeek logs have been read since v2.1.0.
+Owner: Makis
 
 ---
 

@@ -18,7 +18,7 @@ BACKEND := backend
 
 help: ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | \
-		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-21s\033[0m %s\n", $$1, $$2}'
 
 ## ---------------------------------------------------------------- environment
 
@@ -38,7 +38,7 @@ backend-install: ## Install the backend's locked dependency set
 	@# The flag guards what ships, and that is built on Linux, where every dependency has a wheel.
 	cd $(BACKEND) && $(UV) sync --frozen
 
-# ruff covers the backend, the generators in tools/ and the lab's preflight; lint-imports
+# ruff covers the backend and the scripts in tools/ and infra/lab; lint-imports
 # enforces the layering contracts in pyproject.toml (ARCHITECTURE §1: domain/ is pure).
 # infra/scripts is deliberately not in the list: bootstrap_env.py is standard-library only and
 # runs before the backend venv exists, which is the whole point of it.
@@ -49,7 +49,7 @@ lint: ## Lint the backend, tools/ and infra/lab, and check the import contracts
 format: ## Reformat the backend, tools/ and infra/lab in place
 	cd $(BACKEND) && $(UV) run ruff format --config pyproject.toml src tests ../tools ../infra/lab
 
-format-check: ## Fail if the backend or tools/ is not formatted
+format-check: ## Fail if the backend, tools/ or infra/lab is not formatted
 	cd $(BACKEND) && $(UV) run ruff format --check --config pyproject.toml src tests ../tools ../infra/lab
 
 typecheck: ## Typecheck the backend
@@ -58,13 +58,13 @@ typecheck: ## Typecheck the backend
 # The suite is hermetic: it fakes the PostgreSQL and Redis probes and reads the committed
 # manifests as data, so it needs no container. ENV=test is what lets the settings object
 # accept the placeholder secrets from .env.example.
-test: ## Run the backend test suite (unit, integration, security)
+test: ## Run the backend test suite (unit, detectors, integration, security)
 	cd $(BACKEND) && ENV=test $(UV) run pytest
 
 test-cov: ## Run the suite with a coverage report
 	cd $(BACKEND) && ENV=test $(UV) run pytest --cov=aegisnet --cov-report=term-missing
 
-check: verify-ignore lint format-check typecheck test ## Run every check that works today
+check: verify-ignore lint format-check typecheck test ## Every check of the backend that needs no container
 
 ## ---------------------------------------------------------------- safety checks
 
@@ -99,13 +99,13 @@ require-env: ## Fail unless .env exists (Compose interpolation needs it)
 	@test -f .env || { \
 		echo "error: .env is missing. Run 'make bootstrap' first." >&2; exit 1; }
 
-compose-config: require-env ## Validate and render every Compose manifest without starting anything
+compose-config: require-env ## Validate every Compose manifest without starting anything
 	$(COMPOSE) config --quiet
 	$(COMPOSE) -f docker-compose.test.yml config --quiet
 	$(COMPOSE) -f $(LAB_COMPOSE) --profile lab config --quiet
 	@echo "compose-config OK"
 
-build: require-env ## Build the api, worker and web images
+build: require-env ## Build the images of the api, worker, scheduler and web services
 	$(COMPOSE) build
 
 # The fresh-clone gate from ADR-011: `make bootstrap && make up`. Every service has a
@@ -126,6 +126,8 @@ up: require-env ## Build if needed, start the stack and wait until every service
 	$(COMPOSE) up --build --detach --wait --wait-timeout 240
 	@echo "api:  http://127.0.0.1:8000/healthz  /readyz  /docs"
 	@echo "web:  http://127.0.0.1:3000/"
+	@$(COMPOSE) exec -T api alembic current 2>/dev/null | grep -q '(head)' || \
+		echo "next: make migrate, because the database does not have this version's tables yet"
 
 down: ## Stop the stack and remove the database volume
 	$(COMPOSE) down --volumes --remove-orphans
@@ -152,6 +154,26 @@ migrate: require-env ## Apply every pending migration (alembic upgrade head)
 migrate-status: require-env ## Show the revision the database holds and the head this build expects
 	$(COMPOSE) run --rm api alembic current
 	$(COMPOSE) run --rm api alembic heads
+
+# One file with everything AegisNet has stored: Redis only holds what is on its way, and the images
+# come from the checkout. Keep .env beside it. The phones of everybody who signs in with a second
+# step are tied to its SECRET_KEY (ADR-040), and a new .env makes a new one. Only you can read the
+# file: it holds every account's password hash.
+FILE ?= aegisnet.dump
+.PHONY: backup restore
+backup: require-env ## Write the whole database to one file, while everything runs (FILE=aegisnet.dump)
+	@umask 077; $(COMPOSE) exec -T db sh -c 'pg_dump -U "$$POSTGRES_USER" -Fc "$$POSTGRES_DB"' > "$(FILE).part" \
+	    && mv "$(FILE).part" "$(FILE)" && echo "wrote $(FILE)" || { rm -f "$(FILE).part"; exit 1; }
+
+# The file is read to its end before anything is dropped, so that a copy that was cut short is
+# refused while the database is still there.
+restore: require-env ## Replace the database with a file from `make backup` (FILE=aegisnet.dump)
+	@test -s "$(FILE)" || { echo "there is no $(FILE): FILE=<a file from make backup> is required"; exit 2; }
+	$(COMPOSE) up --detach --wait db
+	@$(COMPOSE) exec -T db pg_restore -f /dev/null < "$(FILE)"
+	$(COMPOSE) stop web api worker scheduler
+	@$(COMPOSE) exec -T db sh -c 'pg_restore -U "$$POSTGRES_USER" -d postgres --clean --if-exists --create --exit-on-error' < "$(FILE)"
+	@$(MAKE) --no-print-directory up
 
 # The database suite: migrations, grants and schema/ORM agreement against an ephemeral
 # PostgreSQL 16 (docker-compose.test.yml, profile db). Tears down the database and its
@@ -257,7 +279,7 @@ lab-export: ## Copy this run's EVE output out of the sensor's volume onto the op
 	@$(LAB) cp suricata:/capture/suricata.log infra/lab/out/suricata.log 2>/dev/null || true
 	@wc -l < $(LAB_CAPTURE) | xargs -I{} echo "captured {} EVE records in $(LAB_CAPTURE)"
 
-lab-sanitize: ## L-5: sanitise the capture into samples/lab/ (LAB_LIMIT=500, enough for one default run)
+lab-sanitize: ## L-5: sanitise the capture into samples/lab/ and register it (LAB_LIMIT=500, enough for one default run)
 	python3 tools/sanitize_eve.py --limit $(LAB_LIMIT)
 	python3 tools/sanitize_eve.py --check
 
@@ -299,7 +321,13 @@ create-user: require-env ## Create a user (EMAIL=, ROLE=admin|analyst|viewer); p
 	else cat; fi | $(COMPOSE) run --rm -T api python -m aegisnet.cli create-user $(EMAIL) \
 	    --role $(ROLE) --password-stdin
 
-.PHONY: unlock-user
+# ROLE has a default above, for a new account. Here it counts only when somebody gave one.
+.PHONY: change-user unlock-user
+change-user: require-env ## Another role, or close or reopen an account (EMAIL=, ROLE=, ACTIVE=yes|no)
+	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
+	$(COMPOSE) run --rm -T api python -m aegisnet.cli change-user "$(EMAIL)" \
+	    $(if $(filter-out file,$(origin ROLE)),--role $(ROLE)) $(if $(ACTIVE),--active $(ACTIVE))
+
 unlock-user: require-env ## Clear an account lock and record the operator action (EMAIL=)
 	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli unlock-user "$(EMAIL)"
@@ -435,7 +463,7 @@ gen-fixtures: ## Regenerate backend/tests/fixtures/labelled from the case defini
 # command takes no paths: it finds the checkout above its working directory.
 eval: ## Score the rules (T1/T2) and correlation on the scenario; refresh docs/evaluation.md §8
 	cd $(BACKEND) && $(UV) run python -m aegisnet.cli eval-detectors
-	cd $(BACKEND) && uv run python -m aegisnet.cli eval-correlation
+	cd $(BACKEND) && $(UV) run python -m aegisnet.cli eval-correlation
 
 # Regenerates the committed synthetic corpus byte-for-byte (seeded). After changing the
 # generator, run this, then update sha256 in samples/registry.yml; the integration suite
@@ -444,7 +472,7 @@ eval: ## Score the rules (T1/T2) and correlation on the scenario; refresh docs/e
 gen-synthetic: ## Regenerate samples/synthetic/benign-baseline-01 from its fixed seed
 	python3 tools/gen_synthetic_eve.py --seed 20260905 --events 2000
 
-# Images are pinned by minor tag, not digest (THREAT_MODEL.md R-10). This prints the digests
+# Images are pinned by tag, not digest (THREAT_MODEL.md R-10). This prints the digests
 # for anyone who decides otherwise; it does not edit any file.
 pin-digests: ## Print manifest-list digests for the pinned base images
 	@for image in postgres:16-alpine redis:7-alpine python:3.12-slim-bookworm node:22-alpine \
@@ -454,6 +482,10 @@ pin-digests: ## Print manifest-list digests for the pinned base images
 			|| echo "(unavailable)"; \
 	done
 
-clean: ## Remove local caches and build artefacts
-	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage coverage.xml htmlcov
-	find . -name __pycache__ -type d -prune -exec rm -rf {} +
+clean: ## Remove the tools' caches, coverage reports and the dashboard's local build
+	@for dir in . $(BACKEND); do \
+		(cd "$$dir" && rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage coverage.xml htmlcov); \
+	done
+	rm -rf frontend/.next frontend/tsconfig.tsbuildinfo frontend/test-results frontend/playwright-report
+	find . \( -name .git -o -name .venv -o -name node_modules \) -prune -o \
+		-name __pycache__ -type d -prune -exec rm -rf {} +

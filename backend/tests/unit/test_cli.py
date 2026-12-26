@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import socket
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from aegisnet.cli import EXIT_FAILED, EXIT_USAGE, build_parser, main
-from tests.conftest import REPO_ROOT, make_settings
+from aegisnet.domain.enums import AuditResult, BriefSource, BriefStatus
+from aegisnet.services.audit_service import AuditService
+from tests.conftest import REPO_ROOT, TEST_SECRET_KEY, make_settings
+from tests.fakes import FakeAuditStore
 
 pytestmark = pytest.mark.unit
 
@@ -79,9 +87,65 @@ def test_help_documents_every_command() -> None:
         for action in parser._subparsers._group_actions
         for name in action.choices
     )
-    assert len(commands) == 33, f"the parser declares {len(commands)} subcommands"
+    assert len(commands) == 34, f"the parser declares {len(commands)} subcommands"
     missing = [command for command in commands if command not in text]
     assert not missing, f"undocumented in --help: {missing}"
+
+
+@pytest.mark.parametrize(
+    ("argv", "missing"),
+    [
+        (["users"], "PostgreSQL"),
+        (["recompute-baselines", "--mode", "async"], "Redis"),
+    ],
+)
+def test_a_stack_that_is_not_running_is_one_line_and_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    missing: str,
+) -> None:
+    from aegisnet import cli
+
+    # The client waits longer before each new try; how long is not what is tested here.
+    monkeypatch.setattr("redis.backoff.ExponentialWithJitterBackoff.compute", lambda *_: 0)
+    with socket.socket() as taken:  # bound and not listening, so whoever connects is refused
+        taken.bind(("127.0.0.1", 0))
+        port = taken.getsockname()[1]
+        nowhere = make_settings(
+            secret_key=TEST_SECRET_KEY,
+            postgres_host="127.0.0.1",
+            postgres_port=port,
+            redis_host="127.0.0.1",
+            redis_port=port,
+        )
+        monkeypatch.setattr(cli, "get_settings", lambda: nowhere)
+        assert main(argv) == EXIT_FAILED
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["error"].startswith(f"{missing} cannot be reached")
+
+
+@pytest.mark.parametrize(("sqlstate", "one_line"), [("42703", True), ("23505", False)])
+def test_a_database_without_this_versions_tables_says_what_to_run(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sqlstate: str,
+    one_line: bool,
+) -> None:
+    from aegisnet import cli
+
+    def _raise(*_: object) -> int:
+        raise DBAPIError("SELECT mfa_salt FROM users", {}, SimpleNamespace(sqlstate=sqlstate))
+
+    monkeypatch.setattr(cli, "get_settings", lambda: make_settings(secret_key=TEST_SECRET_KEY))
+    monkeypatch.setattr(cli, "dispatch", _raise)
+    if not one_line:  # a fault of the program keeps its traceback
+        with pytest.raises(DBAPIError):
+            main(["users"])
+        return
+    assert main(["users"]) == EXIT_FAILED
+    said = json.loads(capsys.readouterr().out)["error"]
+    assert "make migrate" in said and "mfa_salt" not in said
 
 
 # ---------------------------------------------------------------- the report export
@@ -104,6 +168,57 @@ def test_export_writes_the_document_and_not_json(
     assert cli.cmd_export(object(), "AEG-2026-0001", out) == 0  # type: ignore[arg-type]
     assert out.getvalue() == document, "byte for byte, with nothing added"
     assert capsys.readouterr().out == "", "and nothing on stdout beside it"
+
+
+def test_a_brief_and_an_export_leave_the_same_trace_as_through_the_api(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One sends a summary of the case out, and the other takes the whole of it away. The audit log
+    has both, and says that they came from the command line, where nobody signs in."""
+    from io import StringIO
+
+    from aegisnet import cli
+
+    case, trail = UUID(int=7), FakeAuditStore()
+    brief = SimpleNamespace(
+        incident_id=case,
+        version=2,
+        status=BriefStatus.failed,
+        source=BriefSource.perplexity,
+        packet_hash="5f2c" * 16,
+        has_unverified=False,
+        failure_reason="budget_exhausted",
+    )
+
+    async def found(_reference: object) -> object:
+        return SimpleNamespace(incident=SimpleNamespace(id=case))
+
+    async def generate(_incident_id: UUID) -> object:
+        return brief
+
+    async def markdown(_incident_id: UUID) -> tuple[str, str]:
+        return "AEG-2026-0001", "# υπόθεση\n"
+
+    services = SimpleNamespace(
+        audit=AuditService(trail),
+        incidents=SimpleNamespace(get_by_case_number=found),
+        briefs=SimpleNamespace(generate=generate),
+        reports=SimpleNamespace(markdown=markdown),
+    )
+    monkeypatch.setattr(cli, "_run", lambda _settings, action: asyncio.run(action(services)))
+    monkeypatch.setattr(cli, "_emit", lambda _value: None)
+
+    assert cli.cmd_brief(object(), "AEG-2026-0001") == 0  # type: ignore[arg-type]
+    assert cli.cmd_export(object(), "AEG-2026-0001", StringIO()) == 0  # type: ignore[arg-type]
+
+    asked, taken = trail.entries
+    assert (asked.action, asked.result) == ("brief.generated", AuditResult.error)
+    assert asked.detail["packet_hash"] == brief.packet_hash
+    assert asked.detail["reason"] == "budget_exhausted"
+    assert (taken.action, taken.result) == ("report.exported", AuditResult.success)
+    assert taken.detail["bytes"] == len("# υπόθεση\n".encode())
+    for entry in (asked, taken):
+        assert entry.target_id == str(case) and entry.detail["via"] == "cli"
 
 
 def test_export_of_an_unknown_case_fails_the_way_every_other_command_does(

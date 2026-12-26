@@ -1,8 +1,9 @@
 # Screenshots
 
-Generated, not taken: `cd frontend && pnpm e2e:shots` writes these from the committed
-multi-stage scenario (ADR-025) against a running stack, so what they show is data a reviewer
-can reproduce rather than a moment from somebody's laptop.
+Generated, not taken: on a running stack, `make demo-scenario` and `make brief REF=AEG-2026-0001`, then
+`cd frontend && pnpm e2e:shots` with an analyst's credentials in the environment
+([how](../../frontend/README.md#commands)). The data is the committed multi-stage scenario (ADR-025), so
+what they show is something a reviewer can reproduce rather than a moment from somebody's laptop.
 
 | File | What it shows |
 |---|---|

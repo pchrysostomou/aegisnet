@@ -4,6 +4,7 @@ dedup on re-sweep, per-rule failure isolation, bounded intervals."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 from uuid import uuid4
 
@@ -167,6 +168,38 @@ async def test_an_interval_over_the_event_cap_skips_every_rule() -> None:
     assert run.status is DetectorRunStatus.skipped and "narrow the interval" in (
         run.error_detail or ""
     )
+
+
+async def test_a_longer_interval_over_the_cap_is_swept_in_parts_that_find_the_same() -> None:
+    day = SWEEP_START - timedelta(hours=10), SWEEP_START + timedelta(hours=14)
+    outcomes, alerts = [], []
+    for cap in (200_000, 50):
+        h = Harness(max_events=cap)
+        for hour in (-9, 0, 1, 13):
+            h.scan(40, start=SWEEP_START + timedelta(hours=hour, minutes=5))
+        outcomes.append(await h.service.sweep(*day))
+        alerts.append(sorted(row.dedup_key for row in h.alerts.rows.values()))
+    whole, parted = outcomes
+    assert alerts[0] == alerts[1] and len(alerts[0]) == 4
+    assert parted.events_examined == whole.events_examined == 160
+    assert parted.alerts_created == 4 and not parted.truncated
+
+    # One after another, without a gap, and each on the hour.
+    spans = [(run.window_start, run.window_end) for run in parted.runs]
+    assert spans[0][0] == day[0] and spans[-1][1] == day[1] and len(spans) > 1
+    assert all(before[1] == after[0] for before, after in pairwise(spans))
+    assert all(end.minute == end.second == 0 for _, end in spans)
+
+
+async def test_only_the_hour_that_is_over_the_cap_is_skipped() -> None:
+    h = Harness(max_events=50)
+    h.scan(60, start=SWEEP_START + timedelta(minutes=5))
+    h.scan(40, start=SWEEP_START + timedelta(hours=2))
+    outcome = await h.service.sweep(SWEEP_START, SWEEP_START + timedelta(hours=3))
+    assert outcome.truncated and outcome.alerts_created == 1
+    [skipped] = [run for run in outcome.runs if run.status is DetectorRunStatus.skipped]
+    assert skipped.window_start == SWEEP_START
+    assert skipped.window_end == SWEEP_START + timedelta(hours=1)
 
 
 async def test_one_rule_raising_never_stops_the_others() -> None:

@@ -22,6 +22,8 @@ from aegisnet.adapters.queue.names import (
     NIGHTLY_RETENTION_ACTOR,
     SCHEDULED_SWEEP_ACTOR,
 )
+from aegisnet.domain.enums import IngestStatus, SourceType
+from aegisnet.domain.ports import BatchCounts, ImportedBatch
 from aegisnet.services.correlation_service import CorrelationRunError
 from aegisnet.services.detection_service import SweepError
 from aegisnet.services.schedule import (
@@ -33,8 +35,6 @@ from aegisnet.services.schedule import (
 )
 from aegisnet.workers import actors
 from tests.conftest import make_settings
-from tests.detectors.conftest import flow_row
-from tests.fakes import FakeEventStore
 
 pytestmark = pytest.mark.unit
 
@@ -96,28 +96,31 @@ def test_post_ingest_intervals_split_at_the_sweep_maximum() -> None:
         post_ingest_intervals(first, first - timedelta(seconds=1))
 
 
-async def test_sweep_batch_queues_one_interval_per_hour_block_and_nothing_for_an_empty_batch() -> (
-    None
-):
-    store = FakeEventStore()
-    batch = UUID(int=7)
-    for minute in (5, 20, 59):
-        row = flow_row(datetime(2026, 9, 1, 10, minute, tzinfo=UTC), "10.0.0.1", "10.0.0.2", 80)
-        store.rows[row.id] = replace(row, batch_id=batch)
+async def test_a_batch_queues_the_hours_it_covers_and_only_a_suricata_batch_does() -> None:
+    batch = ImportedBatch(
+        batch_id=UUID(int=7),
+        status=IngestStatus.complete,
+        source_label="sensor",
+        dataset_id=None,
+        counts=BatchCounts(received=3, duplicate=3),  # nothing new, and no rule may have run
+        started_at=T,
+        finished_at=T,
+        covers=(
+            datetime(2026, 9, 1, 10, 5, tzinfo=UTC),
+            datetime(2026, 9, 1, 10, 59, tzinfo=UTC),
+        ),
+    )
     queued: list[tuple[datetime, datetime]] = []
 
     async def enqueue(start: datetime, end: datetime) -> str:
         queued.append((start, end))
         return "m"
 
-    intervals = await sweep_batch(store, batch, enqueue)
-    assert (
-        intervals
-        == queued
-        == [(datetime(2026, 9, 1, 10, tzinfo=UTC), datetime(2026, 9, 1, 11, tzinfo=UTC))]
-    )
-    assert await sweep_batch(store, UUID(int=8), enqueue) == []
-    assert len(queued) == 1
+    hour = (datetime(2026, 9, 1, 10, tzinfo=UTC), datetime(2026, 9, 1, 11, tzinfo=UTC))
+    assert await sweep_batch(batch, enqueue) == queued == [hour]
+    assert await sweep_batch(replace(batch, covers=None), enqueue) == []
+    zeek = replace(batch, source_type=SourceType.zeek_conn)
+    assert await sweep_batch(zeek, enqueue) == [] and queued == [hour]
 
 
 def test_the_broker_carries_the_periodiq_middleware_with_the_configured_skip_delay() -> None:

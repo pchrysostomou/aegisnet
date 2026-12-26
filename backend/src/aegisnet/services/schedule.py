@@ -6,8 +6,8 @@ Two triggers feed the ``detection`` queue besides ``POST /detections/sweeps``:
   that sweeps the last ``SWEEP_LOOKBACK_MINUTES`` ending on the cadence grid. Consecutive
   ticks overlap on purpose, so an event that arrives late still meets a sweep; the alert
   dedup key turns the overlap into a no-op rather than a duplicate;
-* the **post-ingest sweep**: when a batch completes, the hour-aligned span of the events
-  it stored is swept, split into intervals a single sweep accepts.
+* the **post-ingest sweep**: when a Suricata batch completes, the hours that its file covers
+  are swept, split into intervals a single sweep accepts.
 
 Everything here is arithmetic on aware instants; the actors and the route call it.
 """
@@ -16,20 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
-from typing import Protocol
-from uuid import UUID
 
 from aegisnet.domain.detectors import MAX_WINDOW, window_bucket
-from aegisnet.services.detection_service import SweepError, validate_interval
-
-HOUR_SECONDS = 3600
-
-
-class SpanSource(Protocol):
-    """Whoever can answer a batch's event-time span: the read store or the detection
-    service in front of it."""
-
-    async def batch_span(self, batch_id: UUID) -> tuple[datetime, datetime] | None: ...
+from aegisnet.domain.enums import SourceType
+from aegisnet.domain.ports import ImportedBatch
+from aegisnet.services.detection_service import HOUR_SECONDS, SweepError, validate_interval
 
 
 def sweep_cron(cadence_minutes: int) -> str:
@@ -77,16 +68,17 @@ def post_ingest_intervals(first: datetime, last: datetime) -> list[tuple[datetim
 
 
 async def sweep_batch(
-    events: SpanSource,
-    batch_id: UUID,
-    enqueue: Callable[[datetime, datetime], Awaitable[str]],
+    batch: ImportedBatch, enqueue: Callable[[datetime, datetime], Awaitable[str]]
 ) -> list[tuple[datetime, datetime]]:
-    """Queue the post-ingest sweeps for ``batch_id``; returns what was queued (nothing when
-    the batch stored no events)."""
-    span = await events.batch_span(batch_id)
-    if span is None:
+    """Queue the post-ingest sweeps for a batch that was just imported; returns what was queued.
+
+    They cover every good line of the file and not only the new ones. The others can be what an
+    import that was cut off left behind, and no rule has looked at those yet. Where one has, the
+    dedup key makes looking again free.
+    """
+    if batch.source_type is not SourceType.suricata_eve or batch.covers is None:
         return []
-    intervals = post_ingest_intervals(*span)
+    intervals = post_ingest_intervals(*batch.covers)
     for start, end in intervals:
         await enqueue(start, end)
     return intervals

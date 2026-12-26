@@ -79,6 +79,10 @@ export function explainAttempt(error: unknown, refused: string): string {
     if (error.isConflict) return "This was changed somewhere else meanwhile. Reload the page.";
     const issue = error.status === 422 ? error.details[0]?.issue : undefined;
     if (issue) return `${issue.charAt(0).toUpperCase()}${issue.slice(1)}.`;
+    if (error.code === "database_not_migrated") {
+      return "The database does not have this version's tables yet. Run make migrate, then try again.";
+    }
+    if (error.status >= 500) return "AegisNet cannot do this right now. Try again in a moment.";
   }
   return "The API could not be reached. Try again.";
 }

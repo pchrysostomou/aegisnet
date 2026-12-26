@@ -30,6 +30,7 @@ from aegisnet.domain.auth import (
     generate_code,
     hash_code,
 )
+from aegisnet.domain.enums import UserRole
 from aegisnet.domain.ports import UserRecord, UserStore
 from aegisnet.services.auth_service import AuthService, utc_now
 
@@ -107,6 +108,16 @@ class AccountService:
 
     async def reset_mfa(self, email: str) -> UserRecord | None:
         return await self._users.reset_mfa(email.strip().lower(), self._clock())
+
+    # ---------------------------------------------------------------- the account itself
+    async def change_user(
+        self, email: str, *, role: UserRole | None = None, active: bool | None = None
+    ) -> UserRecord | None:
+        """Give somebody another role, or close or reopen their account. Either counts from the
+        next request: an access token names a role, and none is accepted for a closed account."""
+        return await self._users.change(
+            email.strip().lower(), self._clock(), role=role, active=active
+        )
 
     # ---------------------------------------------------------------- passwords
     async def change_password(self, user_id: UUID, current: str, new: str) -> None:

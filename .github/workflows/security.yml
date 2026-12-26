@@ -1,11 +1,13 @@
 # Security scanning (THREAT_MODEL T-5.4 secret scanning, T-5.6 vulnerable dependencies).
 #
-# Runs on every push and pull request and once a week, so a newly published advisory
-# against an unchanged lockfile — or an unchanged image tag — is still surfaced.
+# Runs on every pull request, on every push to `main` and once a week, so a newly published
+# advisory against an unchanged lockfile — or an unchanged image tag — is still surfaced. GitHub
+# stops the weekly run of a public repository after 60 days without activity in it.
 #
-# Three jobs read lockfiles and one reads what is actually inside the images, which no lockfile
-# shows. The weekly run matters most for `images`: the base images are pinned by tag and follow
-# their upstream (THREAT_MODEL.md R-10), so what ships can change without a commit.
+# One job reads the git history, two read lockfiles, and one reads what is actually inside the
+# images, which no lockfile shows. The weekly run matters most for `images`: the base images are
+# pinned by tag and follow their upstream (THREAT_MODEL.md R-10), so what ships can change without
+# a commit.
 
 name: security
 
@@ -82,7 +84,7 @@ jobs:
     name: trivy · what is inside the images
     runs-on: ubuntu-latest
     # `security-events: write` is what lets the last step publish a SARIF report. It is
-    # scoped to this job rather than to the workflow, so the three lockfile audits keep the
+    # scoped to this job rather than to the workflow, so the other three jobs keep the
     # read-only token they have always had.
     permissions:
       contents: read

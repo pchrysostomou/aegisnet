@@ -270,6 +270,16 @@ def test_a_small_case_is_not_marked_truncated() -> None:
     assert packet.truncated is False
 
 
+def test_a_long_story_is_cut_and_the_reader_is_told() -> None:
+    """A brief written from twenty lines of a case that has thirty was written from a part of it."""
+    for count, told in ((20, False), (21, True), (30, True)):
+        lines = [f"Alert {number} was added to the case" for number in range(count)]
+        packet, _names = build(timeline_summaries=lines)
+        assert len(packet.timeline) == 20
+        assert packet.truncated is told and packet.as_dict()["packet_truncated"] is told
+        assert ("timeline[20:]: line cap of 20" in packet.dropped_fields) is told
+
+
 def test_lists_inside_evidence_are_capped() -> None:
     alert = poisoned_alert()
     alert["evidence"] = {

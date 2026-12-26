@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { ACCESS_COOKIE, SESSION_COOKIE, canWrite, cookieOptions, sessionCookies } from "./session";
+import {
+  ACCESS_COOKIE,
+  SESSION_COOKIE,
+  addressOf,
+  canWrite,
+  cookieOptions,
+  sessionCookies,
+} from "./session";
 
 describe("session cookies", () => {
   it("expires the access cookie with its token, a second early", () => {
@@ -22,10 +29,35 @@ describe("session cookies", () => {
   });
 
   it("keeps every cookie out of reach of script (T-2.4)", () => {
-    const options = cookieOptions(900);
+    const options = cookieOptions(900, "localhost:3000");
     expect(options.httpOnly).toBe(true);
     expect(options.sameSite).toBe("lax");
     expect(options.path).toBe("/");
+  });
+
+  it.each(["localhost:3000", "LOCALHOST", "127.0.0.1:3000", "127.0.0.1", "[::1]:3000"])(
+    "can be kept by every browser on the machine that serves them, at %s",
+    (address) => {
+      expect(cookieOptions(900, address).secure).toBe(false);
+    },
+  );
+
+  it.each([
+    "aegisnet.example.test",
+    "192.168.1.20:3000",
+    "localhost.example.test",
+    "127.0.0.1.example.test:3000",
+    "localhost, aegisnet.example.test",
+    "",
+  ])("cross no network without https, at %j (T-2.4)", (address) => {
+    expect(cookieOptions(900, address).secure).toBe(true);
+  });
+
+  it("go by where the browser was sent, not by where a proxy sent it on", () => {
+    const behind = { host: "127.0.0.1:3000", "x-forwarded-host": "aegisnet.example.test" };
+    expect(addressOf(new Headers(behind))).toBe("aegisnet.example.test");
+    expect(addressOf(new Headers({ host: "localhost:3000" }))).toBe("localhost:3000");
+    expect(addressOf(new Headers())).toBe("");
   });
 });
 

@@ -76,6 +76,17 @@ describe("a session whose access token has run out", () => {
     expect(late.headers.get("location")).toContain("/login?expired=1");
   });
 
+  it("keeps to https wherever it is reached from another machine (T-2.4)", async () => {
+    api();
+    const flags = async (host: string) => {
+      const cookie = `aegisnet_session=spent-${session}`;
+      const response = await proxy(new NextRequest(QUEUE, { headers: { cookie, host } }));
+      return response.cookies.getAll().map(({ secure }) => secure === true);
+    };
+    expect(await flags("localhost:3000")).toEqual([false, false]);
+    expect(await flags("aegisnet.example.test")).toEqual([true, true]);
+  });
+
   it("is over when the API says so, and only then", async () => {
     api(401);
     const response = await proxy(idle());

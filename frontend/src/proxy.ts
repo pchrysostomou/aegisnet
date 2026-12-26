@@ -26,6 +26,7 @@ import { isWorthRemembering, safeNext } from "@/lib/safe-path";
 import {
   ACCESS_COOKIE,
   SESSION_COOKIE,
+  addressOf,
   cookieOptions,
   renew,
   type SessionCookie,
@@ -123,8 +124,9 @@ export async function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.set("cookie", renewedCookieHeader(request, renewed));
   const response = NextResponse.next({ request: { headers } });
+  const address = addressOf(request.headers);
   for (const cookie of renewed) {
-    response.cookies.set(cookie.name, cookie.value, cookieOptions(cookie.maxAge));
+    response.cookies.set(cookie.name, cookie.value, cookieOptions(cookie.maxAge, address));
   }
   return response;
 }

@@ -7,11 +7,18 @@ const jar = vi.hoisted(() => {
   return {
     held,
     get: (name: string) => (held.has(name) ? { value: held.get(name) } : undefined),
-    set: (name: string, value: string) => held.set(name, value),
+    set: vi.fn((name: string, value: string, options: { secure: boolean }) => {
+      held.set(name, value);
+      return options;
+    }),
     delete: (name: string) => held.delete(name),
   };
 });
-vi.mock("next/headers", () => ({ cookies: () => Promise.resolve(jar) }));
+const sentTo = vi.hoisted(() => ({ host: "localhost:3000" }));
+vi.mock("next/headers", () => ({
+  cookies: () => Promise.resolve(jar),
+  headers: () => Promise.resolve(new Headers(sentTo)),
+}));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
@@ -59,6 +66,20 @@ describe("signing in with a password alone", () => {
         [SESSION_COOKIE]: "refresh",
       });
     }
+  });
+
+  it("writes cookies that every browser keeps on this machine, and that need https anywhere else", async () => {
+    for (const [host, secure] of [
+      ["localhost:3000", false],
+      ["aegisnet.example.test", true],
+    ] as const) {
+      sentTo.host = host;
+      jar.set.mockClear();
+      answer(200, TOKENS, "aegisnet_refresh=refresh; HttpOnly");
+      await expect(signIn(start, form(CREDENTIALS))).rejects.toThrow("redirect");
+      expect(jar.set.mock.calls.map((call) => call[2].secure)).toEqual([secure, secure]);
+    }
+    sentTo.host = "localhost:3000";
   });
 
   it("says the same for a wrong password, an unknown account and a locked one (T-2.1)", async () => {

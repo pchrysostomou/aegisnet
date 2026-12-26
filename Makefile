@@ -304,6 +304,18 @@ unlock-user: require-env ## Clear an account lock and record the operator action
 	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli unlock-user "$(EMAIL)"
 
+# The code is printed once, for you to hand over by a channel you trust. The person types it at
+# /reset and chooses the password, so you never learn it (ADR-040).
+TTL_MINUTES ?= 60
+.PHONY: reset-password reset-mfa
+reset-password: require-env ## One-time code for a new password (EMAIL=, TTL_MINUTES=60); printed once
+	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
+	$(COMPOSE) run --rm -T api python -m aegisnet.cli reset-password "$(EMAIL)" --ttl-minutes $(TTL_MINUTES)
+
+reset-mfa: require-env ## Turn two-step sign-in off for somebody who lost their phone (EMAIL=)
+	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
+	$(COMPOSE) run --rm -T api python -m aegisnet.cli reset-mfa "$(EMAIL)"
+
 users: require-env ## List users (never hashes)
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli users
 

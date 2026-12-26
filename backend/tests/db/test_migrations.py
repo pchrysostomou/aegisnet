@@ -78,13 +78,13 @@ async def test_the_revisions_create_exactly_the_tables_the_models_declare(
     the constant, but the name stopped being true at revision 0004 and nobody noticed for two
     milestones. A number in a test name is a claim that goes stale on its own."""
     assert await _tables(migrator_engine) == set(ALL_TABLES) | {"alembic_version"}
-    assert len(ALL_TABLES) == 21, "the count moved; the migrations and the models still agree"
+    assert len(ALL_TABLES) == 23, "the count moved; the migrations and the models still agree"
 
 
 async def test_alembic_version_matches_the_packaged_head(migrator_engine: AsyncEngine) -> None:
     async with migrator_engine.connect() as connection:
         applied = (await connection.execute(text("SELECT version_num FROM alembic_version"))).all()
-    assert [row[0] for row in applied] == [schema_revision()] == ["0007_sensor_evidence"]
+    assert [row[0] for row in applied] == [schema_revision()] == ["0008_account_security"]
 
 
 async def test_orm_metadata_matches_the_migrated_schema(migrator_engine: AsyncEngine) -> None:
@@ -226,6 +226,6 @@ def test_downgrade_to_base_leaves_nothing_behind(db_settings: Settings, migrated
 
     tables, enum_names, citext, versions = asyncio.run(snapshot())
     assert tables == set(ALL_TABLES) | {"alembic_version"}
-    assert versions == ["0007_sensor_evidence"]
+    assert versions == ["0008_account_security"]
     assert enum_names == set(EXPECTED_ENUMS)
     assert citext is True

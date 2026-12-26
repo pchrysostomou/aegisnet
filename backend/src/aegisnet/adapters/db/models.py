@@ -1,4 +1,4 @@
-"""ORM models for the whole schema: the M1 baseline through the M5 brief tables.
+"""ORM models for the whole schema: the M1 baseline through the account tables of 0008.
 
 These mirror ``docs/data-model.md``. They are the *description* of the schema that the
 application code uses; the schema itself is created only by the Alembic revisions, never
@@ -167,6 +167,10 @@ def _hash_column(*, unique: bool) -> Mapped[bytes]:
     return mapped_column(LargeBinary, nullable=False, unique=unique)
 
 
+def _session_epoch() -> Mapped[int]:
+    return mapped_column(Integer, nullable=False, server_default=text("0"))
+
+
 # ---------------------------------------------------------------- security & access
 
 
@@ -184,11 +188,23 @@ class User(Base):
     )
     locked_until: Mapped[datetime | None] = mapped_column(nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    # Every session carries this number. Raising it ends all of them, the access tokens included,
+    # which are stored nowhere and could not be revoked one by one (ADR-040).
+    session_epoch: Mapped[int] = _session_epoch()
+    # Not a secret: the one in the phone is derived from this and SECRET_KEY. Set before
+    # `mfa_enabled_at` while a set-up waits for its first code.
+    mfa_salt: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    mfa_enabled_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    mfa_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
 
     __table_args__ = (
         CheckConstraint("failed_login_count >= 0", name="failed_login_count_non_negative"),
+        CheckConstraint(
+            "mfa_enabled_at IS NULL OR mfa_salt IS NOT NULL", name="mfa_enabled_has_salt"
+        ),
+        CheckConstraint("octet_length(mfa_salt) = 32", name="mfa_salt_length"),
     )
 
 
@@ -229,10 +245,50 @@ class RefreshToken(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(nullable=True)
     user_agent_hash: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     ip_hash: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    session_epoch: Mapped[int] = _session_epoch()
 
     __table_args__ = (
         CheckConstraint(f"octet_length(token_hash) = {HASH_BYTES}", name="token_hash_length"),
         Index("ix_refresh_tokens_user_id_issued_at", "user_id", text("issued_at DESC")),
+    )
+
+
+class MfaRecoveryCode(Base):
+    """Stands in for the phone, once. Spent when it is used, and when two-step sign-in goes."""
+
+    __tablename__ = "mfa_recovery_codes"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(_USERS_ID, ondelete=_CASCADE), nullable=False
+    )
+    code_hash: Mapped[bytes] = _hash_column(unique=True)
+    created_at: Mapped[datetime] = _now()
+    spent_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(f"octet_length(code_hash) = {HASH_BYTES}", name="code_hash_length"),
+        Index("ix_mfa_recovery_codes_user_id", "user_id"),
+    )
+
+
+class PasswordReset(Base):
+    """A code an administrator issued so that somebody can choose a new password, once."""
+
+    __tablename__ = "password_resets"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(_USERS_ID, ondelete=_CASCADE), nullable=False
+    )
+    code_hash: Mapped[bytes] = _hash_column(unique=True)
+    created_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(nullable=False)
+    spent_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(f"octet_length(code_hash) = {HASH_BYTES}", name="code_hash_length"),
+        Index("ix_password_resets_user_id", "user_id"),
     )
 
 
@@ -820,7 +876,10 @@ M5_TABLES: tuple[str, ...] = (
 )
 """The two brief tables revision 0005 adds (Milestone 5, Chunk 23)."""
 
-ALL_TABLES: tuple[str, ...] = M1_TABLES + M2_TABLES + M3_TABLES + M5_TABLES
+ACCOUNT_TABLES: tuple[str, ...] = ("mfa_recovery_codes", "password_resets")
+"""The two tables of single-use codes revision 0008 adds (ADR-040)."""
+
+ALL_TABLES: tuple[str, ...] = M1_TABLES + M2_TABLES + M3_TABLES + M5_TABLES + ACCOUNT_TABLES
 
 
 APP_ROLE_APPEND_ONLY_TABLES: tuple[str, ...] = ("audit_log", *M5_TABLES)

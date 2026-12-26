@@ -35,10 +35,14 @@ from aegisnet.domain.assets import (
     NetworkOverlapError,
 )
 from aegisnet.domain.auth import (
+    AccountLockedError,
+    ChallengeExpiredError,
     InvalidCredentialsError,
+    MfaStateError,
     NotAuthenticatedError,
     PasswordPolicyError,
     PermissionDeniedError,
+    ReauthenticationError,
     RefreshReuseError,
 )
 from aegisnet.domain.enums import AuditResult
@@ -246,11 +250,30 @@ async def invalid_credentials_handler(
     return invalid_credentials_response()
 
 
+async def challenge_expired_handler(request: Request, exc: ChallengeExpiredError) -> JSONResponse:
+    """Apart from a wrong code, because the way on is different: back to the password."""
+    return _respond(status.HTTP_401_UNAUTHORIZED, "challenge_expired", "Enter the password again.")
+
+
+async def reauthentication_failed_handler(
+    request: Request, exc: ReauthenticationError
+) -> JSONResponse:
+    """Not a 401. The session is good, and a client that treats every 401 as the end of one
+    would sign somebody out for a typing mistake."""
+    return _respond(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "reauthentication_failed",
+        "The password or the code was not accepted.",
+    )
+
+
 async def forbidden_handler(request: Request, exc: PermissionDeniedError) -> JSONResponse:
     return _respond(status.HTTP_403_FORBIDDEN, "forbidden", "This action is not permitted.")
 
 
-async def rate_limited_handler(request: Request, exc: RateLimitedError) -> JSONResponse:
+async def rate_limited_handler(
+    request: Request, exc: RateLimitedError | AccountLockedError
+) -> JSONResponse:
     return _respond(
         status.HTTP_429_TOO_MANY_REQUESTS,
         "rate_limited",
@@ -300,6 +323,9 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotAuthenticatedError, not_authenticated_handler)  # type: ignore[arg-type]
     app.add_exception_handler(InvalidCredentialsError, invalid_credentials_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RefreshReuseError, invalid_credentials_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(ChallengeExpiredError, challenge_expired_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(ReauthenticationError, reauthentication_failed_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(AccountLockedError, rate_limited_handler)  # type: ignore[arg-type]
     app.add_exception_handler(PermissionDeniedError, forbidden_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RateLimitedError, rate_limited_handler)  # type: ignore[arg-type]
     for missing in (
@@ -314,7 +340,12 @@ def register_error_handlers(app: FastAPI) -> None:
         ReportIncidentNotFoundError,
     ):
         app.add_exception_handler(missing, not_found_handler)
-    for conflict in (HostnameConflictError, NetworkOverlapError, IllegalTransitionError):
+    for conflict in (
+        HostnameConflictError,
+        NetworkOverlapError,
+        IllegalTransitionError,
+        MfaStateError,
+    ):
         app.add_exception_handler(conflict, conflict_handler)
     for unavailable in (UnsafeDatasetPathError, ChecksumMismatchError, InvalidRegistryError):
         app.add_exception_handler(unavailable, dataset_unavailable_handler)

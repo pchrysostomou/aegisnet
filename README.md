@@ -297,7 +297,7 @@ make db-roles                             # after an upgrade: create a role the 
 # 7. Probe it. Everything is bound to 127.0.0.1; the version route needs a credential too.
 curl http://127.0.0.1:8000/healthz              # {"status":"ok"}
 curl http://127.0.0.1:8000/readyz               # {"status":"ok"} once PostgreSQL and Redis answer
-curl -H "X-Ingest-Token: <token>" $API/meta/version  # includes "schema_revision":"0007_sensor_evidence"
+curl -H "X-Ingest-Token: <token>" $API/meta/version  # includes "schema_revision":"0008_account_security"
 curl http://127.0.0.1:3000/api/health           # {"status":"ok"}
 open http://127.0.0.1:8000/docs                 # OpenAPI UI (disabled when ENV=production)
 

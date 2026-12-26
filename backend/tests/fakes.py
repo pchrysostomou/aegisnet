@@ -88,6 +88,7 @@ from aegisnet.domain.ports import (
     TimelineEntryRecord,
     UserRecord,
 )
+from aegisnet.services.account_service import AccountService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
@@ -394,6 +395,10 @@ class Clock:
 class FakeUserStore:
     def __init__(self) -> None:
         self.rows: dict[UUID, UserRecord] = {}
+        self.last_steps: dict[UUID, int] = {}
+        self.recovery_codes: dict[UUID, set[bytes]] = {}
+        self.resets: dict[bytes, tuple[UUID, datetime]] = {}
+        """Reset codes still open. The database keeps the spent ones; nothing here asks."""
 
     async def create(
         self, email: str, display_name: str, password_hash: str, role: UserRole, now: datetime
@@ -444,6 +449,85 @@ class FakeUserStore:
     async def list(self) -> tuple[UserRecord, ...]:
         return tuple(self.rows.values())
 
+    def _end_sessions(self, user_id: UUID, **changes: object) -> None:
+        self._replace(user_id, session_epoch=self.rows[user_id].session_epoch + 1, **changes)
+
+    async def begin_mfa(self, user_id: UUID, salt: bytes, now: datetime) -> bool:
+        if self.rows[user_id].mfa_enabled:
+            return False
+        self._replace(user_id, mfa_salt=salt)
+        return True
+
+    async def enable_mfa(
+        self, user_id: UUID, salt: bytes, step: int, codes: Sequence[bytes], now: datetime
+    ) -> bool:
+        user = self.rows[user_id]
+        if user.mfa_enabled or user.mfa_salt != salt:
+            return False
+        self._end_sessions(user_id, mfa_enabled_at=now)
+        self.last_steps[user_id] = step
+        self.recovery_codes[user_id] = set(codes)
+        return True
+
+    async def disable_mfa(self, user_id: UUID, now: datetime) -> bool:
+        if not self.rows[user_id].mfa_enabled:
+            return False
+        self._end_sessions(user_id, mfa_salt=None, mfa_enabled_at=None)
+        self.last_steps.pop(user_id)
+        self.recovery_codes.pop(user_id)
+        return True
+
+    async def reset_mfa(self, email: str, now: datetime) -> UserRecord | None:
+        user = await self.get_by_email(email)
+        if user is None or not await self.disable_mfa(user.id, now):
+            return None
+        return self.rows[user.id]
+
+    async def spend_step(self, user_id: UUID, step: int) -> bool:
+        if user_id not in self.last_steps or self.last_steps[user_id] >= step:
+            return False
+        self.last_steps[user_id] = step
+        return True
+
+    async def spend_recovery_code(self, user_id: UUID, code_hash: bytes, now: datetime) -> bool:
+        codes = self.recovery_codes.get(user_id, set())
+        if code_hash not in codes:
+            return False
+        codes.remove(code_hash)
+        return True
+
+    async def recovery_codes_left(self, user_id: UUID) -> int:
+        return len(self.recovery_codes.get(user_id, set()))
+
+    async def set_password(self, user_id: UUID, password_hash: str, now: datetime) -> None:
+        self._end_sessions(
+            user_id, password_hash=password_hash, failed_login_count=0, locked_until=None
+        )
+        self.resets = {code: row for code, row in self.resets.items() if row[0] != user_id}
+
+    async def issue_reset(
+        self, email: str, code_hash: bytes, now: datetime, expires_at: datetime
+    ) -> UserRecord | None:
+        user = await self.get_by_email(email)
+        if user is None or not user.is_active:
+            return None
+        self.resets = {code: row for code, row in self.resets.items() if row[0] != user.id}
+        self.resets[code_hash] = (user.id, expires_at)
+        return user
+
+    async def open_reset(self, code_hash: bytes, now: datetime) -> UUID | None:
+        user_id, expires_at = self.resets.get(code_hash, (None, now))
+        if user_id is None or expires_at <= now or not self.rows[user_id].is_active:
+            return None
+        return user_id
+
+    async def redeem_reset(self, code_hash: bytes, password_hash: str, now: datetime) -> bool:
+        user_id = await self.open_reset(code_hash, now)
+        if user_id is None:
+            return False
+        await self.set_password(user_id, password_hash, now)
+        return True
+
     def deactivate(self, user_id: UUID) -> None:
         self._replace(user_id, is_active=False)
 
@@ -460,8 +544,11 @@ class FakeRefreshTokenStore:
         expires_at: datetime,
         user_agent_hash: bytes | None,
         ip_hash: bytes | None,
+        session_epoch: int,
     ) -> RefreshTokenRecord:
-        record = RefreshTokenRecord(uuid4(), user_id, token_hash, issued_at, expires_at, None, None)
+        record = RefreshTokenRecord(
+            uuid4(), user_id, token_hash, issued_at, expires_at, None, None, session_epoch
+        )
         self.rows[record.id] = record
         return record
 
@@ -1183,6 +1270,7 @@ class FakeWiring:
             clock=self.clock,
             hasher=TEST_HASHER,
         )
+        self.account = AccountService(self.users, self.auth, clock=self.clock)
         self.audit = AuditService(self.audit_store, clock=self.clock)
         self.ingest = IngestService(
             self.ingest_store, limits_from_settings(settings), clock=self.clock
@@ -1246,6 +1334,7 @@ class FakeWiring:
         return AppServices(
             settings=self.settings,
             auth=self.auth,
+            account=self.account,
             audit=self.audit,
             audit_read=AuditReadService(self.audit_store),
             ingest=self.ingest,

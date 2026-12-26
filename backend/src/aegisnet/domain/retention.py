@@ -53,6 +53,8 @@ RETAINED_FOREVER: Final = (
     "users",
     "service_tokens",
     "refresh_tokens",
+    "mfa_recovery_codes",
+    "password_resets",
 )
 """Everything with no retention period, listed rather than implied. A table that appears in
 neither this tuple nor `RULES` is a table nobody decided about, and the database suite fails on

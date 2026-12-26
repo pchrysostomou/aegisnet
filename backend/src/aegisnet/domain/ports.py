@@ -806,6 +806,14 @@ class UserRecord:
     locked_until: datetime | None
     last_login_at: datetime | None
     created_at: datetime
+    session_epoch: int = 0
+    """Every session carries it; one that carries an older number is over (ADR-040)."""
+    mfa_salt: bytes | None = None
+    mfa_enabled_at: datetime | None = None
+
+    @property
+    def mfa_enabled(self) -> bool:
+        return self.mfa_enabled_at is not None
 
 
 class UserStore(Protocol):
@@ -839,6 +847,60 @@ class UserStore(Protocol):
 
     async def list(self) -> tuple[UserRecord, ...]: ...
 
+    # Each of the following is one transaction. Those that change how somebody signs in also
+    # raise ``session_epoch``, so the change and the end of every session are the same event.
+
+    async def begin_mfa(self, user_id: UUID, salt: bytes, now: datetime) -> bool:
+        """Keep ``salt`` for a set-up still waiting for its first code, replacing any earlier
+        one. False when two-step sign-in is already on."""
+        ...
+
+    async def enable_mfa(
+        self, user_id: UUID, salt: bytes, step: int, codes: Sequence[bytes], now: datetime
+    ) -> bool:
+        """Turn it on with these recovery codes, and spend ``step``. False when it is on
+        already or ``salt`` is no longer the one waiting."""
+        ...
+
+    async def disable_mfa(self, user_id: UUID, now: datetime) -> bool:
+        """Turn it off and spend the recovery codes left. False when it was not on."""
+        ...
+
+    async def reset_mfa(self, email: str, now: datetime) -> UserRecord | None:
+        """The operator's version for a lost phone, with its audit entry. ``None`` when there
+        is no such user or two-step sign-in is not on."""
+        ...
+
+    async def spend_step(self, user_id: UUID, step: int) -> bool:
+        """Accept a code's time step if it is later than the last one accepted. Comparing and
+        storing are one statement, so two requests with the same code cannot both win."""
+        ...
+
+    async def spend_recovery_code(self, user_id: UUID, code_hash: bytes, now: datetime) -> bool:
+        """Use up one of the codes left. False when it is not one of them."""
+        ...
+
+    async def recovery_codes_left(self, user_id: UUID) -> int: ...
+
+    async def set_password(self, user_id: UUID, password_hash: str, now: datetime) -> None:
+        """Store it, clear the lock, and spend any reset code still open."""
+        ...
+
+    async def issue_reset(
+        self, email: str, code_hash: bytes, now: datetime, expires_at: datetime
+    ) -> UserRecord | None:
+        """Store a reset code with its audit entry, in place of any still open. ``None`` when
+        there is no active user with that address."""
+        ...
+
+    async def open_reset(self, code_hash: bytes, now: datetime) -> UUID | None:
+        """Whose reset code this is, if it could still be used."""
+        ...
+
+    async def redeem_reset(self, code_hash: bytes, password_hash: str, now: datetime) -> bool:
+        """Spend the code and set the password, or do neither."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class RefreshTokenRecord:
@@ -849,6 +911,7 @@ class RefreshTokenRecord:
     expires_at: datetime
     rotated_to: UUID | None
     revoked_at: datetime | None
+    session_epoch: int = 0
 
 
 class RefreshTokenStore(Protocol):
@@ -860,6 +923,7 @@ class RefreshTokenStore(Protocol):
         expires_at: datetime,
         user_agent_hash: bytes | None,
         ip_hash: bytes | None,
+        session_epoch: int,
     ) -> RefreshTokenRecord: ...
 
     async def get_by_hash(self, token_hash: bytes) -> RefreshTokenRecord | None: ...

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -37,6 +38,10 @@ NOW = datetime(2026, 9, 5, tzinfo=UTC)
         ["create-service-token", "x", "--ttl-days", "366"],
         ["create-service-token", "x", "--ttl-days", "soon"],
         ["revoke-service-token", "not-a-uuid"],
+        ["reset-password"],
+        ["reset-password", "a@example.test", "--ttl-minutes", "4"],
+        ["reset-password", "a@example.test", "--ttl-minutes", "1441"],
+        ["reset-mfa"],
     ],
 )
 def test_usage_errors_exit_with_status_two(argv: list[str]) -> None:
@@ -77,8 +82,10 @@ def test_public_views_never_carry_hashes() -> None:
     token = ServiceTokenRecord(
         uuid4(), "sensor", b"\x00" * 32, ServiceTokenRole.ingest_service, None, NOW, None, None, NOW
     )
+    user = replace(user, mfa_salt=b"\x07" * 32, mfa_enabled_at=NOW)
     view = public_user(user)
     assert "password_hash" not in view and "$argon2id$hash" not in json.dumps(view, default=str)
+    assert view["mfa_enabled"] is True and "mfa_salt" not in view
     assert view["role"] is UserRole.admin
     assert "token_hash" not in public_service_token(token)
 
@@ -87,6 +94,8 @@ def test_help_documents_the_auth_commands() -> None:
     text = build_parser().format_help()
     for command in (
         "create-user",
+        "reset-password",
+        "reset-mfa",
         "users",
         "create-service-token",
         "revoke-service-token",

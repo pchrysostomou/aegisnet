@@ -1,8 +1,8 @@
 """Authentication and authorisation rules (FR-10, T-2.1, T-2.2, T-2.4).
 
 Pure: the permission matrix, what a principal is, the password policy, and how opaque
-tokens are generated and hashed. No JWT library, no clock, no I/O; those live in the
-auth service and the adapters.
+tokens and one-time codes are generated and hashed. No JWT library, no clock, no I/O;
+those live in the auth service and the adapters.
 
 Deny by default. A route declares one permission; a principal holds the permissions of
 its role and nothing else; there is no implicit-allow path anywhere.
@@ -10,7 +10,9 @@ its role and nothing else; there is no implicit-allow path anywhere.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
 from enum import StrEnum, unique
@@ -89,6 +91,14 @@ class PrincipalKind(StrEnum):
     service_token = "service_token"  # noqa: S105 - a kind label, not a credential
 
 
+@unique
+class SecondFactor(StrEnum):
+    """What followed the password. Written to the audit trail, so a burnt recovery code shows."""
+
+    totp = "totp"
+    recovery_code = "recovery_code"
+
+
 @dataclass(frozen=True, slots=True)
 class Principal:
     """Who is calling. ``permissions`` is derived from ``role`` and never widened."""
@@ -139,7 +149,7 @@ TOKEN_BYTES: Final = 32
 
 
 class PasswordPolicyError(ValueError):
-    pass
+    field = "new_password"
 
 
 def check_password_policy(password: str) -> None:
@@ -162,6 +172,28 @@ def hash_token(plaintext: str) -> bytes:
     return hashlib.sha256(plaintext.encode("utf-8")).digest()
 
 
+CODE_BYTES: Final = 10
+CODE_GROUP: Final = 4
+
+
+def generate_code() -> tuple[str, bytes]:
+    """A one-time code a person can copy by hand, and its digest. Eighty random bits, written
+    as ``K7QD-2MXA-PLN4-ZV6T``: far past guessing, so a fast hash of it is enough."""
+    text = base64.b32encode(secrets.token_bytes(CODE_BYTES)).decode("ascii")
+    groups = [text[i : i + CODE_GROUP] for i in range(0, len(text), CODE_GROUP)]
+    return "-".join(groups), hash_code(text)
+
+
+def hash_code(typed: str) -> bytes:
+    """However it was typed: spaces, hyphens and case are how a person copies, not the code."""
+    return hash_token("".join(typed.split()).replace("-", "").upper())
+
+
+def derive_key(secret: str, purpose: str) -> bytes:
+    """One key per use of ``SECRET_KEY``, so nothing signed for one can be read as another."""
+    return hmac.digest(secret.encode("utf-8"), f"aegisnet/{purpose}/v1".encode(), "sha256")
+
+
 def fingerprint(text: str | None) -> bytes | None:
     """sha256 of a user agent or address, so the value itself is never stored (T-2.4)."""
     if text is None or not text.strip():
@@ -182,6 +214,32 @@ class InvalidCredentialsError(AuthError):
 
 class NotAuthenticatedError(AuthError):
     pass
+
+
+class ChallengeExpiredError(AuthError):
+    """The password step has to be done again: the challenge is spent, too old, not ours, or
+    from before the account changed how it signs in."""
+
+
+class ReauthenticationError(AuthError):
+    """A signed-in person did not prove themselves again before a change to the account. Not
+    ``NotAuthenticatedError``: their session is fine, and a client must not end it."""
+
+
+class AccountLockedError(AuthError):
+    """Told only to somebody who is already signed in. Everybody else gets the generic answer."""
+
+    def __init__(self, retry_after: int) -> None:
+        self.retry_after = max(1, retry_after)
+        super().__init__("too many wrong passwords or codes")
+
+
+class MfaStateError(AuthError):
+    """Two-step sign-in is not in the state the request needs: already on, off, or not set up."""
+
+
+class ResetRefusedError(InvalidCredentialsError):
+    """A reset code that is unknown, used, replaced or too old. One answer for all four."""
 
 
 class PermissionDeniedError(AuthError):

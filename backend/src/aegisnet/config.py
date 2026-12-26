@@ -102,16 +102,16 @@ class Settings(BaseSettings):
     ingest_upload_timeout_seconds: Annotated[float, Field(gt=0, le=3600)] = 120.0
     spool_dir: Path = Path("spool")
 
-    # ---- authentication and rate limits (docs/api-milestone-1.md; T-2.1, T-2.4; ADR-016)
+    # ---- authentication and rate limits (docs/api-milestone-1.md; T-2.1, T-2.4; ADR-016, ADR-040)
     jwt_issuer: str = "aegisnet"
     access_ttl_seconds: Annotated[int, Field(ge=60, le=3600)] = 900
     refresh_ttl_days: Annotated[int, Field(ge=1, le=90)] = 14
     login_max_failures: Annotated[int, Field(ge=1)] = 5
     login_lockout_minutes: Annotated[int, Field(ge=1)] = 15
     # The first lock is `login_lockout_minutes`; each further failure past the threshold doubles
-    # it, up to this ceiling (T-2.1). The ceiling is an hour rather than a day for a concrete
-    # reason: there is no unlock command, so it is also the longest an operator can be shut out
-    # of their own deployment with no way back in.
+    # it, up to this ceiling (T-2.1). The ceiling is an hour rather than a day because anyone who
+    # knows an address can keep it locked by guessing, so it is also the longest a stranger can
+    # shut somebody out without trying again. `make unlock-user` clears a lock at once.
     login_lockout_max_minutes: Annotated[int, Field(ge=1)] = 60
     # A lock that ended this long ago is forgotten, so the escalation is not permanent for an
     # account that never manages a successful login.

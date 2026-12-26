@@ -1,5 +1,6 @@
 import { ApiError } from "@/lib/api/client";
 import { exportReport } from "@/lib/api/incidents";
+import { signInAgainIfEnded } from "@/lib/session-ended";
 
 /**
  * The case as a downloadable document, served from this app's own origin.
@@ -25,6 +26,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   try {
     document = await exportReport(id);
   } catch (error) {
+    signInAgainIfEnded(error, `/incidents/${id}`);
     if (error instanceof ApiError) {
       return new Response(error.isNotFound ? "Not found" : "Unavailable", {
         status: error.isNotFound ? 404 : error.isForbidden ? 403 : 502,

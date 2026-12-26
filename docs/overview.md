@@ -23,7 +23,7 @@ binds to loopback.
   stores the evidence it was derived from and the arithmetic behind its severity. There is no
   model in the detection path.
 - **The security model is tested rather than described.** `THREAT_MODEL.md` maps each of its
-  thirty-six threats to the tests that hold the mitigation up, and a checker in the suite fails
+  thirty-seven threats to the tests that hold the mitigation up, and a checker in the suite fails
   when a test is renamed, a row is deleted or a status claims more than its evidence.
 - **Least privilege is in the grants.** The runtime database role cannot run DDL, cannot edit
   the audit log or a stored brief, and cannot delete what the retention policy deletes — that

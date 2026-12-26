@@ -23,6 +23,16 @@ All notable changes to AegisNet are recorded here. The format follows
   PostgreSQL advisory lock, because four started together opened four cases for one host.
 - Five labelled D-004 cases: three rhythms seen in real traffic and two look-alikes. There are now
   39 cases in all.
+- Two-step sign-in (ADR-040). Each user can turn it on from the new account page with any
+  authenticator app, and gets ten recovery codes for a lost phone. The secret in the phone is derived
+  from `SECRET_KEY` and a random salt and never stored, so a copy of the database does not yield a
+  code. A code works once, and wrong ones count towards the same lock as wrong passwords.
+- A way back in after a forgotten password. `make reset-password EMAIL=…` prints a one-time code, good
+  for an hour by default, and its owner chooses the new password at `/reset`; the operator never
+  learns it. `make reset-mfa EMAIL=…` turns two-step sign-in off for somebody who lost both the phone
+  and the recovery codes. Both are audited in the same transaction as the change.
+- The account page also changes the password. Migration `0008_account_security` adds the columns and
+  the two tables behind all of this; run `make migrate` after upgrading.
 
 ### Changed
 
@@ -31,6 +41,11 @@ All notable changes to AegisNet are recorded here. The format follows
   days of benign traffic that takes 160 alerts to 21. After a case is closed as a true positive,
   later activity raises a new alert; after a closure as benign or as a false positive it stays
   quiet for the rest of the day.
+- Any change to how somebody signs in ends every session of that user at once, access tokens
+  included. Sessions opened before the upgrade carry nothing to compare, so everybody signs in again
+  once.
+- `POST /api/v1/auth/login` answers an account with two-step sign-in with a challenge instead of
+  tokens. For every other account the answer is unchanged.
 - `tools/compare_beacon_rules.py` compares version 1 of D-004 with version 2. The threshold
   comparison of 2026-11-29 is reproduced with the tool at `v2.1.1`.
 - The README opens with the project's status: complete and no longer maintained. Dependencies
@@ -47,9 +62,9 @@ All notable changes to AegisNet are recorded here. The format follows
   comments named pre-flight steps by the identifiers they had before the rename to L-0 … L-5, and
   now use the current ones. `docs/adr/` has an index.
 - The load workflow also runs when the suite itself changes (`backend/tests/load/`, its Compose
-  file or the workflow), on the pull request and again on `main` after the merge. Before, only a
-  change to the workflow file ran the suite ahead of a merge, and `main` learned the result on the
-  next Monday.
+  file or the workflow) or the code that enforces the limits does, on the pull request and again on
+  `main` after the merge. Before, only a change to the workflow file ran the suite ahead of a merge,
+  and `main` learned the result on the next Monday.
 
 ### Removed
 

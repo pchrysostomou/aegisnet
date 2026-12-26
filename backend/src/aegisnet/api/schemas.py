@@ -74,9 +74,13 @@ class Inbound(BaseModel):
 # ---------------------------------------------------------------- auth
 
 
+_PASSWORD: Final[Any] = Field(min_length=1, max_length=128)
+_CODE: Final[Any] = Field(min_length=1, max_length=64)
+
+
 class LoginRequest(Inbound):
     email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=1, max_length=128)
+    password: str = _PASSWORD
 
 
 class TokenResponse(BaseModel):
@@ -86,6 +90,59 @@ class TokenResponse(BaseModel):
     # (RFC 6749 §5.1), and "bearer" is the scheme it names, not a credential.
     token_type: Literal["bearer"] = "bearer"  # noqa: S105
     expires_in: int
+
+
+class MfaChallengeOut(BaseModel):
+    """The password was right; ``POST /auth/login/mfa`` finishes the job with a code."""
+
+    mfa_required: Literal[True] = True
+    challenge: str
+    expires_in: int
+
+
+class MfaLoginRequest(Inbound):
+    challenge: str = Field(min_length=1, max_length=1024)
+    code: str = _CODE
+
+
+class PasswordProof(Inbound):
+    password: str = _PASSWORD
+
+
+class CodeProof(Inbound):
+    code: str = _CODE
+
+
+class MfaDisableRequest(Inbound):
+    password: str = _PASSWORD
+    code: str = _CODE
+
+
+class PasswordChangeRequest(Inbound):
+    current_password: str = _PASSWORD
+    new_password: str = _PASSWORD
+
+
+class PasswordResetRequest(Inbound):
+    code: str = _CODE
+    new_password: str = _PASSWORD
+
+
+class MfaStatusOut(BaseModel):
+    enabled: bool
+    enabled_at: datetime | None
+    recovery_codes_left: int
+
+
+class MfaSetupOut(BaseModel):
+    """Shown once. ``uri`` is what a QR code carries; ``secret`` is the same thing to type."""
+
+    secret: str
+    uri: str
+
+
+class RecoveryCodesOut(BaseModel):
+    recovery_codes: tuple[str, ...]
 
 
 class UserOut(BaseModel):

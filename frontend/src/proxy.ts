@@ -22,7 +22,7 @@ import { isWorthRemembering, safeNext } from "@/lib/safe-path";
 import { ACCESS_COOKIE, SESSION_COOKIE, cookieOptions, refresh } from "@/lib/session";
 
 /** Reachable without a session. Everything else redirects to the login form. */
-const PUBLIC_PATHS = ["/login", "/api/health"];
+const PUBLIC_PATHS = ["/login", "/reset", "/api/health"];
 
 /** `/login` on this same origin, carrying where the analyst was going — rebuilt by `safeNext`,
  * never copied. `search` is cleared first so nothing the caller appended survives. */

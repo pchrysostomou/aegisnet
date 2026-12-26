@@ -4,17 +4,21 @@ on:
   schedule:
     - cron: "37 4 * * 1"
   workflow_dispatch:
-  # A change to the suite runs it before the merge and again on main after it, so main never
-  # waits for Monday to learn whether the merged suite passes.
+  # A change to the suite or to the code that enforces the limits runs it before the merge and
+  # again on main after it, so main never waits for Monday to learn whether it still passes.
   pull_request:
     paths:
       - ".github/workflows/load.yml"
+      - "backend/src/aegisnet/adapters/cache/rate_limiter.py"
+      - "backend/src/aegisnet/api/deps.py"
       - "backend/tests/load/**"
       - "docker-compose.test.yml"
   push:
     branches: [main]
     paths:
       - ".github/workflows/load.yml"
+      - "backend/src/aegisnet/adapters/cache/rate_limiter.py"
+      - "backend/src/aegisnet/api/deps.py"
       - "backend/tests/load/**"
       - "docker-compose.test.yml"
 

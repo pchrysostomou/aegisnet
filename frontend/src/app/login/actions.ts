@@ -3,54 +3,89 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { explainAttempt } from "@/lib/api/account";
 import { ApiError } from "@/lib/api/client";
+import { text } from "@/lib/form";
 import { safeNext } from "@/lib/safe-path";
-import { ACCESS_COOKIE, SESSION_COOKIE, cookieOptions, login } from "@/lib/session";
+import {
+  ACCESS_COOKIE,
+  CHALLENGE_COOKIE,
+  SESSION_COOKIE,
+  cookieOptions,
+  finishLogin,
+  login,
+  revoke,
+  type SessionCookie,
+} from "@/lib/session";
 
-export interface LoginState {
-  error: string | null;
-}
+import type { SignInState } from "./state";
 
-/** A form field, or "" when the caller sent something that is not text — a `File` here means
- * a hand-made request rather than this form. */
-function text(form: FormData, name: string): string {
-  const value = form.get(name);
-  return typeof value === "string" ? value : "";
-}
-
-export async function signIn(_previous: LoginState, form: FormData): Promise<LoginState> {
-  const email = text(form, "email").trim();
-  const password = text(form, "password");
-  const next = safeNext(text(form, "next"));
-  if (!email || !password) return { error: "Enter an email address and a password." };
-
-  let written;
-  try {
-    written = await login(email, password);
-  } catch (error) {
-    if (error instanceof ApiError && (error.status === 401 || error.status === 429)) {
-      // The API says the same thing for a wrong password, an unknown account and a locked
-      // one (T-2.1). Saying more here would undo that.
-      return {
-        error:
-          error.status === 429
-            ? "Too many attempts. Wait a moment and try again."
-            : "Those credentials were not accepted.",
-      };
-    }
-    return { error: "The API could not be reached. Try again." };
-  }
-
+async function write(written: readonly SessionCookie[]): Promise<void> {
   const jar = await cookies();
   for (const cookie of written) {
     jar.set(cookie.name, cookie.value, cookieOptions(cookie.maxAge));
   }
-  redirect(next);
+}
+
+async function passwordStep(form: FormData): Promise<SignInState | null> {
+  const email = text(form, "email").trim();
+  const password = text(form, "password");
+  if (!email || !password) {
+    return { step: "password", error: "Enter an email address and a password." };
+  }
+  try {
+    const { signedIn, cookies: written } = await login(email, password);
+    await write(written);
+    return signedIn ? null : { step: "code", error: null };
+  } catch (error) {
+    // The API says the same thing for a wrong password, an unknown account and a locked one
+    // (T-2.1). Saying more here would undo that.
+    return {
+      step: "password",
+      error: explainAttempt(error, "Those credentials were not accepted."),
+    };
+  }
+}
+
+const TOO_LATE: SignInState = {
+  step: "password",
+  error: "That took too long. Enter your password again.",
+};
+
+async function codeStep(form: FormData): Promise<SignInState | null> {
+  const jar = await cookies();
+  const challenge = jar.get(CHALLENGE_COOKIE)?.value;
+  if (!challenge) return TOO_LATE;
+  const code = text(form, "code").trim();
+  if (!code) return { step: "code", error: "Enter the code." };
+  try {
+    await write(await finishLogin(challenge, code));
+  } catch (error) {
+    if (!(error instanceof ApiError && error.code === "challenge_expired")) {
+      return {
+        step: "code",
+        error: explainAttempt(
+          error,
+          "That code was not accepted. Each code works once, so wait for the next one.",
+        ),
+      };
+    }
+    jar.delete(CHALLENGE_COOKIE);
+    return TOO_LATE;
+  }
+  jar.delete(CHALLENGE_COOKIE);
+  return null;
+}
+
+export async function signIn(_previous: SignInState, form: FormData): Promise<SignInState> {
+  const unfinished =
+    text(form, "step") === "code" ? await codeStep(form) : await passwordStep(form);
+  if (unfinished) return unfinished;
+  redirect(safeNext(text(form, "next")));
 }
 
 export async function signOut(): Promise<void> {
   const jar = await cookies();
-  const { revoke } = await import("@/lib/session");
   await revoke(jar.get(ACCESS_COOKIE)?.value ?? null, jar.get(SESSION_COOKIE)?.value ?? null);
   jar.delete(ACCESS_COOKIE);
   jar.delete(SESSION_COOKIE);

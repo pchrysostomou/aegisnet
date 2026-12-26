@@ -5,7 +5,7 @@ Detectors and alerts ([`api-milestone-2.md`](api-milestone-2.md)), incidents
 ([`api-milestone-3.md`](api-milestone-3.md)), and briefs with the Markdown export
 ([`api-milestone-5.md`](api-milestone-5.md)) have their own contracts, which build on the
 conventions, error envelope, auth and rate limits set out here.
-Last updated: 2026-09-06
+Last updated: 2026-12-26 (two-step sign-in, the account routes and password resets, ADR-040)
 
 Base path: `/api/v1`. All responses `application/json`. All request bodies validated with Pydantic v2
 (`model_config = ConfigDict(extra="forbid")` on every DTO).
@@ -39,11 +39,14 @@ No stack traces, no SQL, no internal paths (T-2.7). `correlation_id` matches the
 | Endpoint group | Limit |
 |---|---|
 | `POST /auth/login` | 5 / 15 min per IP **and** per account; 5 consecutive failures lock the account, each further failure doubling the lock from 15 minutes to a 60-minute ceiling; a lock nobody touches for 24 h is forgotten (ADR-036) |
+| `POST /auth/login/mfa` | The same two limits, counted apart from the password step. The account's is only touched once the challenge has been checked |
+| `POST /account/mfa/*`, `POST /account/password` | 5 / 15 min per user, one budget for each route |
+| `POST /account/password/reset` | 5 / 15 min per IP |
 | `POST /ingest/*` | 30 requests/min per token; 200 MB/hour per token |
 | Read endpoints | 120 requests/min per user |
 | Everything else | 60 requests/min per subject |
 
-Exceeded → `429` with `Retry-After`. If Redis is unreachable, login and ingest refuse (`429`); reads and the default group proceed and log an error (ADR-016).
+Exceeded → `429` with `Retry-After`. If Redis is unreachable, ingest and everything above it in this table refuse (`429`); reads and the default group proceed and log an error (ADR-016).
 
 ---
 
@@ -67,9 +70,47 @@ Exceeded → `429` with `Retry-After`. If Redis is unreachable, login and ingest
 SameSite=Strict` refresh cookie. Generic `401 invalid_credentials` on any failure (no user enumeration).
 Audit: `auth.login_success` / `auth.login_failed`.
 
+With two-step sign-in on, the right password answers `200 { "mfa_required": true, "challenge": "...",
+"expires_in": 300 }`, with no token and no cookie. Audit: `auth.mfa_challenged`.
+
+**`POST /api/v1/auth/login/mfa`** — the second step.
+```json
+{ "challenge": "...", "code": "123456" }
+```
+`code` is six digits from the authenticator app or a recovery code. Spaces do not matter in either, nor
+hyphens and case in a recovery code. → the same `200` and cookie as above. A wrong code or a locked
+account is `401 invalid_credentials`; a challenge that is too old, already used or not ours is
+`401 challenge_expired`, and the way on is the password again. Audit: `auth.login_success` with
+`second_factor`, or `auth.login_failed`.
+
 **`POST /api/v1/auth/refresh`** — rotates the refresh token; reuse of a rotated token revokes the chain → `401`.
 **`POST /api/v1/auth/logout`** — revokes the refresh chain. `204`.
 **`GET /api/v1/auth/me`** — `{ id, email, display_name, role }`.
+
+### Account
+
+How the calling user signs in (ADR-040). Every role but a service token has these for itself, and nobody
+has them for somebody else. Each change ends **every** session of the user, the caller's included.
+
+**`GET /api/v1/account/mfa`** — `{ enabled, enabled_at, recovery_codes_left }`.
+**`POST /api/v1/account/mfa/setup`** — `{ password }` → `{ secret, uri }`, shown once. `uri` is what a QR code
+carries. Nothing is on yet, and asking again makes a new secret.
+**`POST /api/v1/account/mfa/enable`** — `{ code }` → `{ recovery_codes: [ten] }`, shown once.
+**`POST /api/v1/account/mfa/disable`** — `{ password, code }`, where `code` may be a recovery code. `204`.
+**`POST /api/v1/account/password`** — `{ current_password, new_password }`. `204`.
+**`POST /api/v1/account/password/reset`** — no session; the credential is the one-time code an operator issued
+with `make reset-password`. `{ code, new_password }` → `204`. A wrong, used or expired code is
+`401 invalid_credentials`.
+
+| Refusal | Status and code |
+|---|---|
+| The password or the code was wrong | `422 reauthentication_failed`. Not a `401`: the session is still good |
+| Too many wrong ones | `429` with `Retry-After`; the account is locked, as after failed logins |
+| Already on, not on, or set up again in another window | `409 conflict` |
+| The new password is too short, too long, or the current one | `422 validation_failed`, field `new_password` |
+
+Audit: `user.mfa_setup_started`, `user.mfa_enabled`, `user.mfa_disabled`, `user.password_changed`,
+`user.password_reset`; refusals as `auth.reauthentication_failed` and `auth.password_reset_refused`.
 
 ### Ingest
 

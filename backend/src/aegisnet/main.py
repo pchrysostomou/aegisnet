@@ -48,6 +48,7 @@ from aegisnet.adapters.queue.ingest_queue import RedisIngestQueue
 from aegisnet.api.deps import AppServices
 from aegisnet.api.errors import register_error_handlers
 from aegisnet.api.v1 import (
+    account,
     alerts,
     assets,
     audit,
@@ -63,6 +64,7 @@ from aegisnet.api.v1 import (
 )
 from aegisnet.config import Settings, get_settings
 from aegisnet.logging import configure_logging, correlation_id_var, get_logger
+from aegisnet.services.account_service import AccountService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
@@ -99,6 +101,15 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
     brief_store = SqlBriefStore(sessions)
     alert_store = SqlAlertStore(sessions)
     ingest_store = SqlIngestStore(sessions)
+    user_store = SqlUserStore(sessions)
+    auth_service = AuthService(
+        user_store,
+        SqlRefreshTokenStore(sessions),
+        SqlServiceTokenStore(sessions),
+        RedisTokenDenylist(cache),
+        secret=settings.secret_key.get_secret_value(),
+        policy=AuthPolicy.from_settings(settings),
+    )
 
     async def enqueue_upload(batch_id: UUID, spool_name: str, source_label: str) -> str:
         return queue.enqueue_upload(batch_id, spool_name, source_label)
@@ -114,14 +125,8 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
 
     return AppServices(
         settings=settings,
-        auth=AuthService(
-            SqlUserStore(sessions),
-            SqlRefreshTokenStore(sessions),
-            SqlServiceTokenStore(sessions),
-            RedisTokenDenylist(cache),
-            secret=settings.secret_key.get_secret_value(),
-            policy=AuthPolicy.from_settings(settings),
-        ),
+        auth=auth_service,
+        account=AccountService(user_store, auth_service),
         audit=AuditService(audit_store),
         audit_read=AuditReadService(audit_store),
         ingest=IngestService(ingest_store, limits_from_settings(settings)),
@@ -264,6 +269,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(meta.router)
     app.include_router(auth.router)
+    app.include_router(account.router)
     app.include_router(ingest.router)
     app.include_router(assets.router)
     app.include_router(events.router)

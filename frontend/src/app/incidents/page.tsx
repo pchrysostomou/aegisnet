@@ -7,6 +7,7 @@ import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
 import { listIncidents, type IncidentFilters } from "@/lib/api/incidents";
 import { incidentStatus, type IncidentStatus } from "@/lib/api/schemas";
+import { signInAgainIfEnded } from "@/lib/session-ended";
 
 import { Filters } from "./filters";
 import { visible } from "@/lib/visible";
@@ -41,6 +42,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
   try {
     page = await listIncidents(filters);
   } catch (error) {
+    signInAgainIfEnded(error);
     const message =
       error instanceof ApiError && error.isForbidden
         ? "This account may not read incidents."

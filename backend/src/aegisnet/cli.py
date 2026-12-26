@@ -19,6 +19,9 @@ Commands:
     events --from T --to T         query events (filters, keyset pagination, --payload)
     event-stats --from T --to T    counts by type and by hour
     create-user EMAIL --role R     create a user; the password is read from stdin
+    unlock-user EMAIL              clear an account lock
+    reset-password EMAIL           issue a one-time code to choose a new password; printed once
+    reset-mfa EMAIL                turn two-step sign-in off for somebody who lost their phone
     users                          list users (never hashes)
     create-service-token NAME      mint an ingest service token; the token is printed once
     revoke-service-token TOKEN_ID  revoke a service token
@@ -105,6 +108,7 @@ from aegisnet.domain.ports import (
     UserRecord,
 )
 from aegisnet.logging import configure_logging
+from aegisnet.services.account_service import MAX_RESET_TTL, RESET_TTL, AccountService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
@@ -218,14 +222,16 @@ class Services:
             ),
             samples_dir=settings.samples_dir,
         )
+        users = SqlUserStore(sessions)
         self.auth = AuthService(
-            SqlUserStore(sessions),
+            users,
             SqlRefreshTokenStore(sessions),
             SqlServiceTokenStore(sessions),
             _NoDenylist(),
             secret=settings.secret_key.get_secret_value(),
             policy=AuthPolicy.from_settings(settings),
         )
+        self.account = AccountService(users, self.auth)
         self.audit = AuditService(SqlAuditStore(sessions))
 
     async def dispose(self) -> None:
@@ -372,6 +378,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     unlock = commands.add_parser("unlock-user", help="clear one account lock and audit it")
     unlock.add_argument("email")
+    reset = commands.add_parser(
+        "reset-password",
+        help="issue a one-time code to choose a new password with; printed exactly once",
+    )
+    reset.add_argument("email")
+    reset.add_argument(
+        "--ttl-minutes",
+        type=int,
+        choices=range(5, int(MAX_RESET_TTL.total_seconds()) // 60 + 1),
+        metavar="5..1440",
+        default=int(RESET_TTL.total_seconds()) // 60,
+        help="how long the code works, default 60",
+    )
+    mfa = commands.add_parser(
+        "reset-mfa", help="turn two-step sign-in off for one user, for a lost phone, and audit it"
+    )
+    mfa.add_argument("email")
     commands.add_parser("users", help="list users (never hashes)")
     token = commands.add_parser(
         "create-service-token", help="mint an ingest service token; printed exactly once"
@@ -644,13 +667,15 @@ def cmd_event_stats(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def public_user(user: UserRecord) -> dict[str, object]:
-    """The operator's view of a user: never the password hash."""
+    """The operator's view of a user: never the password hash, nor anything about the phone
+    beyond whether there is one."""
     return {
         "id": user.id,
         "email": user.email,
         "display_name": user.display_name,
         "role": user.role,
         "is_active": user.is_active,
+        "mfa_enabled": user.mfa_enabled,
         "failed_login_count": user.failed_login_count,
         "locked_until": user.locked_until,
         "last_login_at": user.last_login_at,
@@ -702,6 +727,33 @@ def cmd_unlock_user(settings: Settings, email: str) -> int:
     user = _run(settings, lambda services: services.auth.unlock_user(email))
     if user is None:
         _emit({"error": "unknown user"})
+        return EXIT_FAILED
+    _emit(public_user(user))
+    return EXIT_OK
+
+
+def cmd_reset_password(settings: Settings, email: str, ttl: timedelta) -> int:
+    """The code goes to whoever ran the command, who hands it over. The person chooses the
+    password themselves, at ``/reset`` on the dashboard."""
+    issued = _run(settings, lambda services: services.account.issue_reset(email, ttl))
+    if issued is None:
+        _emit({"error": "no active user has that address"})
+        return EXIT_FAILED
+    _emit(
+        {
+            "email": issued.user.email,
+            "reset_code": issued.code,
+            "expires_at": issued.expires_at,
+            "use_at": "/reset",
+        }
+    )
+    return EXIT_OK
+
+
+def cmd_reset_mfa(settings: Settings, email: str) -> int:
+    user = _run(settings, lambda services: services.account.reset_mfa(email))
+    if user is None:
+        _emit({"error": "no user with two-step sign-in on has that address"})
         return EXIT_FAILED
     _emit(public_user(user))
     return EXIT_OK
@@ -1080,6 +1132,10 @@ def dispatch(settings: Settings, samples_dir: Path, args: argparse.Namespace) ->
             return cmd_create_user(settings, args)
         case "unlock-user":
             return cmd_unlock_user(settings, args.email)
+        case "reset-password":
+            return cmd_reset_password(settings, args.email, timedelta(minutes=args.ttl_minutes))
+        case "reset-mfa":
+            return cmd_reset_mfa(settings, args.email)
         case "users":
             return cmd_users(settings)
         case "create-service-token":

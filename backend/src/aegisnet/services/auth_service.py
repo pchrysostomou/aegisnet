@@ -10,9 +10,15 @@
   ``login_lockout_max_minutes``, and an escalation nobody has touched for
   ``login_failure_reset_hours`` is forgotten (ADR-036). The lock is rechecked on every
   attempt.
+- With two-step sign-in on, a right password earns an :class:`MfaChallenge` and not a session.
+  Wrong codes count towards the same lock as wrong passwords, and the count is only cleared
+  once *both* steps have succeeded: clearing it after the first would hand whoever knows the
+  password a fresh set of guesses at the code every time they typed it (ADR-040).
 - Access tokens are short-lived HS256 JWTs signed with ``SECRET_KEY``, carrying ``sub``,
   ``role``, ``iss``, ``iat``, ``exp`` and a ``jti``. Logout puts the ``jti`` on a denylist
   for the token's remaining life, so a stolen access token dies with the session.
+- Every session carries the user's ``session_epoch``. Changing how somebody signs in raises it,
+  and that ends all their sessions at once, wherever they are.
 - Refresh tokens are opaque, stored only as sha256, rotated on every use. Presenting a
   rotated token again is treated as theft: the whole chain is revoked
   (:class:`RefreshReuseError`).
@@ -33,14 +39,21 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, VerifyMismatchError
 
 from aegisnet.config import Settings
+from aegisnet.domain import totp
 from aegisnet.domain.auth import (
+    AccountLockedError,
+    ChallengeExpiredError,
     InvalidCredentialsError,
     NotAuthenticatedError,
     Principal,
+    ReauthenticationError,
     RefreshReuseError,
+    SecondFactor,
     check_password_policy,
+    derive_key,
     fingerprint,
     generate_token,
+    hash_code,
     hash_token,
     principal_for_service_token,
     principal_for_user,
@@ -69,6 +82,10 @@ CLOCK_SKEW_SECONDS: Final = 30
 
 _INVALID_ACCESS_MESSAGE = "invalid access token"
 """One message for a bearer that is forged, malformed or no longer matches its user."""
+
+
+CHALLENGE_TTL: Final = timedelta(minutes=5)
+"""How long the password step stays good for: enough to find the phone, or the recovery codes."""
 
 
 def utc_now() -> datetime:
@@ -113,6 +130,26 @@ class LoginOutcome:
     access_expires_in: int
     refresh_token: str
     refresh_expires_at: datetime
+    second_factor: SecondFactor | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MfaChallenge:
+    """The password was right and is not enough. ``token`` says so for a few minutes; it opens
+    nothing on its own and is signed with a key that no access token is checked against."""
+
+    user: UserRecord
+    token: str
+    expires_in: int
+
+
+@dataclass(frozen=True, slots=True)
+class PasswordStep:
+    """What a challenge says once its signature has been checked."""
+
+    user_id: uuid.UUID
+    epoch: int
+    token_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +189,8 @@ class AuthService:
         self._service = service_tokens
         self._denylist = denylist
         self._secret = secret
+        self._challenge_key = derive_key(secret, "mfa-challenge")
+        self._totp_key = derive_key(secret, "totp")
         self._policy = policy
         self._clock = clock
         self._hasher = hasher or PasswordHasher()
@@ -163,52 +202,148 @@ class AuthService:
     async def register_user(
         self, email: str, display_name: str, password: str, role: UserRole
     ) -> UserRecord:
-        check_password_policy(password)
         normalised = email.strip().lower()
         if "@" not in normalised or len(normalised) > 254:
             raise ValueError("email must be an address")
         return await self._users.create(
-            normalised, display_name.strip(), self._hasher.hash(password), role, self._clock()
+            normalised, display_name.strip(), self.hash_password(password), role, self._clock()
         )
+
+    def hash_password(self, password: str) -> str:
+        check_password_policy(password)
+        return self._hasher.hash(password)
 
     async def login(
         self, email: str, password: str, *, ip: str | None, user_agent: str | None
-    ) -> LoginOutcome:
-        outcome, failure = await self._attempt(email.strip().lower(), password, ip, user_agent)
-        if outcome is None:
-            assert failure is not None
-            raise LoginRejectedError(failure)
-        return outcome
-
-    async def _attempt(
-        self, email: str, password: str, ip: str | None, user_agent: str | None
-    ) -> tuple[LoginOutcome | None, LoginFailure | None]:
+    ) -> LoginOutcome | MfaChallenge:
         now = self._clock()
+        user = await self._check_password(email.strip().lower(), password, now)
+        if user.mfa_enabled:
+            return self._challenge(user, now)
+        await self._users.record_success(user.id, now)
+        return await self._issue(user, now, ip, user_agent)
+
+    async def _check_password(self, email: str, password: str, now: datetime) -> UserRecord:
         user = await self._users.get_by_email(email)
         if user is None:
             self._verify(self._hasher.hash(_DUMMY_PASSWORD), password)
-            return None, LoginFailure("unknown_user")
+            raise LoginRejectedError(LoginFailure("unknown_user"))
         if not user.is_active:
             self._verify(user.password_hash, password)
-            return None, LoginFailure("inactive", user.id)
+            raise LoginRejectedError(LoginFailure("inactive", user.id))
         if user.locked_until is not None and user.locked_until > now:
             self._verify(user.password_hash, password)
-            return None, LoginFailure("locked", user.id, locked=True)
+            raise LoginRejectedError(LoginFailure("locked", user.id, locked=True))
         if not self._verify(user.password_hash, password):
-            prior = self._prior_failures(user, now)
-            failures = prior + 1
-            lock_until = (
-                now + self._lockout_for(failures) if failures >= self._policy.max_failures else None
+            locked = await self._count_failure(user, now)
+            raise LoginRejectedError(LoginFailure("wrong_password", user.id, locked=locked))
+        return user
+
+    async def _count_failure(self, user: UserRecord, now: datetime) -> bool:
+        """One more wrong password or code; true when it locked the account."""
+        prior = self._prior_failures(user, now)
+        failures = prior + 1
+        lock_until = (
+            now + self._lockout_for(failures) if failures >= self._policy.max_failures else None
+        )
+        await self._users.record_failure(
+            user.id, now, lock_until=lock_until, reset=prior == 0 and user.failed_login_count > 0
+        )
+        return lock_until is not None
+
+    # ---------------------------------------------------------------- the second step
+    def totp_secret(self, user_id: uuid.UUID, salt: bytes) -> bytes:
+        return totp.derive_secret(self._totp_key, user_id, salt)
+
+    def _challenge(self, user: UserRecord, now: datetime) -> MfaChallenge:
+        claims = {
+            "iss": self._policy.issuer,
+            "sub": str(user.id),
+            "epoch": user.session_epoch,
+            "exp": int((now + CHALLENGE_TTL).timestamp()),
+            "jti": uuid.uuid4().hex,
+        }
+        token = jwt.encode(claims, self._challenge_key, algorithm="HS256")
+        return MfaChallenge(user, token, int(CHALLENGE_TTL.total_seconds()))
+
+    def read_challenge(self, token: str) -> PasswordStep:
+        """Who got the password right, and when that stops counting. Checks the signature and
+        the clock only, so a route can ask before it spends anything on the account's behalf."""
+        try:
+            claims = jwt.decode(
+                token,
+                self._challenge_key,
+                algorithms=["HS256"],
+                issuer=self._policy.issuer,
+                options={"require": ["exp", "sub", "epoch", "jti"], "verify_exp": False},
             )
-            await self._users.record_failure(
-                user.id,
-                now,
-                lock_until=lock_until,
-                reset=prior == 0 and user.failed_login_count > 0,
+            step = PasswordStep(
+                uuid.UUID(str(claims["sub"])), int(claims["epoch"]), str(claims["jti"])
             )
-            return None, LoginFailure("wrong_password", user.id, locked=lock_until is not None)
+            expires = int(claims["exp"])
+        except (jwt.PyJWTError, TypeError, ValueError) as error:
+            raise ChallengeExpiredError("not a challenge of ours") from error
+        if expires <= int(self._clock().timestamp()):
+            raise ChallengeExpiredError("the password step is too long ago")
+        return step
+
+    async def complete_login(
+        self, password_step: PasswordStep, code: str, *, ip: str | None, user_agent: str | None
+    ) -> LoginOutcome:
+        now = self._clock()
+        user = await self._users.get(password_step.user_id)
+        if (
+            user is None
+            or not user.is_active
+            or not user.mfa_enabled
+            or user.session_epoch != password_step.epoch
+            or await self._denylist.contains(password_step.token_id)
+        ):
+            raise ChallengeExpiredError("the password step no longer counts")
+        if user.locked_until is not None and user.locked_until > now:
+            raise LoginRejectedError(LoginFailure("locked", user.id, locked=True))
+        factor = await self.spend_code(user, code)
+        if factor is None:
+            locked = await self._count_failure(user, now)
+            raise LoginRejectedError(LoginFailure("wrong_code", user.id, locked=locked))
+        await self._denylist.add(password_step.token_id, int(CHALLENGE_TTL.total_seconds()))
         await self._users.record_success(user.id, now)
-        return await self._issue(user, now, ip, user_agent), None
+        return await self._issue(user, now, ip, user_agent, factor)
+
+    async def spend_code(self, user: UserRecord, code: str) -> SecondFactor | None:
+        """Accept a code from the phone or a recovery code, whichever this is, and use it up.
+        The store accepts and spends in one statement, so no code works twice, not even in two
+        requests that arrive together."""
+        now, typed = self._clock(), "".join(code.split())
+        if user.mfa_salt is not None and totp.looks_like_code(typed):
+            step = totp.accepted_step(self.totp_secret(user.id, user.mfa_salt), typed, now)
+            if step is not None and await self._users.spend_step(user.id, step):
+                return SecondFactor.totp
+            return None
+        if await self._users.spend_recovery_code(user.id, hash_code(typed), now):
+            return SecondFactor.recovery_code
+        return None
+
+    async def reauthenticate(
+        self, user_id: uuid.UUID, password: str, code: str | None = None
+    ) -> UserRecord:
+        """Somebody signed in proves themselves again before changing how they sign in. A wrong
+        answer counts towards the same lock as at login, so a stolen session is no way round
+        it. Unlike at login they are told when the account is locked: they are already inside.
+        """
+        now = self._clock()
+        user = await self._users.get(user_id)
+        if user is None or not user.is_active:
+            raise NotAuthenticatedError(_INVALID_ACCESS_MESSAGE)
+        if user.locked_until is not None and user.locked_until > now:
+            raise AccountLockedError(int((user.locked_until - now).total_seconds()))
+        proven = self._verify(user.password_hash, password) and (
+            code is None or await self.spend_code(user, code) is not None
+        )
+        if not proven:
+            await self._count_failure(user, now)
+            raise ReauthenticationError("the password or the code was not accepted")
+        return user
 
     def _lockout_for(self, failures: int) -> timedelta:
         """How long the account is locked after `failures` consecutive wrong passwords.
@@ -250,15 +385,26 @@ class AuthService:
 
     # ---------------------------------------------------------------- tokens
     async def _issue(
-        self, user: UserRecord, now: datetime, ip: str | None, user_agent: str | None
+        self,
+        user: UserRecord,
+        now: datetime,
+        ip: str | None,
+        user_agent: str | None,
+        second_factor: SecondFactor | None = None,
     ) -> LoginOutcome:
         plaintext, digest = generate_token()
         expires_at = now + self._policy.refresh_ttl
         await self._refresh.create(
-            user.id, digest, now, expires_at, fingerprint(user_agent), fingerprint(ip)
+            user.id,
+            digest,
+            now,
+            expires_at,
+            fingerprint(user_agent),
+            fingerprint(ip),
+            user.session_epoch,
         )
         access, ttl = self._mint_access(user, now)
-        return LoginOutcome(user, access, ttl, plaintext, expires_at)
+        return LoginOutcome(user, access, ttl, plaintext, expires_at, second_factor)
 
     def _mint_access(self, user: UserRecord, now: datetime) -> tuple[str, int]:
         expires = now + self._policy.access_ttl
@@ -267,6 +413,7 @@ class AuthService:
             "sub": str(user.id),
             "role": user.role.value,
             "email": user.email,
+            "epoch": user.session_epoch,
             "iat": int(now.timestamp()),
             "exp": int(expires.timestamp()),
             "jti": uuid.uuid4().hex,
@@ -282,6 +429,13 @@ class AuthService:
         record = await self._refresh.get_by_hash(hash_token(refresh_token))
         if record is None:
             raise InvalidCredentialsError("invalid refresh token")
+        user = await self._users.get(record.user_id)
+        if user is None or not user.is_active:
+            raise InvalidCredentialsError("invalid refresh token")
+        if record.session_epoch != user.session_epoch:
+            # Ended on purpose, when its owner changed how they sign in. Not theft: every other
+            # browser they use will present one of these, and none of them deserves an alarm.
+            raise InvalidCredentialsError("session ended")
         if record.revoked_at is not None or record.rotated_to is not None:
             revoked = await self._refresh.revoke_chain(record.id, now)
             logger.warning(
@@ -291,9 +445,6 @@ class AuthService:
             raise RefreshReuseError("refresh token reuse detected")
         if record.expires_at <= now:
             raise InvalidCredentialsError("refresh token expired")
-        user = await self._users.get(record.user_id)
-        if user is None or not user.is_active:
-            raise InvalidCredentialsError("invalid refresh token")
         outcome = await self._issue(user, now, ip, user_agent)
         new = await self._refresh.get_by_hash(hash_token(outcome.refresh_token))
         assert new is not None
@@ -329,7 +480,7 @@ class AuthService:
                 algorithms=["HS256"],
                 issuer=self._policy.issuer,
                 options={
-                    "require": ["exp", "iat", "sub", "jti", "role"],
+                    "require": ["exp", "iat", "sub", "jti", "role", "epoch"],
                     "verify_exp": False,
                     "verify_iat": False,
                 },
@@ -339,6 +490,7 @@ class AuthService:
         try:
             user_id = uuid.UUID(str(claims["sub"]))
             role = UserRole(str(claims["role"]))
+            epoch = int(claims["epoch"])
             issued = int(claims["iat"])
             expires = int(claims["exp"])
         except (TypeError, ValueError) as error:
@@ -356,6 +508,8 @@ class AuthService:
         user = await self._users.get(user_id)
         if user is None or not user.is_active or user.role is not role:
             raise NotAuthenticatedError(_INVALID_ACCESS_MESSAGE)
+        if user.session_epoch != epoch:
+            raise NotAuthenticatedError("session ended")
         return principal_for_user(user.id, user.role, user.email, token_id=jti)
 
     async def authenticate_service_token(self, token: str) -> Principal:

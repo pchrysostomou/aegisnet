@@ -83,9 +83,10 @@ The whole application:
   service-token and audit stores; `adapters/cache/rate_limiter.py` — fixed-window limiter
   and access-token denylist on Redis; `adapters/files/spool.py`, `adapters/files/ndjson.py` — the capped upload spool and
   async NDJSON line reading
-- `cli.py` — `python -m aegisnet.cli`, thirty-one subcommands: `datasets`, `import-dataset`,
+- `cli.py` — `python -m aegisnet.cli`, thirty-three subcommands: `datasets`, `import-dataset`,
   `batch`, `batches`, `rejects`, `seed-assets`, `assets`, `asset`, `resolve`, `events`,
-  `event-stats`, `create-user`, `unlock-user`, `users`, `create-service-token`, `revoke-service-token`,
+  `event-stats`, `create-user`, `unlock-user`, `reset-password`, `reset-mfa`, `users`,
+  `create-service-token`, `revoke-service-token`,
   `service-tokens`, `run-detectors`, `alerts`, `alert`, `detector-runs`,
   `recompute-baselines`, `baselines`, `correlate`, `incidents`, `incident`, `brief`,
   `export`, `retention`, `eval-detectors` and `eval-correlation` (files in, files out at

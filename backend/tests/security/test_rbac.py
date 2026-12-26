@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from aegisnet.domain.auth import ROLE_PERMISSIONS, Permission
 from aegisnet.domain.enums import UserRole
+from tests.conftest import PASSWORD
 from tests.fakes import FakeWiring
 
 pytestmark = pytest.mark.security
@@ -22,6 +23,8 @@ PUBLIC_ROUTES = {
     ("GET", "/healthz"),
     ("GET", "/readyz"),
     ("POST", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/login/mfa"),
+    ("POST", "/api/v1/account/password/reset"),
     ("POST", "/api/v1/auth/refresh"),
 }
 ZERO = UUID(int=0)
@@ -34,6 +37,23 @@ CASES: list[Case] = [
     ("GET", "/api/v1/meta/version", Permission.meta_read, None, None),
     ("GET", "/api/v1/auth/me", Permission.auth_self, None, None),
     ("POST", "/api/v1/auth/logout", Permission.auth_self, None, None),
+    ("GET", "/api/v1/account/mfa", Permission.auth_self, None, None),
+    ("POST", "/api/v1/account/mfa/setup", Permission.auth_self, {"password": PASSWORD}, None),
+    ("POST", "/api/v1/account/mfa/enable", Permission.auth_self, {"code": "000000"}, None),
+    (
+        "POST",
+        "/api/v1/account/mfa/disable",
+        Permission.auth_self,
+        {"password": PASSWORD, "code": "000000"},
+        None,
+    ),
+    (
+        "POST",
+        "/api/v1/account/password",
+        Permission.auth_self,
+        {"current_password": PASSWORD, "new_password": "a different long password"},
+        None,
+    ),
     ("GET", "/api/v1/assets", Permission.assets_read, None, None),
     ("GET", "/api/v1/assets/resolve", Permission.assets_read, None, {"ip": "10.0.0.1"}),
     ("GET", f"/api/v1/assets/{ZERO}", Permission.assets_read, None, None),

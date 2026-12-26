@@ -2,7 +2,7 @@
  * Reading cases. Server-side only; the token comes from the session cookie, never from a
  * caller, so a component cannot accidentally ask on somebody else's behalf.
  */
-import { readAccessToken } from "@/lib/session";
+import { requireAccessToken } from "@/lib/session";
 
 import { apiRequest, apiText } from "./client";
 import {
@@ -43,23 +43,10 @@ export interface IncidentFilters {
   limit?: number;
 }
 
-export class NotAuthenticated extends Error {
-  constructor() {
-    super("no session");
-    this.name = "NotAuthenticated";
-  }
-}
-
-async function token(): Promise<string> {
-  const accessToken = await readAccessToken();
-  if (!accessToken) throw new NotAuthenticated();
-  return accessToken;
-}
-
 export async function listIncidents(filters: IncidentFilters = {}): Promise<IncidentPage> {
   const { data } = await apiRequest("/api/v1/incidents", {
     schema: incidentPage,
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
     query: {
       status: filters.status,
       // The API reads `open` as a flag; sending it as false would still narrow nothing, but
@@ -77,7 +64,7 @@ export async function listIncidents(filters: IncidentFilters = {}): Promise<Inci
 export async function getIncident(id: string): Promise<IncidentDetail> {
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}`, {
     schema: incidentDetail,
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
   });
   return data;
 }
@@ -85,7 +72,7 @@ export async function getIncident(id: string): Promise<IncidentDetail> {
 export async function listNotes(id: string, limit = 50): Promise<NotePage> {
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/notes`, {
     schema: notePage,
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
     query: { limit },
   });
   return data;
@@ -98,7 +85,7 @@ export async function listTimeline(
 ): Promise<TimelinePage> {
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/timeline`, {
     schema: timelinePage,
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
     query: { limit, cursor },
   });
   return data;
@@ -114,7 +101,7 @@ export async function changeStatus(
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/status`, {
     schema: incidentDetail,
     method: "POST",
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
     body: closureReason ? { status, closure_reason: closureReason } : { status },
   });
   return data;
@@ -124,7 +111,7 @@ export async function addNote(id: string, body: string): Promise<Note> {
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/notes`, {
     schema: note,
     method: "POST",
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
     body: { body },
   });
   return data;
@@ -135,7 +122,7 @@ export async function addNote(id: string, body: string): Promise<Note> {
 export async function listBriefs(id: string): Promise<BriefList> {
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/briefs`, {
     schema: briefList,
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
   });
   return data;
 }
@@ -146,7 +133,7 @@ export async function generateBrief(id: string): Promise<void> {
   await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/briefs`, {
     schema: brief,
     method: "POST",
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
     timeoutMs: BRIEF_TIMEOUT_MS,
   });
 }
@@ -156,7 +143,7 @@ export async function generateBrief(id: string): Promise<void> {
 export async function exportReport(id: string): Promise<string> {
   return apiText(
     `/api/v1/incidents/${encodeURIComponent(id)}/report.md`,
-    await token(),
+    await requireAccessToken(),
     REPORT_TIMEOUT_MS,
   );
 }
@@ -164,7 +151,7 @@ export async function exportReport(id: string): Promise<string> {
 
 export async function getAlert(id: string) {
   const { data } = await apiRequest(`/api/v1/alerts/${encodeURIComponent(id)}`, {
-    schema: alertDetail, accessToken: await token(),
+    schema: alertDetail, accessToken: await requireAccessToken(),
   });
   return data;
 }

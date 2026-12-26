@@ -5,6 +5,7 @@ import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
 import { listAudit } from "@/lib/api/inventory";
 import { currentUserOrNull } from "@/lib/session";
+import { signInAgainIfEnded } from "@/lib/session-ended";
 
 export const metadata: Metadata = { title: "Audit — AegisNet" };
 export const dynamic = "force-dynamic";
@@ -20,8 +21,9 @@ const ACTION = /^[a-z][a-z0-9_.]{0,63}$/;
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await currentUserOrNull();
   // The API is the authority — it answers 403 to anyone but an admin. Hiding the page from
-  // everybody else simply avoids drawing a door that will not open.
-  if (user?.role !== "admin") notFound();
+  // everybody else simply avoids drawing a door that will not open. Nobody at all is a different
+  // matter: a session that ended, or an API that is down, which the request below tells apart.
+  if (user && user.role !== "admin") notFound();
 
   const params = await searchParams;
   const actionRaw = one(params.action);
@@ -33,6 +35,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   try {
     page = await listAudit({ action, result });
   } catch (error) {
+    signInAgainIfEnded(error, "/audit");
     return (
       <main>
         <h2>Audit</h2>

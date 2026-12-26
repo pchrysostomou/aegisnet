@@ -258,6 +258,30 @@ export const tokenResponse = z.object({
 });
 export type TokenResponse = z.infer<typeof tokenResponse>;
 
+/** The password was right, and this account also asks for a code (ADR-040). */
+export const mfaChallenge = z.object({
+  mfa_required: z.literal(true),
+  challenge: z.string().min(1),
+  expires_in: z.number().int().positive(),
+});
+export const loginAnswer = z.union([tokenResponse, mfaChallenge]);
+
+export const mfaStatus = z.object({
+  enabled: z.boolean(),
+  enabled_at: isoDateTime.nullable(),
+  recovery_codes_left: z.number().int().nonnegative(),
+});
+export type MfaStatus = z.infer<typeof mfaStatus>;
+
+/** The same secret twice: for a camera and for a keyboard. */
+export const mfaSetup = z.object({
+  secret: z.string().regex(/^[A-Z2-7]+$/),
+  uri: z.string().startsWith("otpauth://totp/"),
+});
+export type MfaSetup = z.infer<typeof mfaSetup>;
+
+export const recoveryCodes = z.object({ recovery_codes: z.array(z.string().min(1)).min(1) });
+
 /** The documented error envelope; every failure arrives in it (`api-milestone-1.md`). */
 export const errorEnvelope = z.object({
   error: z.object({

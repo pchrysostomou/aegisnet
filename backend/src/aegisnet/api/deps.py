@@ -3,12 +3,12 @@
 Every non-health route declares exactly one permission through :func:`require`; the
 route-enumeration test fails the build if one does not. ``require`` audits denials as
 ``rbac.denied``. Rate limits are keyed by the principal's subject (or the client address
-before authentication). Four call sites fail *closed* — login, both ingest entrypoints and the
-two daily brief limits — and everything else fails *open*, so a Redis outage cannot open the
-paths an attacker would push on, and cannot close the read surface an analyst needs. Note what
-that leaves: an ordinary write such as a status change or a note is rate limited on the
-fail-open default, and during an outage is unmetered. That is the deliberate trade, not an
-oversight — it needs a session first, and `SECURITY.md` publishes the table.
+before authentication). Some fail *closed*: everything that takes a password or a one-time
+code, both ingest entrypoints and the two daily brief limits. Everything else fails *open*, so a
+Redis outage cannot open the paths an attacker would push on, and cannot close the read surface
+an analyst needs. Note what that leaves: an ordinary write such as a status change or a note is
+rate limited on the fail-open default, and during an outage is unmetered. That is the deliberate
+trade, not an oversight — it needs a session first, and `SECURITY.md` publishes the table.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from ipaddress import ip_address
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from fastapi import Depends, Request
@@ -37,6 +37,7 @@ from aegisnet.domain.auth import (
 from aegisnet.domain.enums import AuditResult
 from aegisnet.domain.ports import RateLimiter
 from aegisnet.logging import correlation_id_var, get_logger
+from aegisnet.services.account_service import AccountService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthService
@@ -66,6 +67,7 @@ class AppServices:
 
     settings: Settings
     auth: AuthService
+    account: AccountService
     audit: AuditService
     audit_read: AuditReadService
     ingest: IngestService
@@ -184,6 +186,38 @@ async def enforce_limit(
         raise RateLimitedError(retry_after=30) from None
     if not decision.allowed:
         raise RateLimitedError(decision.retry_after)
+
+
+GUESS_WINDOW_SECONDS: Final = 15 * 60
+
+
+async def limit_guesses(
+    svc: AppServices, scope: str, *, account: str | None = None, ip: str | None = None
+) -> None:
+    """The budgets in front of anything that checks a password or a one-time code, by address
+    and by account. Fail closed, because this is what an attacker pushes on.
+
+    Whoever can name an account here can use its budget up. At login that is anybody who knows
+    the address, which is the price of a per-account limit (T-2.1). Everywhere else the caller
+    has already proved something, so pass an account only once that has been checked."""
+    if ip is not None:
+        await enforce_limit(
+            svc.limiter,
+            f"{scope}_ip",
+            ip,
+            limit=svc.settings.rate_limit_login_ip_per_15min,
+            window_seconds=GUESS_WINDOW_SECONDS,
+            fail_open=False,
+        )
+    if account is not None:
+        await enforce_limit(
+            svc.limiter,
+            f"{scope}_account",
+            hashed_subject(account),
+            limit=svc.settings.rate_limit_login_per_15min,
+            window_seconds=GUESS_WINDOW_SECONDS,
+            fail_open=False,
+        )
 
 
 def rate_limit(kind: Literal["read", "default"]) -> Callable[..., Awaitable[None]]:

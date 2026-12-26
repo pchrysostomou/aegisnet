@@ -7,6 +7,10 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 
 - **Sign in and sign out.** The API's access token and refresh cookie are kept in this app's own
   `HttpOnly` cookies. The browser never holds a credential and never learns the API's address.
+- **Your account** ([ADR-040](../docs/adr/ADR-040-a-second-step-the-database-cannot-give-away.md)):
+  turn two-step sign-in on or off and change the password. `/reset` is for somebody who has
+  forgotten theirs and has a code from an administrator. The QR code is one SVG path drawn by
+  React; nothing is fetched from elsewhere to make it.
 - **The incident queue**: every case correlation opened, newest first, filtered by status,
   minimum severity and open-only, paginated by the API's keyset cursor.
 - **The boundary**: `src/lib/api/schemas.ts` restates the API's DTOs as zod schemas and every
@@ -33,15 +37,17 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 - **The Markdown export**: `/incidents/[id]/report.md` is a route handler in this app, not a
   link to the API. The browser never learns the API's address, so the bytes come through here.
 - **A browser suite** ([ADR-028](../docs/adr/ADR-028-a-browser-suite-for-what-the-other-tests-cannot-see.md)):
-  twenty-one Playwright tests against a running stack, covering what the unit tests cannot —
-  a stored payload rendering inert, a viewer offered no control, keyboard operation, a brief
-  generated and shown as the offline sample it is, and one case exported twice to the same bytes.
+  Playwright against a running stack, covering what the unit tests cannot — a stored payload
+  rendering inert, a viewer offered no control, keyboard operation, a brief generated and shown
+  as the offline sample it is, one case exported twice to the same bytes, and an account taken
+  from its first reset code through two-step sign-in and back.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `src/app/login/` | The form, its server actions, and the only client component here |
+| `src/app/login/`, `src/app/reset/` | Signing in, in one step or two, and choosing a new password with a reset code |
+| `src/app/account/` | The signed-in user's own settings, and the page that sets two-step sign-in up |
 | `src/app/incidents/` | The queue and its filters, server-rendered |
 | `src/app/incidents/[id]/` | The case view, its server actions, the three controls an analyst gets, and the `report.md` route handler |
 | `src/components/` | Badges, timestamps, `SafeMarkdown`, the brief panel and the citation list — display only, no data access |
@@ -68,19 +74,25 @@ pnpm e2e:shots        # regenerate docs/screenshots/ from the committed scenario
 The browser suite needs a stack with cases in it — `make up && make migrate && make demo-scenario`,
 which is the chain the `e2e` CI job runs, because every spec opens a case by clicking an `AEG-`
 link and `make up` alone neither migrates nor loads anything. It also needs Chromium, once:
-`pnpm e2e:install`. Then two accounts, whose credentials it takes from the
+`pnpm e2e:install`. Then three accounts, whose credentials it takes from the
 environment with no default — a misconfigured run should fail with a sentence, not silently
 test an anonymous session:
 
 ```bash
 AEGISNET_E2E_ANALYST=analyst@lab.example.test AEGISNET_E2E_ANALYST_PASSWORD=... \
 AEGISNET_E2E_VIEWER=viewer@lab.example.test  AEGISNET_E2E_VIEWER_PASSWORD=... \
+AEGISNET_E2E_MFA=spare@lab.example.test  AEGISNET_E2E_MFA_RESET_CODE=... \
   pnpm e2e
 ```
 
+The third is an account nobody uses: the suite sets its password, with a fresh code from
+`make reset-password EMAIL=...` each time it runs.
+
 It signs in **once per role** and reuses the session: the API allows five logins per account
 per fifteen minutes and fails closed there, so a suite that signed in per test would be
-measuring the rate limiter.
+measuring the rate limiter. The account test signs in four times as its own user. Every sign-in
+comes from the web container's one address, so set `RATE_LIMIT_LOGIN_IP_PER_15MIN=50` in `.env`
+on a stack you run this against, as CI does.
 
 `AEGISNET_API_URL` defaults to `http://localhost:8000`; Compose sets it to `http://api:8000`.
 It is a **server** variable on purpose — see ADR-026.

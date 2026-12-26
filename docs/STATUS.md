@@ -25,6 +25,8 @@ trackers for each phase, and the decisions made along the way.
 | Native Zeek connection and DNS logs, and links from each alert to the sensor records behind it | v2.1.0 | [Sensor evidence](sensor-evidence.md) |
 | Repeated D-004 alerts grouped inside a case | v2.1.0 | [Evaluation](evaluation.md#reviewing-repeated-alerts-in-v21) |
 | The incident queue on small screens, and navigation within a case | v2.1.1 | [`CHANGELOG.md`](../CHANGELOG.md) |
+| D-004 rebuilt on recorded malware, and cases that open by themselves after every sweep | on `main` since v2.1.1 | [ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) |
+| Two-step sign-in with recovery codes, an account page, and password resets | on `main` since v2.1.1 | [ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md) · [`SECURITY.md`](../SECURITY.md#authentication) |
 
 ## Definition of done for v1.0.0
 
@@ -94,8 +96,10 @@ All nine conditions were met. The evidence for each one is in the
   share a budget (R-9).
 - **Base images and GitHub Actions are pinned by tag, not digest**, and nothing updates them any
   more (R-10).
-- **It is a lab, not a production product.** It runs on one machine, bound to loopback, without
-  TLS, multi-factor authentication, password reset or user administration over HTTP. See
+- **Two-step sign-in is each user's choice.** An administrator cannot require it, and whoever can run
+  the operator CLI can turn it off or issue a reset code (R-13).
+- **It is a lab, not a production product.** It runs on one machine, bound to loopback, without TLS
+  or user administration over HTTP. See
   [What is not there yet](../SECURITY.md#what-is-not-there-yet).
 - **Public datasets** carry their own licence obligations. Provenance and the required citation
   are stored with each ingest batch.
@@ -105,7 +109,8 @@ All nine conditions were met. The evidence for each one is in the
 - **2026-12-26.** D-004 was rebuilt against recorded malware
   ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)), alerts are filed
   into cases after every sweep instead of on request, and a case that grows no longer loses its
-  severity.
+  severity. Accounts gained two-step sign-in, recovery codes and password resets
+  ([ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md)).
 - **2026-11-29.** An audited `unlock-user` command recovers a locked account, and the Load tests
   workflow builds a fresh stack with fresh credentials every week. The image pinning review and
   the decision to accept upstream findings in the datastore images are recorded in R-10.

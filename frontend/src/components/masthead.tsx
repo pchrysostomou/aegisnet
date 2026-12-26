@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { signOut } from "@/app/login/actions";
 import { currentUserOrNull } from "@/lib/session";
 import { SectionNav } from "./section-nav";
@@ -12,9 +14,13 @@ export async function Masthead() {
           <>
             <SectionNav showAudit={user.role === "admin"} />
             <div className="account">
-              <span className="identity">
+              <Link
+                href="/account"
+                className="identity"
+                aria-label={`${user.display_name}, ${user.role}: your account`}
+              >
                 <strong>{user.display_name}</strong><span>{user.role}</span>
-              </span>
+              </Link>
               <form action={signOut}><button type="submit" className="sign-out">Sign out</button></form>
             </div>
           </>

@@ -13,6 +13,7 @@ describe("safeNext", () => {
     expect(safeNext("/incidents")).toBe("/incidents");
     expect(safeNext("/assets")).toBe("/assets");
     expect(safeNext("/audit")).toBe("/audit");
+    expect(safeNext("/account")).toBe("/account");
   });
 
   it("sends everything it does not recognise to the queue", () => {
@@ -58,6 +59,7 @@ describe("isWorthRemembering", () => {
     expect(isWorthRemembering("/incidents/5a4419f6-af88-4b2b-bdab-672f20331af7")).toBe(true);
     expect(isWorthRemembering("/")).toBe(false);
     expect(isWorthRemembering("/login")).toBe(false);
+    expect(isWorthRemembering("/reset")).toBe(false);
     expect(isWorthRemembering("//evil.test")).toBe(false);
   });
 });

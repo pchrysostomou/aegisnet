@@ -5,13 +5,10 @@ import { revalidatePath } from "next/cache";
 import { ApiError } from "@/lib/api/client";
 import { addNote, changeStatus, generateBrief } from "@/lib/api/incidents";
 import { incidentStatus, isClosed } from "@/lib/api/schemas";
+import { text } from "@/lib/form";
+import { signInAgainIfEnded } from "@/lib/session-ended";
 
 import type { ActionState } from "./action-state";
-
-function field(form: FormData, name: string): string {
-  const value = form.get(name);
-  return typeof value === "string" ? value : "";
-}
 
 /** A case id only ever comes from a link this app rendered, but it arrives through a form, so
  * it is checked against the shape the API will accept rather than passed on trust. */
@@ -33,13 +30,13 @@ function explain(error: unknown, fallback: string): string {
 }
 
 export async function moveStatus(_previous: ActionState, form: FormData): Promise<ActionState> {
-  const id = field(form, "id");
+  const id = text(form, "id");
   if (!CASE_ID.test(id)) return { error: "That case reference is not valid.", ok: false };
 
-  const parsed = incidentStatus.safeParse(field(form, "status"));
+  const parsed = incidentStatus.safeParse(text(form, "status"));
   if (!parsed.success) return { error: "Choose a status to move to.", ok: false };
 
-  const reason = field(form, "closure_reason").trim();
+  const reason = text(form, "closure_reason").trim();
   if (reason && !isClosed(parsed.data)) {
     return { error: "A closure reason belongs on a closing status.", ok: false };
   }
@@ -47,6 +44,7 @@ export async function moveStatus(_previous: ActionState, form: FormData): Promis
   try {
     await changeStatus(id, parsed.data, reason || null);
   } catch (error) {
+    signInAgainIfEnded(error, `/incidents/${id}`);
     return { error: explain(error, "The case could not be moved."), ok: false };
   }
   revalidatePath(`/incidents/${id}`);
@@ -55,15 +53,16 @@ export async function moveStatus(_previous: ActionState, form: FormData): Promis
 }
 
 export async function writeNote(_previous: ActionState, form: FormData): Promise<ActionState> {
-  const id = field(form, "id");
+  const id = text(form, "id");
   if (!CASE_ID.test(id)) return { error: "That case reference is not valid.", ok: false };
 
-  const body = field(form, "body");
+  const body = text(form, "body");
   if (!body.trim()) return { error: "A note needs something in it.", ok: false };
 
   try {
     await addNote(id, body);
   } catch (error) {
+    signInAgainIfEnded(error, `/incidents/${id}`);
     return { error: explain(error, "The note could not be saved."), ok: false };
   }
   revalidatePath(`/incidents/${id}`);
@@ -74,12 +73,13 @@ export async function writeNote(_previous: ActionState, form: FormData): Promise
  * stored brief with a reason (ADR-031) — so the only thing to do here is re-render and let the
  * panel show whichever of the two happened. */
 export async function requestBrief(_previous: ActionState, form: FormData): Promise<ActionState> {
-  const id = field(form, "id");
+  const id = text(form, "id");
   if (!CASE_ID.test(id)) return { error: "That case reference is not valid.", ok: false };
 
   try {
     await generateBrief(id);
   } catch (error) {
+    signInAgainIfEnded(error, `/incidents/${id}`);
     return { error: explain(error, "The brief could not be requested."), ok: false };
   }
   revalidatePath(`/incidents/${id}`);

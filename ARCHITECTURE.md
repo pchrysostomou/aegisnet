@@ -4,7 +4,7 @@ Status: **Target design; §0 says what of it is on `main` at `v1.0.0`.** The res
 code was built towards, which is why parts of it still read as a plan. Where the plan and the code
 differ, §0 is the row that was checked against the code, and the
 [evidence log](docs/history/status-log.md#evidence) records the checks.
-Last updated: 2026-09-06 (reconciled against the code at the `v1.0.0` release gate)
+Last updated: 2026-12-26 (reconciled against the code at the `v1.0.0` release gate; the later changes are marked)
 
 ---
 
@@ -17,8 +17,8 @@ Last updated: 2026-09-06 (reconciled against the code at the `v1.0.0` release ga
 | §2 `scheduler` (periodiq) | Deferred by ADR-010; **delivered with the detectors (ADR-020)**: a sixth service sending the ten-minute sweep and the nightly baseline recompute, and the nightly retention prune (ADR-033) |
 | §2 `perplexity` client | Implemented (ADR-029 – ADR-032): the redaction boundary, the hardened client, the brief schema and its citation and safety checks, two append-only tables and the dashboard panel. **Off by default, and no outbound call has ever been made from this repository** |
 | §3 ingest → validate → persist → enqueue | Implemented: HTTP and registry import, capped spool, per-line rejects, idempotent `event_hash`, audit per batch |
-| §3 detectors, baselines, correlation, redaction, briefs, export | All implemented: detectors, baselines and alert storage; correlation and the incident workflow (ADR-023 – ADR-025); the redaction boundary and briefs (ADR-029 – ADR-031); the deterministic `report.md` export (ADR-032). Two of them run somewhere other than §2's table says: correlation is an operator command (`make correlate`, and `make demo-scenario`), not an actor, and a brief is generated in the request path rather than by the worker |
-| §4 trust boundaries | Mitigations in place with named tests for every boundary. TB-3 and TB-4 arrived with the investigation brief and are no exception: §6's matrix is thirty-six rows, every one of them a `test` row (`THREAT_MODEL.md`) |
+| §3 detectors, baselines, correlation, redaction, briefs, export | All implemented: detectors, baselines and alert storage; correlation and the incident workflow (ADR-023 – ADR-025); the redaction boundary and briefs (ADR-029 – ADR-031); the deterministic `report.md` export (ADR-032). One of them runs somewhere other than §2's table says: a brief is generated in the request path rather than by the worker. Correlation was an operator command until 2026-12-26 and now follows every sweep in the worker (ADR-039) |
+| §4 trust boundaries | Mitigations in place with named tests for every boundary. TB-3 and TB-4 arrived with the investigation brief and are no exception: §6's matrix is thirty-seven rows, every one of them a `test` row (`THREAT_MODEL.md`) |
 | §6 topology | Six services, loopback only, samples mounted read-only, `ingest_spool` volume shared by api and worker; plus the opt-in lab on its own `internal: true` network (ADR-021), which the application stack never starts |
 | §7 failure modes | Redis down: login, ingest and a brief request fail closed (`429`), reads proceed; malformed lines become rejects; a detector exception is isolated per rule and recorded in `detector_runs`. The two Perplexity rows are implemented and asserted against an `httpx.MockTransport` only — **no outbound call has ever been made from this repository**, so how the real API fails is unobserved |
 
@@ -205,7 +205,7 @@ flowchart LR
 | # | Boundary | Crossing data | Primary control |
 |---|---|---|---|
 | TB-1 | Lab/dataset → API ingest | Attacker-influenced log text | Pydantic validation, size caps, no eval/format of log content, JSONB storage never rendered as HTML |
-| TB-2 | Browser → API | Analyst actions | JWT auth, RBAC, CSRF-safe token handling, server-side state-machine validation |
+| TB-2 | Browser → API | Analyst actions | JWT auth with an optional second step, RBAC, CSRF-safe token handling, server-side state-machine validation |
 | TB-3 | AegisNet → Perplexity | `CaseEvidencePacket` only | Allow-list serializer, redaction test suite, size cap, no raw log text |
 | TB-4 | Perplexity → AegisNet | LLM-generated text + citations | `InvestigationBrief` schema validation, citation resolution check, render as untrusted text (no HTML injection, links `rel="noopener noreferrer nofollow"`) |
 | TB-5 | API → worker | Job payloads | Ids only, never blobs; worker re-reads from DB |

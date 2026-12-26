@@ -73,11 +73,11 @@ async def test_refresh_tokens_rotate_and_revoke_as_a_chain(stores: Stores) -> No
     user = await users.create("ana@example.test", "Ana", "$argon2id$x", UserRole.analyst, T0)
     hashes = [hash_token(generate_token()[0]) for _ in range(3)]
     expires = T0 + timedelta(days=14)
-    first = await refresh.create(user.id, hashes[0], T0, expires, b"\x01" * 32, None)
+    first = await refresh.create(user.id, hashes[0], T0, expires, b"\x01" * 32, None, 0)
     second = await refresh.create(
-        user.id, hashes[1], T0 + timedelta(1), expires, None, b"\x02" * 32
+        user.id, hashes[1], T0 + timedelta(1), expires, None, b"\x02" * 32, 0
     )
-    third = await refresh.create(user.id, hashes[2], T0 + timedelta(2), expires, None, None)
+    third = await refresh.create(user.id, hashes[2], T0 + timedelta(2), expires, None, None, 0)
     assert await refresh.get_by_hash(hashes[0]) == first
     assert await refresh.get_by_hash(b"\x00" * 32) is None
     assert first.rotated_to is None and first.revoked_at is None

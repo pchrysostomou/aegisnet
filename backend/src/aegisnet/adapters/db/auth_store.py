@@ -7,14 +7,22 @@ the database or a log line.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aegisnet.adapters.db.models import AuditLog, RefreshToken, ServiceToken, User
+from aegisnet.adapters.db.models import (
+    AuditLog,
+    MfaRecoveryCode,
+    PasswordReset,
+    RefreshToken,
+    ServiceToken,
+    User,
+)
 from aegisnet.domain.enums import AuditResult, ServiceTokenRole, UserRole
 from aegisnet.domain.ports import RefreshTokenRecord, ServiceTokenRecord, UserRecord
 
@@ -39,6 +47,33 @@ def _user(row: User) -> UserRecord:
         locked_until=row.locked_until,
         last_login_at=row.last_login_at,
         created_at=row.created_at,
+        session_epoch=row.session_epoch,
+        mfa_salt=row.mfa_salt,
+        mfa_enabled_at=row.mfa_enabled_at,
+    )
+
+
+def _by_operator(row: User, action: str, now: datetime) -> AuditLog:
+    """The audit entry for a change made from the operator CLI. It is added to the transaction
+    that makes the change, so neither can exist without the other."""
+    return AuditLog(
+        occurred_at=now,
+        action=action,
+        target_type="user",
+        target_id=str(row.id),
+        result=AuditResult.success,
+        detail={"via": "cli"},
+    )
+
+
+async def _spend_all(
+    session: AsyncSession,
+    table: type[MfaRecoveryCode] | type[PasswordReset],
+    user_id: UUID,
+    now: datetime,
+) -> None:
+    await session.execute(
+        update(table).where(table.user_id == user_id, table.spent_at.is_(None)).values(spent_at=now)
     )
 
 
@@ -51,6 +86,7 @@ def _refresh(row: RefreshToken) -> RefreshTokenRecord:
         expires_at=row.expires_at,
         rotated_to=row.rotated_to,
         revoked_at=row.revoked_at,
+        session_epoch=row.session_epoch,
     )
 
 
@@ -136,16 +172,7 @@ class SqlUserStore:
             row = (await session.scalars(statement)).one_or_none()
             if row is None:
                 return None
-            session.add(
-                AuditLog(
-                    occurred_at=now,
-                    action="user.unlocked",
-                    target_type="user",
-                    target_id=str(row.id),
-                    result=AuditResult.success,
-                    detail={"via": "cli"},
-                )
-            )
+            session.add(_by_operator(row, "user.unlocked", now))
             return _user(row)
 
     async def record_success(self, user_id: UUID, now: datetime) -> None:
@@ -163,6 +190,190 @@ class SqlUserStore:
             ).scalars()
             return tuple(_user(row) for row in rows)
 
+    # ---------------------------------------------------------------- two-step sign-in
+    async def begin_mfa(self, user_id: UUID, salt: bytes, now: datetime) -> bool:
+        statement = (
+            update(User)
+            .where(User.id == user_id, User.mfa_enabled_at.is_(None))
+            .values(mfa_salt=salt, updated_at=now)
+            .returning(User.id)
+        )
+        async with self._sessions() as session, session.begin():
+            return (await session.execute(statement)).scalar_one_or_none() is not None
+
+    async def enable_mfa(
+        self, user_id: UUID, salt: bytes, step: int, codes: Sequence[bytes], now: datetime
+    ) -> bool:
+        statement = (
+            update(User)
+            .where(User.id == user_id, User.mfa_enabled_at.is_(None), User.mfa_salt == salt)
+            .values(
+                mfa_enabled_at=now,
+                mfa_last_step=step,
+                session_epoch=User.session_epoch + 1,
+                updated_at=now,
+            )
+            .returning(User.id)
+        )
+        async with self._sessions() as session, session.begin():
+            if (await session.execute(statement)).scalar_one_or_none() is None:
+                return False
+            session.add_all(
+                MfaRecoveryCode(user_id=user_id, code_hash=code, created_at=now) for code in codes
+            )
+            return True
+
+    async def _turn_mfa_off(self, session: AsyncSession, user_id: UUID, now: datetime) -> bool:
+        statement = (
+            update(User)
+            .where(User.id == user_id, User.mfa_enabled_at.is_not(None))
+            .values(
+                mfa_salt=None,
+                mfa_enabled_at=None,
+                mfa_last_step=None,
+                session_epoch=User.session_epoch + 1,
+                updated_at=now,
+            )
+            .returning(User.id)
+        )
+        if (await session.execute(statement)).scalar_one_or_none() is None:
+            return False
+        await _spend_all(session, MfaRecoveryCode, user_id, now)
+        return True
+
+    async def disable_mfa(self, user_id: UUID, now: datetime) -> bool:
+        async with self._sessions() as session, session.begin():
+            return await self._turn_mfa_off(session, user_id, now)
+
+    async def reset_mfa(self, email: str, now: datetime) -> UserRecord | None:
+        async with self._sessions() as session, session.begin():
+            row = (await session.scalars(select(User).where(User.email == email))).one_or_none()
+            if row is None or not await self._turn_mfa_off(session, row.id, now):
+                return None
+            session.add(_by_operator(row, "user.mfa_reset", now))
+            await session.refresh(row)
+            return _user(row)
+
+    async def spend_step(self, user_id: UUID, step: int) -> bool:
+        statement = (
+            update(User)
+            .where(
+                User.id == user_id,
+                User.mfa_enabled_at.is_not(None),
+                or_(User.mfa_last_step.is_(None), User.mfa_last_step < step),
+            )
+            .values(mfa_last_step=step)
+            .returning(User.id)
+        )
+        async with self._sessions() as session, session.begin():
+            return (await session.execute(statement)).scalar_one_or_none() is not None
+
+    async def spend_recovery_code(self, user_id: UUID, code_hash: bytes, now: datetime) -> bool:
+        statement = (
+            update(MfaRecoveryCode)
+            .where(
+                MfaRecoveryCode.user_id == user_id,
+                MfaRecoveryCode.code_hash == code_hash,
+                MfaRecoveryCode.spent_at.is_(None),
+            )
+            .values(spent_at=now)
+            .returning(MfaRecoveryCode.id)
+        )
+        async with self._sessions() as session, session.begin():
+            return (await session.execute(statement)).scalar_one_or_none() is not None
+
+    async def recovery_codes_left(self, user_id: UUID) -> int:
+        statement = (
+            select(func.count())
+            .select_from(MfaRecoveryCode)
+            .where(MfaRecoveryCode.user_id == user_id, MfaRecoveryCode.spent_at.is_(None))
+        )
+        async with self._sessions() as session:
+            return int((await session.execute(statement)).scalar_one())
+
+    # ---------------------------------------------------------------- passwords
+    async def _store_password(
+        self, session: AsyncSession, user_id: UUID, password_hash: str, now: datetime
+    ) -> None:
+        await session.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(
+                password_hash=password_hash,
+                session_epoch=User.session_epoch + 1,
+                failed_login_count=0,
+                locked_until=None,
+                updated_at=now,
+            )
+        )
+        await _spend_all(session, PasswordReset, user_id, now)
+
+    async def set_password(self, user_id: UUID, password_hash: str, now: datetime) -> None:
+        async with self._sessions() as session, session.begin():
+            await self._store_password(session, user_id, password_hash, now)
+
+    async def issue_reset(
+        self, email: str, code_hash: bytes, now: datetime, expires_at: datetime
+    ) -> UserRecord | None:
+        async with self._sessions() as session, session.begin():
+            # Locked, so that two codes issued at once cannot both stay open.
+            row = (
+                await session.scalars(
+                    select(User).where(User.email == email, User.is_active).with_for_update()
+                )
+            ).one_or_none()
+            if row is None:
+                return None
+            await _spend_all(session, PasswordReset, row.id, now)
+            session.add(
+                PasswordReset(
+                    user_id=row.id, code_hash=code_hash, created_at=now, expires_at=expires_at
+                )
+            )
+            session.add(_by_operator(row, "user.password_reset_issued", now))
+            return _user(row)
+
+    async def open_reset(self, code_hash: bytes, now: datetime) -> UUID | None:
+        statement = (
+            select(PasswordReset.user_id)
+            .join(User, User.id == PasswordReset.user_id)
+            .where(
+                PasswordReset.code_hash == code_hash,
+                PasswordReset.spent_at.is_(None),
+                PasswordReset.expires_at > now,
+                User.is_active,
+            )
+        )
+        async with self._sessions() as session:
+            return (await session.execute(statement)).scalar_one_or_none()
+
+    async def redeem_reset(self, code_hash: bytes, password_hash: str, now: datetime) -> bool:
+        # The user first and the code second, the order `issue_reset` takes its locks in, so that
+        # an operator issuing a code while an older one is being used cannot deadlock the two.
+        owner = (
+            select(User.id)
+            .join(PasswordReset, PasswordReset.user_id == User.id)
+            .where(PasswordReset.code_hash == code_hash)
+            .with_for_update(of=User)
+        )
+        statement = (
+            update(PasswordReset)
+            .where(
+                PasswordReset.code_hash == code_hash,
+                PasswordReset.spent_at.is_(None),
+                PasswordReset.expires_at > now,
+            )
+            .values(spent_at=now)
+            .returning(PasswordReset.user_id)
+        )
+        async with self._sessions() as session, session.begin():
+            await session.execute(owner)
+            user_id = (await session.execute(statement)).scalar_one_or_none()
+            if user_id is None:
+                return False
+            await self._store_password(session, user_id, password_hash, now)
+            return True
+
 
 class SqlRefreshTokenStore:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
@@ -176,6 +387,7 @@ class SqlRefreshTokenStore:
         expires_at: datetime,
         user_agent_hash: bytes | None,
         ip_hash: bytes | None,
+        session_epoch: int,
     ) -> RefreshTokenRecord:
         async with self._sessions() as session, session.begin():
             row = RefreshToken(
@@ -185,6 +397,7 @@ class SqlRefreshTokenStore:
                 expires_at=expires_at,
                 user_agent_hash=user_agent_hash,
                 ip_hash=ip_hash,
+                session_epoch=session_epoch,
             )
             session.add(row)
             await session.flush()

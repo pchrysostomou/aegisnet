@@ -24,6 +24,15 @@ def test_client_is_authenticated_from_settings() -> None:
     assert kwargs["db"] == 0
 
 
+def test_the_jobs_of_a_dead_worker_are_given_back_within_minutes() -> None:
+    """One worker asks a queue about once a second. Dramatiq's default looks for dead workers on
+    one call in a thousand, which left a killed import waiting for a quarter of an hour."""
+    broker = broker_module.build_broker(make_settings())
+    calls_until_one_looks = 1_000_000 / broker.maintenance_chance
+    assert calls_until_one_looks <= 60
+    assert broker.heartbeat_timeout <= 60_000
+
+
 def test_the_factory_declares_no_actors() -> None:
     """Actors bind to the broker that workers.main installs, never to a fresh factory product."""
     broker = broker_module.build_broker(make_settings())

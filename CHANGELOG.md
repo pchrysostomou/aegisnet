@@ -106,6 +106,8 @@ All notable changes to AegisNet are recorded here. The format follows
   a `422` on sign-in and on the five list routes where it was reported as a fault of the server.
 - The exported report said that a language model had written the brief when the brief was the sample
   that is committed in this repository. It now says what the dashboard says.
+- In the title of a case a line could end in the middle of a rule's number, at the hyphen of `D-004`,
+  and in the table of alerts a severity could take two lines. Both stay in one piece.
 - `docs/STATUS.md` said that every positive case was synthetic or scripted in the lab. That was
   wrong: D-004 had been measured on three captures of real malware on 2026-11-29. The page now
   gives the results.

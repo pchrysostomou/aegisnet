@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { SeverityBadge, StatusBadge } from "@/components/badges";
+import { CaseTitle } from "@/components/case-title";
 import { SeverityProfile } from "@/components/severity-profile";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
@@ -102,7 +103,9 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
                 <td className="case-cell">
                   <Link href={`/incidents/${incident.id}`}>
                     <span className="case-number mono">{incident.case_number}</span>
-                    <span className="case-title">{visible(incident.title)}</span>
+                    <span className="case-title">
+                      <CaseTitle title={incident.title} />
+                    </span>
                   </Link>
                 </td>
                 <td>

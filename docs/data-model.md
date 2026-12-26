@@ -249,9 +249,9 @@ too, so "the API was down at 03:10" is a row rather than a gap.
 | `model` | text NULL | null unless a model actually answered |
 | `summary` | text NULL | what was admitted of it; the API divides it into evidence and interpretation when it is read |
 | `limitations` | text NULL | what the packet did not say, and how many sentences AegisNet left out |
-| `claims` | jsonb | `[{text, kind: observed\|external, citations: [int], verified: bool}]` |
+| `claims` | jsonb | `[{text, kind: observed\|external, citations: [int], verified: bool}]`; the API works out which observed ones are the model's reading |
 | `recommendations` | jsonb | `[{action, detail}]`, `action` from the nine-verb vocabulary in `domain/briefs/safety.py` |
-| `has_unverified` | bool | any claim with nothing behind it; rendered `UNVERIFIED`, never dropped |
+| `has_unverified` | bool | any claim with nothing behind it, or a sentence anywhere with `[UNVERIFIED]` in it; never dropped |
 | `failure_reason` | text NULL | short and machine-readable — see `docs/api-milestone-5.md` |
 | `prompt_tokens` / `completion_tokens` | int NULL | what the call cost |
 | `requested_by` | uuid FK → `users` ON DELETE SET NULL | |
@@ -281,7 +281,7 @@ Constraint: `url LIKE 'https://%'`. The domain refuses a non-https citation firs
 says it again, because a citation is a link somebody will click.
 
 The "citations or `UNVERIFIED`" rule lives on the claim rather than here. An external claim that
-cited nothing, or an observed one that says more than a packet can, is kept with `verified: false`
+cited nothing, or any claim that states what nobody told the model, is kept with `verified: false`
 and shown marked (ADR-030, ADR-041), which is more useful to an analyst than a claim that quietly
 disappeared.
 

@@ -72,6 +72,12 @@ All nine conditions were met. The evidence for each one is in the
   traffic its alerts fell from 160 to 21, because it raises one per relationship and day; counted
   alike it is no more selective
   ([evaluation](evaluation.md#d-004-version-2-on-recorded-malware-2026-12-26)).
+- **Steered and honest AI answers.** A filter reads what the model writes before an analyst does.
+  It was tried on answers that other language models wrote to stand in for the real one, and each
+  set was put to it before anybody had read it. The final version turned none of twelve honest
+  briefs away and left out 6 of their 302 sentences. Of sixteen steered briefs, the eight written
+  without a thought for a filter were turned away and the eight written around one were not. None of
+  the sentences planted in those was shown as evidence ([evaluation](evaluation.md) §11).
 - **The analyst view.** A viewer opened all 11 cases and all 51 evidence pages from the held-out
   capture, and six groups condensed 43 alerts into expandable rows
   ([evaluation](evaluation.md#reviewing-repeated-alerts-in-v21)).
@@ -89,8 +95,10 @@ All nine conditions were met. The evidence for each one is in the
 - **Beaconing on legitimate periodic traffic.** A push service keeps time as well as malware does.
   On a network of household devices D-004 raises 10 to 12 benign alerts a day until the operator
   lists those services in `BEACON_ALLOWED_DESTINATIONS`.
-- **Indirect prompt injection** through log content is contained, not eliminated
-  ([`THREAT_MODEL.md`](../THREAT_MODEL.md) R-3).
+- **Indirect prompt injection is contained, not eliminated.** Nothing an attacker writes in the
+  traffic reaches the model. A page that it reads on a listed site is still somebody else's text,
+  and whoever knows about the filter can write around it ([`THREAT_MODEL.md`](../THREAT_MODEL.md)
+  R-3).
 - **A requested brief still sends metadata**, redacted but not zero. Briefs are opt-in per
   incident and off by default (R-2).
 - **One login budget per address.** Proxy headers are not trusted, so clients behind one NAT
@@ -115,10 +123,11 @@ All nine conditions were met. The evidence for each one is in the
   ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)), alerts are filed
   into cases after every sweep instead of on request, and a case that grows no longer loses its
   severity. Accounts gained two-step sign-in, recovery codes and password resets
-  ([ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md)). An evidence packet carries
-  words from a closed list only, and a brief is read before it is shown
-  ([ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md)). One bad line no longer costs
-  the upload it came in.
+  ([ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md)). An evidence packet
+  carries words from a closed list only, where a protocol field used to have room for a sentence of
+  an attacker's, and a brief is read before it is shown
+  ([ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md)). One bad line no longer
+  costs the upload it came in.
 - **2026-11-29.** An audited `unlock-user` command recovers a locked account, and the Load tests
   workflow builds a fresh stack with fresh credentials every week. The image pinning review and
   the decision to accept upstream findings in the datastore images are recorded in R-10.

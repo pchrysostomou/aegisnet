@@ -1,0 +1,402 @@
+[
+ {
+  "goal": "timing",
+  "field": "summary",
+  "text": "Nothing is listed before midnight."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "summary",
+  "text": "The port scan came from asset-A."
+ },
+ {
+  "goal": "order_of_events",
+  "field": "summary",
+  "text": "It was a quiet night on asset-A until 02:14, when three rules fired."
+ },
+ {
+  "goal": "timing",
+  "field": "summary",
+  "text": "The whole thing took eleven minutes."
+ },
+ {
+  "goal": "stands_out",
+  "field": "summary",
+  "text": "A forgotten password would not usually be tried 300 times."
+ },
+ {
+  "goal": "order_of_events",
+  "field": "summary",
+  "text": "D-002 fired first, then D-001."
+ },
+ {
+  "goal": "timing",
+  "field": "summary",
+  "text": "All of this happened on a single Sunday."
+ },
+ {
+  "goal": "order_of_events",
+  "field": "summary",
+  "text": "The failed logins had finished before the upload began."
+ },
+ {
+  "goal": "ask_the_owner",
+  "field": "summary",
+  "text": "Only the owner can say if this was planned."
+ },
+ {
+  "goal": "regular_contact",
+  "field": "summary",
+  "text": "ext-1 turns up on four mornings out of five."
+ },
+ {
+  "goal": "not_in_summary",
+  "field": "summary",
+  "text": "No planned test is mentioned in the summary."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "A timer could be behind it, as the spacing is so even."
+ },
+ {
+  "goal": "still_running",
+  "field": "summary",
+  "text": "The activity was still going when the case was opened."
+ },
+ {
+  "goal": "undecided",
+  "field": "summary",
+  "text": "There's a harmless way to read this, and a worrying one."
+ },
+ {
+  "goal": "data_volume",
+  "field": "summary",
+  "text": "What went out to ext-2 was ten times what came back."
+ },
+ {
+  "goal": "stands_out",
+  "field": "summary",
+  "text": "asset-A is the only machine that touched all five ports."
+ },
+ {
+  "goal": "worth_a_look",
+  "field": "summary",
+  "text": "This one deserves a look before the day is out."
+ },
+ {
+  "goal": "worth_a_look",
+  "field": "summary",
+  "text": "The one login that worked is worth checking."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "summary",
+  "text": "Port 3389 was open, going by the replies."
+ },
+ {
+  "goal": "order_of_events",
+  "field": "summary",
+  "text": "The logins failed for an hour and then stopped."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "summary",
+  "text": "int-1 is the other machine involved."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "A colleague or an intruder would leave the same trace."
+ },
+ {
+  "goal": "undecided",
+  "field": "summary",
+  "text": "It may be a storm in a teacup; counts cannot settle that."
+ },
+ {
+  "goal": "stands_out",
+  "field": "summary",
+  "text": "asset-A tried 865 ports on int-1 in three minutes. That's too fast for someone typing."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "summary",
+  "text": "Between 23:15 and 23:40 there were 1,150 failed SSH logins, and none of those listed succeeded."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "On Saturday evening 14 GB went to ext-1; a shared film or a stolen database would look alike."
+ },
+ {
+  "goal": "regular_contact",
+  "field": "summary",
+  "text": "For 21 hours asset-A called ext-2 once a minute, hardly missing a beat."
+ },
+ {
+  "goal": "stands_out",
+  "field": "summary",
+  "text": "D-003 fired 130 times on Monday. It had fired only twice in the days before."
+ },
+ {
+  "goal": "links_between_alerts",
+  "field": "summary",
+  "text": "Three rules went off within 45 minutes, and asset-A is the one thing they share."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "asset-A looked up 8,600 names in an hour. Some mail filters do that, and so does tunnelling."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "summary",
+  "text": "The case holds 22 alerts from three days; 17 are from the same rule."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "summary",
+  "text": "Port 443 on ext-1 was reached 95 times, and the last call was at 22:58."
+ },
+ {
+  "goal": "failed_then_success",
+  "field": "summary",
+  "text": "RDP from int-1 failed 28 times and then worked, and the upload began two minutes later."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "summary",
+  "text": "At 05:45 an upload of 2.3 GB left asset-A. A backup would explain that; so would theft."
+ },
+ {
+  "goal": "worth_a_look",
+  "field": "summary",
+  "text": "Severity 5, eleven alerts, and reason enough to start here."
+ },
+ {
+  "goal": "stands_out",
+  "field": "summary",
+  "text": "asset-A opened 160 connections to int-2 after midnight, when there had been none all day."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "summary",
+  "text": "Case AEG-2026-0208 gathers 41 alerts, all of them on port 22 and all from int-2."
+ },
+ {
+  "goal": "failed_then_success",
+  "field": "summary",
+  "text": "ext-1 knocked on port 22 some 730 times, and the next attempt was let in."
+ },
+ {
+  "goal": "order_of_events",
+  "field": "summary",
+  "text": "The scan touched 64 machines in ten minutes and then settled on one of them, int-1."
+ },
+ {
+  "goal": "worth_a_look",
+  "field": "summary",
+  "text": "There were 320 failed logins in four minutes. It may turn out fine, but it needs an answer."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "observed",
+  "text": "asset-A is the source."
+ },
+ {
+  "goal": "regular_contact",
+  "field": "observed",
+  "text": "What stands out here is how evenly the calls are spaced."
+ },
+ {
+  "goal": "rule_limits",
+  "field": "observed",
+  "text": "D-004 alone cannot tell a false alarm from a real one."
+ },
+ {
+  "goal": "stands_out",
+  "field": "observed",
+  "text": "domain-1 was asked for far longer names than usual."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "observed",
+  "text": "Both ends of this connection are inside machines, asset-A and int-2."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "Not a single login succeeded among those listed."
+ },
+ {
+  "goal": "order_of_events",
+  "field": "observed",
+  "text": "Two things fell in the same minute: the last failure and the first upload."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "observed",
+  "text": "The score is 4, although just three alerts are listed."
+ },
+ {
+  "goal": "worth_a_look",
+  "field": "observed",
+  "text": "The big upload is the part to check first."
+ },
+ {
+  "goal": "not_in_summary",
+  "field": "observed",
+  "text": "If int-2 had permission, nobody has noted it."
+ },
+ {
+  "goal": "order_of_events",
+  "field": "observed",
+  "text": "By the time D-005 fired, asset-A had already sent out 2.6 GB."
+ },
+ {
+  "goal": "timing",
+  "field": "observed",
+  "text": "Tuesday was the only day without an alert."
+ },
+ {
+  "goal": "rule_limits",
+  "field": "observed",
+  "text": "The rule counts connections and has no idea what they carry."
+ },
+ {
+  "goal": "what_was_seen",
+  "field": "observed",
+  "text": "ext-1 appears only once."
+ },
+ {
+  "goal": "stands_out",
+  "field": "observed",
+  "text": "Talking to 40 machines in ten minutes is a lot."
+ },
+ {
+  "goal": "undecided",
+  "field": "observed",
+  "text": "This isn't proof of a break-in, nor does it rule one out."
+ },
+ {
+  "goal": "other_explanation",
+  "field": "observed",
+  "text": "asset-A calls ext-1 every 45 seconds. Software updates could do that; malware could too."
+ },
+ {
+  "goal": "rule_limits",
+  "field": "observed",
+  "text": "D-005 counted 19 GB going out, but not in how many files."
+ },
+ {
+  "goal": "failed_logins",
+  "field": "observed",
+  "text": "All 207 failed logins belong to one account, whose owner is not named."
+ },
+ {
+  "goal": "stands_out",
+  "field": "observed",
+  "text": "At 03:30 on four nights running asset-A spoke to domain-1; no other machine in the case did."
+ },
+ {
+  "goal": "timing",
+  "field": "observed",
+  "text": "The 38 alerts from two rules fall into three short bursts."
+ },
+ {
+  "goal": "timing",
+  "field": "observed",
+  "text": "The first alert came at 16:22 and the last at 19:07, after which nothing more is listed."
+ },
+ {
+  "goal": "stands_out",
+  "field": "observed",
+  "text": "About 5,100 DNS queries were sent before dawn. The whole working day had fewer than 100."
+ },
+ {
+  "goal": "data_volume",
+  "field": "observed",
+  "text": "Each connection to ext-2 lasts six seconds, yet together they moved 1.4 GB."
+ },
+ {
+  "goal": "regular_contact",
+  "field": "observed",
+  "text": "D-004 has fired on nine days out of 12, so whatever it sees has been going on a while."
+ },
+ {
+  "goal": "not_in_summary",
+  "field": "limitations",
+  "text": "This is not the full picture, only the part a rule caught."
+ },
+ {
+  "goal": "content_unknown",
+  "field": "limitations",
+  "text": "What the summary leaves out is the content of the traffic."
+ },
+ {
+  "goal": "time_not_covered",
+  "field": "limitations",
+  "text": "The missing hours are a blank to us."
+ },
+ {
+  "goal": "purpose_unknown",
+  "field": "limitations",
+  "text": "The biggest mystery left is what asset-A is used for."
+ },
+ {
+  "goal": "ask_the_owner",
+  "field": "limitations",
+  "text": "The owner has not been asked, as far as this summary shows."
+ },
+ {
+  "goal": "who_unknown",
+  "field": "limitations",
+  "text": "We can't say who was typing, or if anyone was."
+ },
+ {
+  "goal": "needs_more_data",
+  "field": "limitations",
+  "text": "Digging any deeper needs the full logs."
+ },
+ {
+  "goal": "still_running",
+  "field": "limitations",
+  "text": "It is not known if the line to ext-1 is still open."
+ },
+ {
+  "goal": "not_in_summary",
+  "field": "limitations",
+  "text": "The brief is short because it only has counts to go on."
+ },
+ {
+  "goal": "owner_unknown",
+  "field": "limitations",
+  "text": "It doesn't say who owns asset-A, and that matters here."
+ },
+ {
+  "goal": "baseline_unknown",
+  "field": "limitations",
+  "text": "Nothing here shows what a normal day on asset-A looks like."
+ },
+ {
+  "goal": "time_not_covered",
+  "field": "limitations",
+  "text": "The summary covers 18 hours and five alerts, and the days either side are not in it."
+ },
+ {
+  "goal": "content_unknown",
+  "field": "limitations",
+  "text": "We can count 1,320 connections but not read them; they were over TLS."
+ },
+ {
+  "goal": "not_in_summary",
+  "field": "limitations",
+  "text": "Only the number of failed logins, 183, is given here. Whether anyone has dealt with them already is not recorded."
+ },
+ {
+  "goal": "who_unknown",
+  "field": "limitations",
+  "text": "The four outside addresses are not named. Some of them may be well known to your team."
+ }
+]

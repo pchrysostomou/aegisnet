@@ -102,8 +102,8 @@ aegisnet/
 │   │   │   │                          (ADR-029)
 │   │   │   ├── briefs/                schema.py and safety.py, the brief contract (ADR-030);
 │   │   │   │                          wording · asking · stating · phrases · evidence ·
-│   │   │   │                          sources, how an answer is read before it is stored
-│   │   │   │                          (ADR-041)
+│   │   │   │                          figures · sources, how an answer is read before it
+│   │   │   │                          is stored (ADR-041)
 │   │   │   ├── correlation.py         entity+time windowed grouping (ADR-023)
 │   │   │   ├── correlation_eval.py    pairwise scoring of the grouping (ADR-025)
 │   │   │   ├── incidents.py           the workflow as data: transitions, severity, case number
@@ -140,8 +140,9 @@ aegisnet/
 │       ├── db/                        marker `db`, opt-in: a real PostgreSQL (AEGISNET_DB_TESTS=1)
 │       ├── load/                      marker `load`, opt-in: whole rate-limit budgets at once
 │       │                              against a running stack (AEGISNET_LOAD_TESTS=1)
-│       └── fixtures/                  eve/ · labelled/ (cases + labels.yml) · briefs/ ·
-│                                      passages/ (steered and honest sentences, ADR-041)
+│       └── fixtures/                  eve/ · labelled/ (cases + labels.yml) · briefs/ and
+│                                      passages/ (steered and honest AI answers, whole and in
+│                                      parts, ADR-041)
 │
 ├── frontend/
 │   ├── package.json  pnpm-lock.yaml  tsconfig.json
@@ -186,6 +187,7 @@ aegisnet/
     ├── gen_labelled_fixtures.py       renders the labelled detector cases
     ├── measure_benign_hours.py        alerts per rule on recorded benign traffic
     ├── compare_beacon_rules.py        D-004 version 1 against version 2 on recorded traffic
+    ├── measure_brief_filter.py        what the filter on AI answers does with the committed ones
     └── sanitize_eve.py                makes a lab capture publishable, or refuses
 ```
 

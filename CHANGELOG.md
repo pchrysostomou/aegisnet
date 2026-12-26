@@ -34,13 +34,17 @@ All notable changes to AegisNet are recorded here. The format follows
 - The account page also changes the password. Migration `0008_account_security` adds the columns and
   the two tables behind all of this; run `make migrate` after upgrading.
 - Every sentence of a brief is read before anybody sees it (ADR-041). One that asks for something a
-  brief may not ask for turns the whole brief away. One that states what no evidence packet can
-  show is left out, and the reader is told how many were. It is a filter of words and not a proof:
-  `docs/evaluation.md` §11 says how much gets past it on text it had never seen, and what it costs
-  an honest brief.
-- A brief shows what the evidence says and what the model makes of it apart, on the dashboard, in the
-  API (`summary_evidence` and `summary_reading`) and in the exported report. Under its limitations
-  stands a note that there can be others.
+  brief may not ask for turns the whole brief away. One that is out of place, such as an address or
+  a command, is left out, and the reader is told how many were. One that states what nobody told the
+  model stays, with `[UNVERIFIED]` in it. It is a filter of words and not a proof:
+  `docs/evaluation.md` §11 says what gets past it, and what it costs an honest brief.
+- The numbers in a brief are looked up in the evidence packet. One that is not there and does not
+  follow from two that are is marked.
+- A brief shows what the evidence says and what the model makes of it apart, on the dashboard, in
+  the API (`summary_evidence` and `summary_reading`) and in the exported report. Under its
+  limitations stands a note that there can be others.
+- `tools/measure_brief_filter.py` prints what the filter does with 480 steered and honest passages
+  and 52 whole briefs. A test holds the published tables to it.
 - `BRIEF_SOURCE_DOMAINS`: the sites the model may search and a brief may link to, nine by default. A
   source anywhere else is dropped, and the claim that rested on it is marked `UNVERIFIED`. An empty
   list, or an entry that is not a bare host name, stops the start-up.
@@ -59,8 +63,8 @@ All notable changes to AegisNet are recorded here. The format follows
   tokens. For every other account the answer is unchanged.
 - `tools/compare_beacon_rules.py` compares version 1 of D-004 with version 2. The threshold
   comparison of 2026-11-29 is reproduced with the tool at `v2.1.1`.
-- A claim that a brief calls `observed` is marked `UNVERIFIED` when it says more than an evidence
-  packet can. Until now the model's word for it was enough.
+- A claim that a brief calls `observed` is shown as a `reading` when it says more than an evidence
+  packet can. Until now the model's word for it was enough. In the API, `kind` has this third value.
 - A brief has to be in English, which is the one language its rules can read.
 - The README opens with the project's status: complete and no longer maintained. Dependencies
   are frozen, so a new advisory against a pinned version is expected rather than a regression.
@@ -100,6 +104,8 @@ All notable changes to AegisNet are recorded here. The format follows
   with it and recorded nothing as rejected. The reader now rejects such a line by itself.
 - `%00` in a search box answered 500. A null character, or a moment that has no place in UTC, is now
   a `422` on sign-in and on the five list routes where it was reported as a fault of the server.
+- The exported report said that a language model had written the brief when the brief was the sample
+  that is committed in this repository. It now says what the dashboard says.
 - `docs/STATUS.md` said that every positive case was synthetic or scripted in the lab. That was
   wrong: D-004 had been measured on three captures of real malware on 2026-11-29. The page now
   gives the results.
@@ -128,9 +134,9 @@ All notable changes to AegisNet are recorded here. The format follows
   packet now carries words from a closed list. Two addresses that left as themselves or under the
   wrong name are fixed as well: a compressed IPv6 address in a timeline line, and an outside host
   written with its port, which was called a domain.
-- Characters that nobody sees are written out in notes and reports for the whole of Unicode's own list.
-  The list of twenty kept here until now missed the tag characters, in which a whole sentence can
-  hide between two letters.
+- Characters that nobody sees are written out in notes and reports for the whole of Unicode's own
+  list. The list of twenty kept here until now missed the tag characters, in which a whole sentence
+  can hide between two letters.
 - `semver` 6.3.1 → 6.3.2 and `minimatch` 11.0.9 → 11.0.10 in the frontend lockfile, closing the
   two advisories open when the project was marked complete: GHSA-rfgr-cjwv-66j6 (moderate) and
   GHSA-3924-r96c-gp9w (low). Both come in through build tooling, `semver` through Babel and

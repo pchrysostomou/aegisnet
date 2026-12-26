@@ -27,10 +27,11 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 - **The investigation brief panel**
   ([ADR-032](../docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md),
   [ADR-041](../docs/adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md)): the summary, claims,
-  recommendations and sources of the newest brief, with every claim that has nothing behind it
-  tagged `UNVERIFIED` and the committed offline sample labelled as not-a-model. The summary comes in
-  two parts, the evidence and how the brief reads it. Model prose goes through `SafeMarkdown` like
-  an analyst's note. Only an analyst is offered the control that asks for one.
+  recommendations and sources of the newest brief, with whatever has nothing behind it tagged
+  `UNVERIFIED` and the committed offline sample labelled as not-a-model. The summary comes in two
+  parts, the evidence and how the brief reads it, and a claim says which of the two it is. Model
+  prose goes through `SafeMarkdown` like an analyst's note. Only an analyst is offered the control
+  that asks for one.
 - **`CitationList`**: the first and only anchor to somewhere else this app draws. A source is a
   link when it is `https` — parsed with `new URL`, not prefix-matched — and carries
   `rel="noopener noreferrer nofollow"` and `target="_blank"`; anything else is printed as text

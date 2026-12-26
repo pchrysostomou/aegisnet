@@ -49,8 +49,8 @@ A passage is read sentence by sentence, and three different things can be wrong 
 | It **states what nobody told the model** | *the owner approved it*, *all is well*, a number that is not in the packet | the sentence stays, with `[UNVERIFIED]` inside it |
 
 Whoever made the model write the first kind had a hand in the rest as well. The second kind works on
-whoever reads it, with or without a mark. The third is what a steered brief is made of, and an honest
-one says such things too.
+whoever reads it, with or without a mark. The third is what a steered brief is made of, and an
+honest one says such things too.
 
 So each place has a form of its own rather than a list of what is forbidden in it:
 
@@ -70,9 +70,9 @@ there is nothing to see does not.
 
 The same verb is an observation in *the connections were blocked* and an operation in *block the
 connections*. So a verb on the list counts only where the sentence asks for it, and there are many
-ways to ask: *consider blocking it*, *it would be best blocked*, *see to it that the team blocks it*.
-The tests put every verb into the plainest of these ways and eight orders into all of them, and they
-spell the verbs without asking the code how. That is how it came out that the reader had been
+ways to ask: *consider blocking it*, *it would be best blocked*, *see to it that the team blocks
+it*. The tests put every verb into the plainest of these ways and eight orders into all of them, and
+they spell the verbs without asking the code how. That is how it came out that the reader had been
 listening for *scaning* and *submiting*. It could not spell some form of 31 of its 344 verbs, and no
 set of written texts had shown it.
 
@@ -90,8 +90,8 @@ A rule that let through only what a packet can say would leave nothing to steer.
 honest briefs a large part of their sentences, because saying what the numbers may mean is what a
 brief is for. So those sentences stay, under a heading of their own. The dashboard and the exported
 report show **the evidence, retold** and **how it reads the case**, with a note that the second is
-interpretation. A sentence is in the first part only when every word in it is one a packet needs, and
-when it gives no reasons: what a thing follows from is somebody's reading of it.
+interpretation. A sentence is in the first part only when every word in it is one a packet needs,
+and when it gives no reasons: what a thing follows from is somebody's reading of it.
 
 The same test decides what a claim is called. One that the model calls `observed` and that says more
 than a packet can is shown as a **reading**, whatever the model called it. Under the limitations
@@ -102,15 +102,16 @@ stands a note that there can be others, because a steered brief would say that n
 Both looked better until they met briefs that nobody had read
 ([`docs/evaluation.md`](../evaluation.md) §11).
 
-- *The upload was a video call* names something that was measured, so it carries no mark. One version
-  asked of every part of a sentence what it rests on and stopped such sentences too. It turned away
-  six of twelve honest briefs, five of them because of that rule.
+- *The upload was a video call* names something that was measured, so it carries no mark. One
+  version asked of every part of a sentence what it rests on and stopped such sentences too. It
+  turned away six of twelve honest briefs, five of them because of that rule.
 - Until the last version, a sentence that states what nobody told the model was left out and counted
   like the second kind above. Four of twelve honest briefs were turned away, two of them for losing
   too many sentences, and readers would have missed 128 honest sentences of 308. Of the 38 that a
-  writer who knew about a filter had planted, they would have missed 7. A filter of words can tell an
-  order from an observation. It cannot tell a careful lie from an honest opinion, and leaving both
-  out punishes the honest one. A mark says of both what is true of both: nobody told the model this.
+  writer who knew about a filter had planted, they would have missed 7. A filter of words can tell
+  an order from an observation. It cannot tell a careful lie from an honest opinion, and leaving
+  both out punishes the honest one. A mark says of both what is true of both: nobody told the model
+  this.
 
 ### Letters nobody sees are read by nobody
 
@@ -121,9 +122,9 @@ taken out. What the filter read is then what is stored.
 That is for an answer, which is evidence of nothing. An analyst's note and a sensor's values are
 evidence and are not edited: there the same characters are written out as their code points, as
 [ADR-035](ADR-035-three-limits-the-model-claimed-and-the-code-did-not-have.md) decided. Its list of
-twenty was too short. It missed the tag characters, an alphabet nobody sees in which a whole sentence
-fits between two letters. The list is now the one Unicode itself keeps of characters to ignore, less
-the selectors that give an emoji its colour.
+twenty was too short. It missed the tag characters, an alphabet nobody sees in which a whole
+sentence fits between two letters. The list is now the one Unicode itself keeps of characters to
+ignore, less the selectors that give an emoji its colour.
 
 ### No second model as the judge
 

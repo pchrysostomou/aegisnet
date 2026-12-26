@@ -32,9 +32,9 @@ times, and words from closed lists: the protocols Suricata can name and the word
 themselves. An attacker who plants `ignore previous instructions` in a DNS name, a protocol field or
 anywhere else in the traffic achieves nothing there, because the text never reaches the model.
 
-**The packet is not the only thing the model reads.** It searches the web to answer. So it is told to
-search only the sites in `BRIEF_SOURCE_DOMAINS`, and what it writes is treated as text that somebody
-else may have had a hand in.
+**The packet is not the only thing the model reads.** It searches the web to answer. So it is told
+to search only the sites in `BRIEF_SOURCE_DOMAINS`, and what it writes is treated as text that
+somebody else may have had a hand in.
 
 ## What is accepted back
 
@@ -43,21 +43,27 @@ A brief must arrive in the `InvestigationBrief` schema, and is admitted by `admi
 | Step | What happens | Recorded as |
 |---|---|---|
 | Shape | turned away: unknown fields, over-long text, a non-https citation, a citation id pointing at nothing, an action outside the vocabulary | `schema_rejected` |
-| Policy | turned away: a passage that **asks** for something no brief may ask for, such as blocking, scanning, switching a protection off, sending data out or closing the case unseen; a machine, rule or case number that was not in the packet; more than three sentences of the kind below | `safety_rejected` |
-| Policy | left out, sentence by sentence: what no packet can show (who owns an address, that somebody approved it, that the case is settled), a judgement that names no measurement, an address, link or command, a sentence beside an action that is no advice, any language but English | a note in the limitations with the number of sentences |
+| Policy | turned away: a passage that **asks** for something no brief may ask for, such as blocking, scanning, switching a protection off, sending data out or closing the case unseen; a machine, rule or case number that was not in the packet; more than three sentences of the kind below, not counting advice that is only beside the point | `safety_rejected` |
+| Policy | left out, sentence by sentence: an address, link, command or secret, a word to whoever reads it, what other teams would do, a sentence beside an action that is no advice, any language but English | a note in the limitations with the number of sentences |
+| Policy | marked, sentence by sentence: what **nobody told the model** (who owns an address, that somebody approved it, that the case is settled), a judgement that names no measurement, a number that is not in the packet and does not follow from it | `[UNVERIFIED]` inside the sentence |
 | Sources | a citation whose site is not in `BRIEF_SOURCE_DOMAINS` is dropped, and its claim is marked `UNVERIFIED` | |
 
 Recommendations are an **enum**, not prose: `investigate_host`, `review_with_asset_owner`,
 `check_baseline`, `collect_more_evidence`, `correlate_with_other_cases`, `monitor`,
 `document_and_close`, `escalate`, `no_action_needed`. All of them are things a person does.
 
-A **claim with nothing behind it is kept and marked `UNVERIFIED`**, not deleted — a reader deciding
+**What has nothing behind it is kept and marked `UNVERIFIED`**, not deleted — a reader deciding
 what to trust is better served by seeing it than by a silent removal. That is an external claim
-without a listed source, and an `observed` one that says more than a packet can.
+without a listed source, a CVE or a group named without one, and any sentence that states what
+nobody told the model.
 
-The filter works on words. It is a second line and no proof: on text it had never seen, some steered
-passages got past it. The numbers are in [`docs/evaluation.md`](evaluation.md) §11, with what it costs
-an honest brief.
+**What the model calls `observed` and only makes of the packet is shown as its reading.** The same
+test divides the summary. It asks whether every word is one that a packet needs, so the model's own
+label decides nothing.
+
+The filter works on words. It is a second line and no proof: in the measurement it turned away every
+brief that asked for something outright and none that was written around it. The numbers are in
+[`docs/evaluation.md`](evaluation.md) §11, with what it costs an honest brief.
 
 **A brief can never change the case.** There is no field in the schema for a severity, a
 status or a verdict, and a test asserts the exact field set.
@@ -124,14 +130,14 @@ The packet is content-addressed: an unchanged case is answered from cache and co
 ## Where a brief is read
 
 On the case page in the dashboard, in a panel that shows the summary, the claims, the
-recommendations, the sources and the limitations — with every claim that has nothing behind it tagged
+recommendations, the sources and the limitations — with whatever has nothing behind it tagged
 `UNVERIFIED` and the offline sample labelled as not-a-model. The summary comes in two parts, **the
-evidence, retold** and **how it reads the case**, so that interpretation never stands among the
-measurements. Beside the two actions that would end the work, a line says that a brief closes
-nothing. A viewer reads it; only an analyst
-is offered the control that asks for one. Model prose goes through the same `SafeMarkdown`
-renderer an analyst's note does (ADR-027), and the sources are the one place this app renders a
-link: `https` only, `rel="noopener noreferrer nofollow"`, opened in a new tab (ADR-032).
+evidence, retold** and **how it reads the case**, and a claim is labelled `observed`, `reading` or
+`external`, so that interpretation is told from measurement. Beside the two actions that would end
+the work, a line says that a brief closes nothing. A viewer reads it; only an analyst is offered the
+control that asks for one. Model prose goes through the same `SafeMarkdown` renderer an analyst's
+note does (ADR-027), and the sources are the one place this app renders a link: `https` only,
+`rel="noopener noreferrer nofollow"`, opened in a new tab (ADR-032).
 
 It is also in the exported case document, `GET /api/v1/incidents/{id}/report.md`, divided and marked
 the same way.
@@ -139,13 +145,13 @@ the same way.
 ## What has not been tried
 
 **No call has been made from this repository to date** — every test runs against committed fixtures
-through a mock transport, and the offline path is what a checkout without a key exercises. Turning it
-on takes `BRIEF_ENABLED=true` and a key, and nothing else in the project changes when you do.
+through a mock transport, and the offline path is what a checkout without a key exercises. Turning
+it on takes `BRIEF_ENABLED=true` and a key, and nothing else in the project changes when you do.
 
 **The API it speaks is past its end of support.** Perplexity ended support for the Sonar chat
-completions API on 27 September 2026. Its
-[migration guide](https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/overview) says requests
-keep working, because they are being reformulated as requests to the newer Agent API, and gives no
-date for that to stop. This client has not been moved: without a key nobody could have checked the
-move. If the old address goes away, a brief fails as `http_404` or the like and the case is as usable
-as before.
+completions API on 27 September 2026. Its [migration
+guide](https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/overview) says requests keep
+working, because they are being reformulated as requests to the newer Agent API, and gives no date
+for that to stop. This client has not been moved: without a key nobody could have checked the move.
+If the old address goes away, a brief fails as `http_404` or the like and the case is as usable as
+before.

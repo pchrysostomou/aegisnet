@@ -74,16 +74,23 @@ only retell what a packet holds, and the ones that say more. Both are worked out
 the brief is read, so versions stored before the fields existed have them too. A client that shows a
 summary should show them apart.
 
-A claim's `kind` is `observed` (it follows from the packet) or `external` (the model's own
-research, which must cite a source). `verified` is false when nothing is behind the claim: an
-external one without a source, or an observed one that says more than a packet can. Such a claim is
-kept and marked, never silently dropped, and `has_unverified` is the summary of that for a client
-that wants to badge the whole brief. Every citation `url` is `https`, checked in the domain and again
-by the database, and leads to a site in `BRIEF_SOURCE_DOMAINS`.
+A claim's `kind` is `observed` (it retells the packet), `reading` (it says what the model makes of
+the packet) or `external` (the model's own research, which must cite a source). The model only says
+`observed` or `external`; which of its observed claims are readings is worked out when the brief is
+read. A client should show the kind beside the claim.
 
-Sentences that no brief may hold are left out before it is stored. `limitations` then ends with
-*AegisNet left out 2 sentences of this answer, for saying what the evidence cannot show or for not
-being advice.*
+`verified` is false when something that should be behind the claim is missing: an external one
+without a listed source, one that names a CVE, a technique or a group without one, or one that
+states what nobody told the model. It says no more than that, so a `reading` can be `true`. Such a
+claim is kept and marked, never silently dropped. Where a single sentence is in doubt, the text
+itself has `[UNVERIFIED]` in it, and that can be in the summary, a claim, a recommendation's
+`detail` or the limitations. `has_unverified` is the summary of all this for a client that wants to
+badge the whole brief. Every citation `url` is `https`, checked in the domain and again by the
+database, and leads to a site in `BRIEF_SOURCE_DOMAINS`.
+
+Sentences that are out of place are left out before a brief is stored. `limitations` then ends with
+*AegisNet left out 2 sentences of this answer. A brief carries no address, link or command, and
+advises only on what to look at.*
 
 `recommendations[].action` is one of `investigate_host`, `review_with_asset_owner`,
 `check_baseline`, `collect_more_evidence`, `correlate_with_other_cases`, `monitor`,

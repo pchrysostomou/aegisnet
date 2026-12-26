@@ -9,8 +9,8 @@
 #     so `user:` starts them as that user and no privilege switch is attempted.
 #   * Every service runs on a `read_only` root filesystem (THREAT_MODEL T-5.1). The writable
 #     paths below were measured with `docker diff` (ADR-037); each tmpfs says why it is there.
-#   * Image tags are pinned by minor version, not digest: nothing here bumps a digest, so a
-#     digest pin would stop security patches arriving. The `images` job in security.yml scans
+#   * Images are pinned by tag, not digest: nothing here bumps a digest, so a digest pin would
+#     stop security patches arriving. The `images` job in security.yml scans
 #     every image instead. See THREAT_MODEL.md R-10 (#14); `make pin-digests` prints the digests.
 
 name: aegisnet
@@ -191,7 +191,6 @@ services:
       - /app/.next/cache:size=64m,mode=1777
     environment:
       NODE_ENV: production
-      NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-AegisNet}
       PORT: "3000"
       # Server-side only, deliberately not NEXT_PUBLIC_: the browser talks to this container,
       # this container talks to the API, and no token or API address reaches a script (T-2.4).

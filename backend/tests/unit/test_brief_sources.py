@@ -6,6 +6,8 @@ import pytest
 
 from aegisnet.domain.briefs.sources import is_host_name, listed
 
+pytestmark = pytest.mark.unit
+
 SOURCES = ("attack.mitre.org", "cisa.gov")
 
 

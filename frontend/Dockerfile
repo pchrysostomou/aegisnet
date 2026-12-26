@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
 #
 # The analyst dashboard, built as a Next standalone server. No client-side data fetching: one
-# server-side module talks to the API, so the browser never holds a token and never learns the
-# API's address (ADR-026, T-2.4).
+# server-side module talks to the API, so no script in the browser can read a token and the browser
+# never learns the API's address (ADR-026, T-2.4).
 #
-# The base image is pinned by minor tag, not digest (THREAT_MODEL.md R-10); the note at
+# The base image is pinned by tag, not digest (THREAT_MODEL.md R-10); the note at
 # `apk upgrade` below says why that is a choice rather than an omission.
 
 # Node 20 reached end of life in April 2026; 22 is the active LTS line.

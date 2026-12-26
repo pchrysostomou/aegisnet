@@ -2,7 +2,7 @@
   "name": "aegisnet-web",
   "version": "2.1.1",
   "private": true,
-  "description": "AegisNet analyst dashboard (Milestone 4).",
+  "description": "AegisNet analyst dashboard.",
   "packageManager": "pnpm@9.12.0",
   "engines": {
     "node": ">=22.13"

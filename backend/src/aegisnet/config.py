@@ -50,8 +50,6 @@ class Settings(BaseSettings):
     app_name: str = "aegisnet"
 
     # ---- api
-    api_host: str = "0.0.0.0"  # noqa: S104 - bound inside the container only; published on 127.0.0.1
-    api_port: int = 8000
     api_cors_origins: str = "http://127.0.0.1:3000"
     secret_key: SecretStr = SecretStr(f"__{PLACEHOLDER_MARKER}__")
 
@@ -180,7 +178,7 @@ class Settings(BaseSettings):
     perplexity_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 30.0
     perplexity_max_retries: Annotated[int, Field(ge=0, le=5)] = 2
     perplexity_max_tokens: Annotated[int, Field(ge=64, le=4096)] = 1200
-    # A response larger than this is not read (T-4.5).
+    # An answer larger than this is given up at this size (T-4.5).
     perplexity_max_response_bytes: Annotated[int, Field(ge=1024)] = 256 * 1024
     # A hard stop on spend and on exposure: past this many calls in a day, the answer is no.
     brief_daily_budget: Annotated[int, Field(ge=0, le=10_000)] = 50

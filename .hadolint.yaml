@@ -4,7 +4,7 @@
 ignored:
   # DL3006 "always tag the version of an image explicitly".
   # False positive here: both Dockerfiles use `FROM ${IMAGE}` where IMAGE is an ARG whose
-  # default is already pinned by minor tag (python:3.12-slim-bookworm, node:22-alpine,
+  # default is already pinned by tag (python:3.12-slim-bookworm, node:22-alpine,
   # ghcr.io/astral-sh/uv:python3.12-bookworm-slim). hadolint does not resolve ARG defaults,
   # so it reports the indirection rather than a missing tag. The ARG exists so CI can build
   # against a digest without editing the Dockerfile, should digest pinning ever be adopted
@@ -21,7 +21,7 @@ ignored:
   # DL3005 "do not use apt-get upgrade or dist-upgrade".
   # The rule protects build reproducibility: an upgrade makes the image depend on what Debian
   # published today rather than on what the base tag froze. This project has deliberately not
-  # bought that property — the base is pinned by minor tag and not by digest (THREAT_MODEL.md
+  # bought that property — the base is pinned by tag and not by digest (THREAT_MODEL.md
   # R-10) — so the rule is defending something that was already traded away, and the cost of
   # obeying it is concrete. `libpcre2-8-0` shipped at `10.42-1` in every `aegisnet-api` container
   # with five advisories fixed in `10.42-1+deb12u1`, a patch already present in the suite the

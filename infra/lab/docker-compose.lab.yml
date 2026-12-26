@@ -8,7 +8,8 @@
 # of its own, so nothing here can reach the internet, the host, another Docker network or
 # another container's published port, and nothing outside the lab can reach in.
 # `generator` talks to `target` and to nothing else. `suricata` shares `target`'s network
-# namespace and watches that one interface in IDS mode, writing eve.json into ./out.
+# namespace and watches that one interface in IDS mode, writing eve.json into a volume of
+# its own; `make lab-capture` copies it out.
 #
 # What it is not: a packet generator pointed at anything the operator does not own, an
 # inline/IPS deployment, or a service that downloads rules. See docs/evaluation.md §1 and

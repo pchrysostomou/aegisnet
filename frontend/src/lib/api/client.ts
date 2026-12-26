@@ -1,9 +1,9 @@
 /**
  * The only place this app talks to the API.
  *
- * Server-side only, on purpose. The browser never holds an access token and never learns the
- * API's address: it talks to Next, Next talks to the API. That is what lets the session live
- * in `HttpOnly` cookies a script cannot read (T-2.4), and it means one place — this file —
+ * Server-side only, on purpose. No script in the browser can read an access token, and the
+ * browser never learns the API's address: it talks to Next, Next talks to the API. That is what
+ * lets the session live in `HttpOnly` cookies (T-2.4), and it means one place — this file —
  * decides what leaves the process.
  *
  * Every response is parsed against a zod schema before it is returned. A failure arrives in

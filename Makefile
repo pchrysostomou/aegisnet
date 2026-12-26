@@ -18,7 +18,7 @@ BACKEND := backend
 
 help: ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | \
-		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-21s\033[0m %s\n", $$1, $$2}'
 
 ## ---------------------------------------------------------------- environment
 
@@ -38,7 +38,7 @@ backend-install: ## Install the backend's locked dependency set
 	@# The flag guards what ships, and that is built on Linux, where every dependency has a wheel.
 	cd $(BACKEND) && $(UV) sync --frozen
 
-# ruff covers the backend, the generators in tools/ and the lab's preflight; lint-imports
+# ruff covers the backend and the scripts in tools/ and infra/lab; lint-imports
 # enforces the layering contracts in pyproject.toml (ARCHITECTURE §1: domain/ is pure).
 # infra/scripts is deliberately not in the list: bootstrap_env.py is standard-library only and
 # runs before the backend venv exists, which is the whole point of it.
@@ -49,7 +49,7 @@ lint: ## Lint the backend, tools/ and infra/lab, and check the import contracts
 format: ## Reformat the backend, tools/ and infra/lab in place
 	cd $(BACKEND) && $(UV) run ruff format --config pyproject.toml src tests ../tools ../infra/lab
 
-format-check: ## Fail if the backend or tools/ is not formatted
+format-check: ## Fail if the backend, tools/ or infra/lab is not formatted
 	cd $(BACKEND) && $(UV) run ruff format --check --config pyproject.toml src tests ../tools ../infra/lab
 
 typecheck: ## Typecheck the backend
@@ -58,13 +58,13 @@ typecheck: ## Typecheck the backend
 # The suite is hermetic: it fakes the PostgreSQL and Redis probes and reads the committed
 # manifests as data, so it needs no container. ENV=test is what lets the settings object
 # accept the placeholder secrets from .env.example.
-test: ## Run the backend test suite (unit, integration, security)
+test: ## Run the backend test suite (unit, detectors, integration, security)
 	cd $(BACKEND) && ENV=test $(UV) run pytest
 
 test-cov: ## Run the suite with a coverage report
 	cd $(BACKEND) && ENV=test $(UV) run pytest --cov=aegisnet --cov-report=term-missing
 
-check: verify-ignore lint format-check typecheck test ## Run every check that works today
+check: verify-ignore lint format-check typecheck test ## Every check of the backend that needs no container
 
 ## ---------------------------------------------------------------- safety checks
 
@@ -99,13 +99,13 @@ require-env: ## Fail unless .env exists (Compose interpolation needs it)
 	@test -f .env || { \
 		echo "error: .env is missing. Run 'make bootstrap' first." >&2; exit 1; }
 
-compose-config: require-env ## Validate and render every Compose manifest without starting anything
+compose-config: require-env ## Validate every Compose manifest without starting anything
 	$(COMPOSE) config --quiet
 	$(COMPOSE) -f docker-compose.test.yml config --quiet
 	$(COMPOSE) -f $(LAB_COMPOSE) --profile lab config --quiet
 	@echo "compose-config OK"
 
-build: require-env ## Build the api, worker and web images
+build: require-env ## Build the images of the api, worker, scheduler and web services
 	$(COMPOSE) build
 
 # The fresh-clone gate from ADR-011: `make bootstrap && make up`. Every service has a
@@ -435,7 +435,7 @@ gen-fixtures: ## Regenerate backend/tests/fixtures/labelled from the case defini
 # command takes no paths: it finds the checkout above its working directory.
 eval: ## Score the rules (T1/T2) and correlation on the scenario; refresh docs/evaluation.md §8
 	cd $(BACKEND) && $(UV) run python -m aegisnet.cli eval-detectors
-	cd $(BACKEND) && uv run python -m aegisnet.cli eval-correlation
+	cd $(BACKEND) && $(UV) run python -m aegisnet.cli eval-correlation
 
 # Regenerates the committed synthetic corpus byte-for-byte (seeded). After changing the
 # generator, run this, then update sha256 in samples/registry.yml; the integration suite
@@ -444,7 +444,7 @@ eval: ## Score the rules (T1/T2) and correlation on the scenario; refresh docs/e
 gen-synthetic: ## Regenerate samples/synthetic/benign-baseline-01 from its fixed seed
 	python3 tools/gen_synthetic_eve.py --seed 20260905 --events 2000
 
-# Images are pinned by minor tag, not digest (THREAT_MODEL.md R-10). This prints the digests
+# Images are pinned by tag, not digest (THREAT_MODEL.md R-10). This prints the digests
 # for anyone who decides otherwise; it does not edit any file.
 pin-digests: ## Print manifest-list digests for the pinned base images
 	@for image in postgres:16-alpine redis:7-alpine python:3.12-slim-bookworm node:22-alpine \
@@ -454,6 +454,10 @@ pin-digests: ## Print manifest-list digests for the pinned base images
 			|| echo "(unavailable)"; \
 	done
 
-clean: ## Remove local caches and build artefacts
-	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage coverage.xml htmlcov
-	find . -name __pycache__ -type d -prune -exec rm -rf {} +
+clean: ## Remove the tools' caches, coverage reports and the dashboard's local build
+	@for dir in . $(BACKEND); do \
+		(cd "$$dir" && rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage coverage.xml htmlcov); \
+	done
+	rm -rf frontend/.next frontend/tsconfig.tsbuildinfo frontend/test-results frontend/playwright-report
+	find . \( -name .git -o -name .venv -o -name node_modules \) -prune -o \
+		-name __pycache__ -type d -prune -exec rm -rf {} +

@@ -8,8 +8,8 @@ case it claims to render, so the next export would differ from this one. Chunk 2
 precisely this defect in the evidence packet — a `brief_generated` line entering the next packet
 and moving its hash — and `BriefService.BOOKKEEPING` protects the packet, not a document. A
 `GET` that appended to the case would also let a viewer, holding only `incidents.read`, mutate
-one. `TimelineEntryType.report_exported` therefore stays unwritten, as `brief.requested` and
-`brief.egress` in `docs/data-model.md`'s illustrative list stayed unwritten before it.
+one. `TimelineEntryType.report_exported` therefore stays unwritten, as the planned audit actions
+`brief.requested` and `brief.egress` did before it.
 
 *And audited anyway.* FR-10.3 names an export an auditable event, and an export is not an
 ordinary read: it is the whole case as plain text in a file somebody can forward. The row cannot

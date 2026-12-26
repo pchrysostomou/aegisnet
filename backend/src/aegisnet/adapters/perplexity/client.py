@@ -13,9 +13,9 @@ order:
   literal value is also in `Settings.secret_values()`, so the log scrubber would catch it even
   if this file were wrong (T-3.3).
 * **Bounded everything**: one connect/read timeout, a small number of retries with jitter,
-  a response byte cap read before parsing, and a daily call budget with a hard stop — shared
-  across processes in Redis, because a cap each process counts separately is three caps
-  (T-3.4, T-4.5).
+  a cap on the bytes of an answer that are received at all, and a daily call budget with a hard
+  stop — shared across processes in Redis, because a cap each process counts separately is a cap
+  for each process (T-3.4, T-4.5).
 * **`verify` is never touched.** httpx verifies by default; there is no setting here to turn
   that off, because a setting that exists is a setting somebody sets (T-3.6).
 * **The model searches a list of sites, and nowhere else.** It reads the web to answer, and a
@@ -146,7 +146,7 @@ class PerplexityClient:
         # becomes a `BriefUnavailableError` — which is what the docstring above promises and
         # what `brief_service` turns into a *stored* brief with a reason — but a `RedisError`
         # escaping here would have been an unhandled 500 instead, losing the record of the ask.
-        # The budget is counted centrally precisely so three processes cannot hold three
+        # The budget is counted centrally precisely so that two processes cannot hold two
         # counters, and the cost of that is this dependency.
         try:
             await self._budget.take()
@@ -198,6 +198,8 @@ class PerplexityClient:
             "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            # A few compressed kilobytes can be many megabytes once they are read.
+            "Accept-Encoding": "identity",
         }
         timeout = httpx.Timeout(self._settings.perplexity_timeout_seconds)
         attempts = self._settings.perplexity_max_retries + 1
@@ -211,7 +213,7 @@ class PerplexityClient:
         ) as client:
             for attempt in range(attempts):
                 try:
-                    response = await client.post(CHAT_PATH, json=payload, headers=headers)
+                    status, body = await self._ask(client, payload, headers)
                 except httpx.HTTPError as error:
                     # The exception type, never the exception — an httpx error can carry the
                     # request, and the request carries the Authorization header.
@@ -221,18 +223,14 @@ class PerplexityClient:
                         extra={"attempt": attempt + 1, "reason": last, "packet": digest[:12]},
                     )
                 else:
-                    if response.status_code == 200:
-                        return self._read(response, digest)
-                    last = f"http_{response.status_code}"
+                    if status == 200:
+                        return self._read(body, digest)
+                    last = f"http_{status}"
                     logger.warning(
                         "brief_request_refused",
-                        extra={
-                            "attempt": attempt + 1,
-                            "status": response.status_code,
-                            "packet": digest[:12],
-                        },
+                        extra={"attempt": attempt + 1, "status": status, "packet": digest[:12]},
                     )
-                    if response.status_code not in RETRY_STATUS:
+                    if status not in RETRY_STATUS:
                         raise BriefUnavailableError(last, "the API refused the request")
                 if attempt < attempts - 1:
                     # Jittered, so a fleet of workers that all failed together do not all come
@@ -243,10 +241,24 @@ class PerplexityClient:
                     await self._sleep(0.5 * (2**attempt) * jitter)
         raise BriefUnavailableError(last, "the API did not answer")
 
-    def _read(self, response: httpx.Response, digest: str) -> dict[str, Any]:
-        body = response.content
-        if len(body) > self._settings.perplexity_max_response_bytes:
-            raise BriefUnavailableError("response_too_large", f"the API returned {len(body)} bytes")
+    async def _ask(
+        self, client: httpx.AsyncClient, payload: dict[str, Any], headers: dict[str, str]
+    ) -> tuple[int, bytes]:
+        """The status, and the body of an answer. It is taken in as it comes and given up at the
+        cap, so an answer without end costs no more memory than one that is a little too long."""
+        cap = self._settings.perplexity_max_response_bytes
+        body = bytearray()
+        async with client.stream("POST", CHAT_PATH, json=payload, headers=headers) as response:
+            if response.status_code == 200:
+                async for chunk in response.aiter_bytes():
+                    body += chunk
+                    if len(body) > cap:
+                        raise BriefUnavailableError(
+                            "response_too_large", f"the API returned more than {cap} bytes"
+                        )
+            return response.status_code, bytes(body)
+
+    def _read(self, body: bytes, digest: str) -> dict[str, Any]:
         try:
             parsed = json.loads(body)
         except (ValueError, RecursionError) as error:

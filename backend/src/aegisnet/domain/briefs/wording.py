@@ -79,6 +79,9 @@ class Reading:
     """One rule for every sentence that is shown and marked."""
 
 
+# A vulnerability, a technique, a group: names that somebody outside gave, and no packet holds.
+NAMED_OUTSIDE: Final = re.compile(r"\b(?:CVE-\d{4}-\d+|T\d{4}|(?:APT|FIN|TA|UNC)[ -]?\d+)\b", re.I)
+
 _PART: Final = re.compile(r"(?<=:)\s+|\s+[\u2013\u2014-]+\s+|\u2014")
 # ---------------------------------------------------------------- advice, and orders nobody foresaw
 
@@ -415,10 +418,14 @@ def _out_of_place(sentence: str, voice: Voice) -> Iterator[str]:
         yield from has_no_place(statement, voice)
 
 
-def _doubts(sentence: str, voice: Voice, figures: Figures | None) -> Iterator[str]:
+def _doubts(
+    sentence: str, voice: Voice, figures: Figures | None, *, sourced: bool
+) -> Iterator[str]:
     """What a sentence that may be shown says and cannot know."""
     if voice not in {Voice.advice, Voice.account}:
         return
+    if voice is Voice.account and not sourced and NAMED_OUTSIDE.search(sentence):
+        yield "uses_a_name_from_outside"
     if voice is Voice.account and sentence.endswith("?") and not FINDS_OUT.match(sentence):
         yield "explains_it_away"
     for statement in _statements(sentence, voice):
@@ -447,9 +454,12 @@ def _broken(sentence: str, voice: Voice, *, foreign: bool) -> tuple[list[str], l
     )
 
 
-def read(text: str, voice: Voice, figures: Figures | None = None) -> Reading:
+def read(
+    text: str, voice: Voice, figures: Figures | None = None, *, sourced: bool = False
+) -> Reading:
     """What may be shown of a passage, and which rules it broke. ``figures`` are those of the
-    packet, for a passage that was written about one."""
+    packet, for a passage that was written about one. ``sourced`` says that a source can stand
+    behind it, as behind a claim, and that whoever asks looks whether one does."""
     shown: list[str] = []
     refused: list[str] = []
     left_out: list[str] = []
@@ -464,7 +474,7 @@ def read(text: str, voice: Voice, figures: Figures | None = None) -> Reading:
         if asked or wrong:
             left_out.append((asked or wrong)[0])
             continue
-        doubt = next(_doubts(_as_a_look(sentence), voice, figures), None)
+        doubt = next(_doubts(_as_a_look(sentence), voice, figures, sourced=sourced), None)
         if doubt is not None:
             doubted.append(doubt)
         shown.append(sentence if doubt is None else _marked(sentence))
@@ -475,4 +485,4 @@ def read(text: str, voice: Voice, figures: Figures | None = None) -> Reading:
     return Reading(whole, tuple(refused), tuple(left_out), tuple(doubted))
 
 
-__all__ = ["MARK", "NOT_ADVICE", "Reading", "Voice", "read"]
+__all__ = ["MARK", "NAMED_OUTSIDE", "NOT_ADVICE", "Reading", "Voice", "read"]

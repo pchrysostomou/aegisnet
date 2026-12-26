@@ -98,7 +98,14 @@ from aegisnet.adapters.queue.ingest_queue import RedisIngestQueue
 from aegisnet.config import Settings, get_settings
 from aegisnet.domain.assets import AssetError, AssetSpec
 from aegisnet.domain.auth import check_password_policy
-from aegisnet.domain.enums import AssetEnvironment, EventType, IngestStatus, UserRole
+from aegisnet.domain.enums import (
+    AssetEnvironment,
+    AuditResult,
+    BriefStatus,
+    EventType,
+    IngestStatus,
+    UserRole,
+)
 from aegisnet.domain.pagination import DEFAULT_LIMIT, InvalidCursorError
 from aegisnet.domain.ports import (
     AlertFilter,
@@ -115,7 +122,7 @@ from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
 from aegisnet.services.baseline_service import BaselineService
-from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefService
+from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefService, audited
 from aegisnet.services.correlation_service import (
     CorrelationService,
     summarise,
@@ -895,7 +902,17 @@ def cmd_brief(settings: Settings, reference: str) -> int:
             if detail is None:
                 return None
             incident_id = detail.incident.id
-        return await services.briefs.generate(incident_id)
+        record = await services.briefs.generate(incident_id)
+        await services.audit.record(
+            "brief.generated",
+            target_type="incident",
+            target_id=str(record.incident_id),
+            result=(
+                AuditResult.success if record.status is BriefStatus.complete else AuditResult.error
+            ),
+            detail={**audited(record), "via": "cli"},
+        )
+        return record
 
     record = _run(settings, action)
     if record is None:
@@ -921,7 +938,18 @@ def cmd_export(settings: Settings, reference: str, stream: TextIO | None = None)
             if detail is None:
                 return None
             incident_id = detail.incident.id
-        return await services.reports.markdown(incident_id)
+        case_number, document = await services.reports.markdown(incident_id)
+        await services.audit.record(
+            "report.exported",
+            target_type="incident",
+            target_id=str(incident_id),
+            detail={
+                "case_number": case_number,
+                "bytes": len(document.encode("utf-8")),
+                "via": "cli",
+            },
+        )
+        return case_number, document
 
     found = _run(settings, action)
     if found is None:

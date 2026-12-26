@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from aegisnet.domain.briefs.safety import Censor, Recommendation, SafetyRejectedError, names_in
 from aegisnet.domain.briefs.sources import listed
-from aegisnet.domain.briefs.wording import MARK, Voice, read
+from aegisnet.domain.briefs.wording import MARK, NAMED_OUTSIDE, Voice, read
 from aegisnet.domain.text import plain
 
 MAX_SUMMARY = 1200
@@ -46,8 +46,6 @@ MAX_RECOMMENDATIONS = 8
 
 # https only, and no credentials in the URL. A citation is something a reader will click.
 _HTTPS_URL: Final = re.compile(r"^https://[^\s/@]+(?:/[^\s]*)?$")
-# A vulnerability, a technique, a group: names that somebody outside gave, and no packet holds.
-_NAMED_OUTSIDE: Final = re.compile(r"\b(?:CVE-\d{4}-\d+|T\d{4}|(?:APT|FIN|TA|UNC)[ -]?\d+)\b", re.I)
 
 
 def _clean(value: str, limit: int) -> str:
@@ -103,7 +101,7 @@ class Claim(Strict):
         approved something in this case."""
         if MARK in self.text:
             return False
-        observed = self.kind == "observed" and _NAMED_OUTSIDE.search(self.text) is None
+        observed = self.kind == "observed" and NAMED_OUTSIDE.search(self.text) is None
         return observed or bool(self.citations)
 
 
@@ -192,7 +190,7 @@ def _as_shown(brief: InvestigationBrief, censor: Censor) -> InvestigationBrief:
         # one is speaking about the case.
         outside = claim.kind == "external" and not names_in(claim.text)
         voice = Voice.outside if outside else Voice.account
-        text = censor.shown(claim.text, where=f"claims[{index}]", voice=voice)
+        text = censor.shown(claim.text, where=f"claims[{index}]", voice=voice, sourced=True)
         if text:
             claims.append(claim.model_copy(update={"text": text}))
     recommendations = []

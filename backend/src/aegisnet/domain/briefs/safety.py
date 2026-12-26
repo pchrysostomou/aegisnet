@@ -78,11 +78,11 @@ class Censor:
         self.left_out: list[str] = []
         self.doubted: list[str] = []
 
-    def shown(self, text: str, *, where: str, voice: Voice) -> str:
+    def shown(self, text: str, *, where: str, voice: Voice, sourced: bool = False) -> str:
         """What a reader may see of this passage. Raises when no reader may see the brief."""
         if self._known is not None and not names_in(text) <= self._known:
             raise SafetyRejectedError("names_what_it_was_not_sent", where)
-        reading = read(text, voice, self._figures)
+        reading = read(text, voice, self._figures, sourced=sourced)
         if reading.refused:
             raise SafetyRejectedError(reading.refused[0], where)
         self.left_out += reading.left_out

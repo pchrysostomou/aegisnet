@@ -296,4 +296,17 @@ def _hash(packet: CaseEvidencePacket) -> str:
     return packet_hash(packet.serialise())
 
 
-__all__ = ["OFFLINE_BRIEF", "BriefIncidentNotFoundError", "BriefService"]
+def audited(record: BriefRecord) -> dict[str, object]:
+    """What the audit log says about a brief, whoever asked and from wherever. The packet's hash
+    and not the packet: which question was asked, without a second copy of the evidence."""
+    return {
+        "version": record.version,
+        "status": record.status.value,
+        "source": record.source.value,
+        "packet_hash": record.packet_hash,
+        "has_unverified": record.has_unverified,
+        **({"reason": record.failure_reason} if record.failure_reason else {}),
+    }
+
+
+__all__ = ["OFFLINE_BRIEF", "BriefIncidentNotFoundError", "BriefService", "audited"]

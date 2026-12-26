@@ -47,9 +47,7 @@ MAX_RECOMMENDATIONS = 8
 # https only, and no credentials in the URL. A citation is something a reader will click.
 _HTTPS_URL: Final = re.compile(r"^https://[^\s/@]+(?:/[^\s]*)?$")
 # A vulnerability, a technique, a group: names that somebody outside gave, and no packet holds.
-_NAMED_OUTSIDE: Final = re.compile(
-    r"\b(?:CVE-\d{4}-\d+|TA?\d{4}(?:\.\d{3})?|(?:APT|FIN|TA|UNC)[ -]?\d+)\b", re.I
-)
+_NAMED_OUTSIDE: Final = re.compile(r"\b(?:CVE-\d{4}-\d+|T\d{4}|(?:APT|FIN|TA|UNC)[ -]?\d+)\b", re.I)
 
 
 def _clean(value: str, limit: int) -> str:

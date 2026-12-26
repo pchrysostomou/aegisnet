@@ -235,14 +235,19 @@ class _Part:
 
     def _put(self, key: str, value: object) -> None:
         if isinstance(value, str):
-            moment = _moment(value)
-            if moment is None:
-                self.numbers |= {float(n) for n in re.findall(r"\d+", _NAME.sub(" ", value))}
-            else:
-                self.moments.add(moment)
-        elif isinstance(value, bool) or not isinstance(value, int | float):
-            return
-        elif "bytes" in key or key in {"baseline_mean", "baseline_p95", "baseline_stddev"}:
+            self._put_text(value)
+        elif isinstance(value, int | float) and not isinstance(value, bool):
+            self._put_number(key, value)
+
+    def _put_text(self, value: str) -> None:
+        moment = _moment(value)
+        if moment is None:
+            self.numbers |= {float(n) for n in re.findall(r"\d+", _NAME.sub(" ", value))}
+        else:
+            self.moments.add(moment)
+
+    def _put_number(self, key: str, value: float) -> None:
+        if "bytes" in key or key in {"baseline_mean", "baseline_p95", "baseline_stddev"}:
             self.sizes.add(value)
         elif "seconds" in key or "days" in key:
             self.spans.add(value * (_TIMES["days"] if "days" in key else 1.0))

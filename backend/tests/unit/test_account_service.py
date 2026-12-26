@@ -293,6 +293,48 @@ async def test_an_operator_can_turn_it_off_for_a_lost_phone(h: Harness) -> None:
     assert isinstance(await h.password_step(), LoginOutcome)
 
 
+# ---------------------------------------------------------------- the account itself
+
+
+async def test_a_closed_account_is_out_at_once_and_reopening_it_brings_no_session_back(
+    h: Harness,
+) -> None:
+    user_id = await h.register()
+    session = await h.sign_in()
+    code = await h.account.issue_reset(EMAIL)
+    assert code is not None
+
+    closed = await h.account.change_user(f" {EMAIL.upper()} ", active=False)
+    assert closed is not None and not closed.is_active and closed.role is UserRole.analyst
+    with pytest.raises(NotAuthenticatedError):
+        await h.auth.authenticate_access(session.access_token)
+    with pytest.raises(InvalidCredentialsError):
+        await h.auth.refresh(session.refresh_token, ip=None, user_agent=None)
+    with pytest.raises(LoginRejectedError):
+        await h.password_step()
+    assert await h.account.issue_reset(EMAIL) is None
+
+    await h.account.change_user(EMAIL, active=True)
+    assert await h.is_over(session)
+    with pytest.raises(ResetRefusedError):
+        await h.account.redeem_reset(code.code, NEW_PASSWORD)
+    assert (await h.sign_in()).user.id == user_id
+
+
+async def test_another_role_counts_from_the_next_request_and_keeps_the_session(
+    h: Harness,
+) -> None:
+    await h.register()
+    session = await h.sign_in()
+    assert await h.account.change_user("nobody@example.test", role=UserRole.viewer) is None
+    await h.account.change_user(EMAIL, role=UserRole.viewer)
+    with pytest.raises(NotAuthenticatedError):
+        await h.auth.authenticate_access(session.access_token)
+    renewed = await h.auth.refresh(session.refresh_token, ip=None, user_agent=None)
+    principal = await h.auth.authenticate_access(renewed.access_token)
+    assert principal.role == renewed.user.role == UserRole.viewer
+
+
 # ---------------------------------------------------------------- passwords
 
 

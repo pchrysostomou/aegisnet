@@ -435,6 +435,22 @@ class FakeUserStore:
         self._replace(user.id, failed_login_count=0, locked_until=None)
         return self.rows[user.id]
 
+    async def change(
+        self, email: str, now: datetime, *, role: UserRole | None, active: bool | None
+    ) -> UserRecord | None:
+        user = await self.get_by_email(email)
+        if user is None:
+            return None
+        self._replace(
+            user.id,
+            role=user.role if role is None else role,
+            is_active=user.is_active if active is None else active,
+        )
+        if active is False:
+            self._end_sessions(user.id)
+            self.resets = {code: row for code, row in self.resets.items() if row[0] != user.id}
+        return self.rows[user.id]
+
     async def record_success(self, user_id: UUID, now: datetime) -> None:
         self._replace(user_id, failed_login_count=0, locked_until=None, last_login_at=now)
 

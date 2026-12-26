@@ -42,6 +42,9 @@ NOW = datetime(2026, 9, 5, tzinfo=UTC)
         ["reset-password", "a@example.test", "--ttl-minutes", "4"],
         ["reset-password", "a@example.test", "--ttl-minutes", "1441"],
         ["reset-mfa"],
+        ["change-user", "--role", "viewer"],
+        ["change-user", "a@example.test", "--role", "root"],
+        ["change-user", "a@example.test", "--active", "maybe"],
     ],
 )
 def test_usage_errors_exit_with_status_two(argv: list[str]) -> None:
@@ -75,6 +78,13 @@ def test_a_service_token_name_is_bounded_before_any_connection(
     assert "1 to 64" in json.loads(capsys.readouterr().out)["error"]
 
 
+def test_changing_a_user_needs_to_be_told_what_to_change(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["change-user", "a@example.test"]) == EXIT_USAGE
+    assert "--role" in json.loads(capsys.readouterr().out)["error"]
+
+
 def test_public_views_never_carry_hashes() -> None:
     user = UserRecord(
         uuid4(), "a@example.test", "A", "$argon2id$hash", UserRole.admin, True, 0, None, None, NOW
@@ -94,6 +104,7 @@ def test_help_documents_the_auth_commands() -> None:
     text = build_parser().format_help()
     for command in (
         "create-user",
+        "change-user",
         "reset-password",
         "reset-mfa",
         "users",

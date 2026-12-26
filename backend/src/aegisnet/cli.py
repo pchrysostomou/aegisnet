@@ -19,6 +19,7 @@ Commands:
     events --from T --to T         query events (filters, keyset pagination, --payload)
     event-stats --from T --to T    counts by type and by hour
     create-user EMAIL --role R     create a user; the password is read from stdin
+    change-user EMAIL              give an account another role, close it, or reopen it
     unlock-user EMAIL              clear an account lock
     reset-password EMAIL           issue a one-time code to choose a new password; printed once
     reset-mfa EMAIL                turn two-step sign-in off for somebody who lost their phone
@@ -386,6 +387,14 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="read the password from the first line of stdin (the only way to supply it)",
     )
+    change = commands.add_parser(
+        "change-user", help="give one account another role, close it or reopen it, and audit it"
+    )
+    change.add_argument("email")
+    change.add_argument("--role", choices=[r.value for r in UserRole], default=None)
+    change.add_argument(
+        "--active", choices=["yes", "no"], default=None, help="no closes the account, at once"
+    )
     unlock = commands.add_parser("unlock-user", help="clear one account lock and audit it")
     unlock.add_argument("email")
     reset = commands.add_parser(
@@ -734,6 +743,19 @@ def cmd_create_user(settings: Settings, args: argparse.Namespace) -> int:
         return user
 
     _emit(public_user(_run(settings, action)))
+    return EXIT_OK
+
+
+def cmd_change_user(settings: Settings, args: argparse.Namespace) -> int:
+    if args.role is None and args.active is None:
+        raise ValueError("say what to change: --role, --active, or both")
+    role = None if args.role is None else UserRole(args.role)
+    active = None if args.active is None else args.active == "yes"
+    user = _run(settings, lambda s: s.account.change_user(args.email, role=role, active=active))
+    if user is None:
+        _emit({"error": "unknown user"})
+        return EXIT_FAILED
+    _emit(public_user(user))
     return EXIT_OK
 
 
@@ -1165,6 +1187,8 @@ def dispatch(settings: Settings, samples_dir: Path, args: argparse.Namespace) ->
             return cmd_event_stats(settings, args)
         case "create-user":
             return cmd_create_user(settings, args)
+        case "change-user":
+            return cmd_change_user(settings, args)
         case "unlock-user":
             return cmd_unlock_user(settings, args.email)
         case "reset-password":

@@ -301,7 +301,13 @@ create-user: require-env ## Create a user (EMAIL=, ROLE=admin|analyst|viewer); p
 	else cat; fi | $(COMPOSE) run --rm -T api python -m aegisnet.cli create-user $(EMAIL) \
 	    --role $(ROLE) --password-stdin
 
-.PHONY: unlock-user
+# ROLE has a default above, for a new account. Here it counts only when somebody gave one.
+.PHONY: change-user unlock-user
+change-user: require-env ## Another role, or close or reopen an account (EMAIL=, ROLE=, ACTIVE=yes|no)
+	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
+	$(COMPOSE) run --rm -T api python -m aegisnet.cli change-user "$(EMAIL)" \
+	    $(if $(filter-out file,$(origin ROLE)),--role $(ROLE)) $(if $(ACTIVE),--active $(ACTIVE))
+
 unlock-user: require-env ## Clear an account lock and record the operator action (EMAIL=)
 	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli unlock-user "$(EMAIL)"

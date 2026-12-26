@@ -849,6 +849,14 @@ class UserStore(Protocol):
         """Clear the account lock and append its operator audit entry atomically."""
         ...
 
+    async def change(
+        self, email: str, now: datetime, *, role: UserRole | None, active: bool | None
+    ) -> UserRecord | None:
+        """The operator's: another role, or the account closed or reopened, with its audit entry.
+        Closing it also ends every session and any reset code, so reopening it brings none of them
+        back. ``None`` when there is no such user."""
+        ...
+
     async def record_success(self, user_id: UUID, now: datetime) -> None:
         """Reset the failure count, clear any lock, stamp ``last_login_at``."""
         ...

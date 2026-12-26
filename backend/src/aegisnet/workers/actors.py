@@ -8,7 +8,8 @@ ingest is idempotent, so a re-run is always safe, but a failed batch should be v
 ``failed`` rather than silently re-attempted against a registry error.
 
 A batch that completes with stored events queues the post-ingest sweep over its span
-(ADR-020) unless ``POST_INGEST_SWEEP`` is off. The periodic actors are in ``schedule``.
+(ADR-020) unless ``POST_INGEST_SWEEP`` is off. Every sweep the worker runs is followed by
+correlation over the same interval. The periodic actors are in ``schedule``.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from datetime import datetime
 from uuid import UUID
 
 import dramatiq
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from aegisnet.adapters.db import engine as db_engine
 from aegisnet.adapters.db.asset_store import SqlAssetStore
@@ -29,6 +30,7 @@ from aegisnet.adapters.db.detection_store import (
     SqlRuleStore,
 )
 from aegisnet.adapters.db.event_read_store import SqlEventReadStore
+from aegisnet.adapters.db.incident_store import SqlIncidentStore
 from aegisnet.adapters.db.ingest_store import SqlIngestStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.adapters.files.spool import Spool
@@ -47,7 +49,12 @@ from aegisnet.domain.ports import BatchSummary
 from aegisnet.logging import get_logger
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.baseline_service import BaselineService
-from aegisnet.services.detection_service import DetectionService, describe
+from aegisnet.services.correlation_service import CorrelationRunError, CorrelationService
+from aegisnet.services.detection_service import (
+    DetectionService,
+    describe,
+    detectors_from_settings,
+)
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from aegisnet.services.retention_service import RetentionRun, build_retention
 from aegisnet.services.schedule import sweep_batch
@@ -153,8 +160,21 @@ def import_upload(batch_id: str, spool_name: str, source_label: str) -> None:
     asyncio.run(run_upload(UUID(batch_id), spool_name))
 
 
+async def file_alerts(
+    sessions: async_sessionmaker[AsyncSession], start: datetime, end: datetime
+) -> None:
+    """Group what the sweep just raised into cases (ADR-023, ADR-039), so that the incident
+    queue fills without anybody asking. The alerts are stored by now, and an interval too busy
+    to correlate must not make the sweep that found them look like a failure."""
+    correlation = CorrelationService(SqlIncidentStore(sessions), SqlAlertStore(sessions))
+    try:
+        await correlation.correlate(start, end)
+    except CorrelationRunError as error:
+        logger.error("correlation_refused", extra={"reason": str(error)})
+
+
 async def run_sweep(window_start: datetime, window_end: datetime) -> None:
-    """One detection sweep over ``[window_start, window_end)`` (ADR-018)."""
+    """One detection sweep over ``[window_start, window_end)`` (ADR-018), then correlation."""
     settings = get_settings()
     engine = db_engine.create_job_engine(settings)
     try:
@@ -166,6 +186,7 @@ async def run_sweep(window_start: datetime, window_end: datetime) -> None:
             SqlEventReadStore(sessions),
             AssetService(SqlAssetStore(sessions)),
             baselines=SqlBaselineStore(sessions),
+            detectors=detectors_from_settings(settings),
         )
         outcome = await service.sweep(window_start, window_end)
         logger.info(
@@ -177,6 +198,7 @@ async def run_sweep(window_start: datetime, window_end: datetime) -> None:
             },
         )
         _ = describe(outcome)
+        await file_alerts(sessions, window_start, window_end)
     finally:
         await db_engine.dispose(engine)
 

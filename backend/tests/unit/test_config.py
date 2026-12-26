@@ -92,6 +92,26 @@ def test_cors_origins_are_split_and_trimmed() -> None:
     assert settings.cors_origin_list == ["http://127.0.0.1:3000", "http://localhost:3000"]
 
 
+def test_beacon_destinations_are_split_trimmed_and_empty_by_default() -> None:
+    assert make_settings().allowed_beacon_networks == ()
+    settings = make_settings(beacon_allowed_destinations=" 203.0.113.5 ,198.51.100.0/24, ,")
+    assert settings.allowed_beacon_networks == ("203.0.113.5", "198.51.100.0/24")
+    assert make_settings(beacon_allowed_destinations="2001:db8::/32").allowed_beacon_networks
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("198.51.100.0/24,push.example.test", "not an address or a network"),
+        ("0.0.0.0/0", "too wide"),
+        ("::/0", "too wide"),
+    ],
+)
+def test_a_beacon_destination_that_cannot_be_meant_is_refused(value: str, message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        make_settings(beacon_allowed_destinations=value)
+
+
 def test_database_url_uses_asyncpg_and_escapes_credentials() -> None:
     settings = make_settings(postgres_app_password="p@ss:w/rd#1234")
     url = settings.database_url

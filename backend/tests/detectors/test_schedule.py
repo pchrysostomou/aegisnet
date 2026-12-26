@@ -13,6 +13,7 @@ import dramatiq
 import pytest
 from dramatiq.brokers.stub import StubBroker
 from periodiq import PeriodiqMiddleware
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from aegisnet.adapters.queue import broker as broker_module
 from aegisnet.adapters.queue.names import (
@@ -21,6 +22,7 @@ from aegisnet.adapters.queue.names import (
     NIGHTLY_RETENTION_ACTOR,
     SCHEDULED_SWEEP_ACTOR,
 )
+from aegisnet.services.correlation_service import CorrelationRunError
 from aegisnet.services.detection_service import SweepError
 from aegisnet.services.schedule import (
     baseline_cron,
@@ -29,6 +31,7 @@ from aegisnet.services.schedule import (
     sweep_batch,
     sweep_cron,
 )
+from aegisnet.workers import actors
 from tests.conftest import make_settings
 from tests.detectors.conftest import flow_row
 from tests.fakes import FakeEventStore
@@ -166,3 +169,21 @@ def test_the_periodic_actors_register_with_their_cron_lines(
     finally:
         dramatiq.set_broker(previous)
         get_settings.cache_clear()
+
+
+async def test_an_interval_too_busy_to_correlate_does_not_fail_the_sweep(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The alerts are stored before correlation starts. Refusing to group five thousand of them
+    is worth a line in the log, not a failed job that hides a sweep that worked."""
+
+    class Refusing:
+        def __init__(self, *_stores: object) -> None: ...
+
+        async def correlate(self, start: datetime, end: datetime) -> None:
+            raise CorrelationRunError("more than 5000 uncorrelated alerts in one interval")
+
+    monkeypatch.setattr(actors, "CorrelationService", Refusing)
+    noon = datetime(2026, 9, 1, 12, tzinfo=UTC)
+    await actors.file_alerts(async_sessionmaker(), noon, noon + timedelta(hours=1))
+    assert [record.message for record in caplog.records] == ["correlation_refused"]

@@ -9,7 +9,8 @@ Conventions, the error envelope, auth and rate limits are those of
 
 ### The workflow
 
-A case is `new` when correlation opens it. From there:
+The worker correlates after every sweep it runs, and a case is `new` when correlation opens it
+([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)). From there:
 
 | From | May become |
 | --- | --- |

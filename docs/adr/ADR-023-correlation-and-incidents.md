@@ -1,6 +1,8 @@
 # ADR-023 — What makes two alerts one case
 
-- Status: accepted
+- Status: accepted; amended by
+  [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (a growing case is
+  described from all of its alerts, and correlation runs after every sweep)
 - Date: 2026-09-06
 - Milestone: 3 (Chunk 15)
 

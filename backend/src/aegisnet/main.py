@@ -68,7 +68,7 @@ from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
 from aegisnet.services.baseline_service import BaselineService
 from aegisnet.services.brief_service import BriefService
-from aegisnet.services.detection_service import DetectionService
+from aegisnet.services.detection_service import DetectionService, detectors_from_settings
 from aegisnet.services.event_read_service import EventReadService
 from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
@@ -138,6 +138,7 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
             events_store,
             asset_service,
             baselines=baseline_store,
+            detectors=detectors_from_settings(settings),
         ),
         enqueue_sweep=enqueue_sweep,
         baselines=BaselineService(asset_store, events_store, baseline_store),

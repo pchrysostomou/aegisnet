@@ -19,10 +19,12 @@ from ipaddress import ip_address
 from typing import Any
 from uuid import UUID
 
+from aegisnet.config import Settings
 from aegisnet.domain.detectors import (
     MAX_WINDOW,
     MAX_WINDOW_EVENTS,
     Baseline,
+    BeaconingParams,
     DetectionError,
     DetectionResult,
     Detector,
@@ -67,6 +69,13 @@ class AlertNotFoundError(LookupError):
 
 def utc_now() -> datetime:
     return datetime.now(tz=UTC)
+
+
+def detectors_from_settings(settings: Settings) -> tuple[Detector, ...]:
+    """The shipped rules as this deployment runs them. The API, the worker and the CLI all
+    build theirs here, so an allow-listed destination is allow-listed in every one."""
+    allowed = settings.allowed_beacon_networks
+    return default_detectors(BeaconingParams(allowed_destinations=allowed))
 
 
 @dataclass(frozen=True, slots=True)

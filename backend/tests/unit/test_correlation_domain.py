@@ -38,6 +38,7 @@ from aegisnet.domain.incidents import (
     check_transition,
     clean_closure_reason,
     clean_note_body,
+    describe_case,
     is_closed,
     severity_of,
     title_for,
@@ -312,6 +313,17 @@ def test_a_title_is_derived_from_the_rules_and_the_subject() -> None:
     )
     with pytest.raises(IncidentError):
         title_for([], HOST)
+
+
+def test_a_case_is_described_from_every_alert_it_holds() -> None:
+    described = describe_case(
+        f"src_ip={HOST}", [("D-001", 3), ("D-002", 2), ("D-004", 4), ("D-004", 3)]
+    )
+    assert described.title == title_for(["D-001", "D-002", "D-004"], HOST)
+    assert (described.severity.value, described.severity.distinct_rules) == (5, 3)
+    assert describe_case("domain=example.test", [("D-003", 3)]).title == "D-003 on example.test"
+    with pytest.raises(IncidentError):
+        describe_case(f"src_ip={HOST}", [])
 
 
 def test_a_window_grows_and_never_shrinks() -> None:

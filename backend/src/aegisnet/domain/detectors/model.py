@@ -211,10 +211,15 @@ class DetectionResult:
     event_count: int
     evidence: dict[str, Any]
     samples: tuple[EventSample, ...]
+    dedup_scope: str = ""
+    """What else tells two alerts about one entity apart in one bucket; empty when the entity
+    is enough. D-004 puts the destination here, so a second beacon is never a duplicate."""
 
     def __post_init__(self) -> None:
         if not RULE_ID.match(self.rule_id):
             raise DetectionError("rule_id must look like D-001")
+        if len(self.dedup_scope) > MAX_EVIDENCE_CHARS or _CONTROL.search(self.dedup_scope):
+            raise DetectionError("dedup_scope is a short identifier, never log text")
         if self.rule_version < 1:
             raise DetectionError("rule_version starts at 1")
         _aware(self.window_bucket, "window_bucket")
@@ -236,9 +241,10 @@ class DetectionResult:
 
     @property
     def dedup_key(self) -> str:
+        scope = f"{self.dedup_scope}:" if self.dedup_scope else ""
         return (
             f"{self.rule_id}:{self.entity.type.value}={self.entity.value}:"
-            f"{self.window_bucket.isoformat()}"
+            f"{scope}{self.window_bucket.isoformat()}"
         )
 
 

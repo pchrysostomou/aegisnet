@@ -1,0 +1,264 @@
+"""Correlation against PostgreSQL 16: what a case says about itself as it grows (ADR-023).
+
+The unit suite runs correlation against fakes. These run it against the real stores, because
+the defect they were written for lived in the gap between the two: linking an alert marks it
+``correlated``, so the next run no longer sees it, and a case extended in a second run was
+described by its newest alerts alone.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlRuleStore
+from aegisnet.adapters.db.incident_store import SqlIncidentStore
+from aegisnet.adapters.db.session import make_session_factory
+from aegisnet.domain.correlation import MAX_INCIDENT_SPAN
+from aegisnet.domain.enums import EntityType, IncidentStatus, TimelineEntryType
+from aegisnet.domain.ports import (
+    AlertFilter,
+    AlertRecord,
+    IncidentFilter,
+    IncidentRecord,
+    NewAlert,
+    NewTimelineEntry,
+)
+from aegisnet.services.correlation_service import CorrelationService
+from aegisnet.workers import actors
+
+pytestmark = [pytest.mark.db, pytest.mark.integration]
+
+T0 = datetime(2026, 9, 6, 10, 0, tzinfo=UTC)
+NOW = datetime(2026, 9, 6, 16, 0, tzinfo=UTC)
+HOST = "10.10.0.42"
+RULES = ("D-001", "D-002", "D-004", "D-005")
+
+
+@pytest.fixture(autouse=True)
+async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
+    async with migrator_engine.begin() as connection:
+        for table in ("incident_timeline", "incident_alerts", "incidents", "alerts"):
+            await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
+    yield
+
+
+@pytest.fixture
+async def sessions(app_engine: AsyncEngine):  # type: ignore[no-untyped-def]
+    factory = make_session_factory(app_engine)
+    for rule in RULES:
+        await SqlRuleStore(factory).upsert(
+            rule_id=rule,
+            name=rule,
+            version=1,
+            base_severity=3,
+            window_seconds=3600,
+            params={},
+            description="test rule",
+            mitre_hint=None,
+            now=NOW,
+        )
+    return factory
+
+
+def _alert(rule: str, minute: int, severity: int = 3, *, lasts: int = 1) -> NewAlert:
+    at = T0 + timedelta(minutes=minute)
+    return NewAlert(
+        rule_id=rule,
+        rule_version=1,
+        dedup_key=f"{rule}:src_ip={HOST}:{at.isoformat()}",
+        severity=severity,
+        confidence=0.8,
+        severity_rationale={"result": severity},
+        entity_type=EntityType.src_ip,
+        entity_value=HOST,
+        first_seen=at,
+        last_seen=at + timedelta(minutes=lasts),
+        evidence={},
+        event_count=3,
+        samples=(),
+        assets=(),
+    )
+
+
+async def test_a_case_that_grows_in_a_later_run_keeps_everything_it_already_knew(
+    sessions,
+) -> None:  # type: ignore[no-untyped-def]
+    """Three rules escalated this case. A fourth alert arriving an hour later must not turn it
+    into a single-rule case of ordinary severity: severity is the worst of *all* its members,
+    and the escalation counts all of its rules (PRD FR-6.2)."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many(
+        [_alert("D-001", 0), _alert("D-002", 5), _alert("D-005", 20, severity=4)], NOW
+    )
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case] = (await incidents.list(IncidentFilter(limit=10))).items
+    assert (case.severity, case.distinct_rule_count) == (5, 3)
+
+    await alerts.create_many([_alert("D-004", 60)], NOW)
+    outcome = await correlation.correlate(T0, T0 + timedelta(hours=2))
+
+    assert (outcome.cases_opened, outcome.cases_extended) == (0, 1)
+    [grown] = (await incidents.list(IncidentFilter(limit=10))).items
+    assert grown.distinct_rule_count == 4
+    assert grown.severity == 5
+    assert grown.severity_rationale["escalated"] is True
+    assert grown.title == f"4 rules on {HOST}: D-001, D-002, D-004, D-005"
+
+
+async def test_runs_that_start_together_take_turns_and_open_one_case(sessions) -> None:  # type: ignore[no-untyped-def]
+    """A scheduled sweep and a post-ingest sweep may finish at the same moment. Each run asks
+    whether the host has an open case; asked together, both would hear no."""
+    alerts = SqlAlertStore(sessions)
+    await alerts.create_many([_alert("D-001", 0), _alert("D-002", 5)], NOW)
+    runs = [CorrelationService(SqlIncidentStore(sessions), alerts) for _ in range(4)]
+
+    outcomes = await asyncio.gather(*(r.correlate(T0, T0 + timedelta(hours=1)) for r in runs))
+
+    assert sum(outcome.cases_opened for outcome in outcomes) == 1
+    [case] = (await SqlIncidentStore(sessions).list(IncidentFilter(limit=10))).items
+    detail = await SqlIncidentStore(sessions).get(case.id)
+    assert detail is not None and len(detail.alert_ids) == 2
+
+
+async def test_a_sweep_in_the_worker_files_what_it_raised(
+    sessions, db_settings, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(actors, "get_settings", lambda: db_settings)
+    await SqlAlertStore(sessions).create_many([_alert("D-001", 0)], NOW)
+
+    await actors.run_sweep(T0, T0 + timedelta(hours=1))
+
+    [case] = (await SqlIncidentStore(sessions).list(IncidentFilter(limit=10))).items
+    assert case.title == f"D-001 on {HOST}"
+
+
+# ---------------------------------------------------------------- an alert that goes on (ADR-039)
+
+
+async def _stored(sessions) -> list[AlertRecord]:  # type: ignore[no-untyped-def]
+    page = await SqlAlertStore(sessions).list(AlertFilter(limit=50))
+    return sorted(page.items, key=lambda alert: (alert.created_at, alert.first_seen))
+
+
+async def _cases(sessions) -> list[IncidentRecord]:  # type: ignore[no-untyped-def]
+    page = await SqlIncidentStore(sessions).list(IncidentFilter(limit=50))
+    return sorted(page.items, key=lambda case: case.case_number)
+
+
+async def _close(sessions, case: IncidentRecord, status: IncidentStatus, at: datetime) -> None:  # type: ignore[no-untyped-def]
+    closed = await SqlIncidentStore(sessions).set_status(
+        case.id,
+        expected=case.status,
+        target=status,
+        closure_reason=None,
+        entry=NewTimelineEntry(
+            occurred_at=at, entry_type=TimelineEntryType.status_change, summary="closed"
+        ),
+        now=at,
+    )
+    assert closed is not None
+
+
+async def test_an_alert_seen_again_moves_on_without_becoming_a_second_one(sessions) -> None:  # type: ignore[no-untyped-def]
+    alerts = SqlAlertStore(sessions)
+    assert await alerts.create_many([_alert("D-004", 0, lasts=50)], NOW) == 1
+    [first] = await _stored(sessions)
+
+    again = replace(_alert("D-004", 0, lasts=290), evidence={"connections": 999}, severity=5)
+    assert await alerts.create_many([again], NOW + timedelta(hours=1)) == 0
+    # A sweep over an older interval arrives late and must not pull the alert backwards.
+    assert await alerts.create_many([_alert("D-004", 0, lasts=10)], NOW) == 0
+
+    [stored] = await _stored(sessions)
+    assert stored.last_seen == again.last_seen
+    assert replace(stored, last_seen=first.last_seen) == first, "nothing else about it changed"
+
+
+async def test_the_open_case_follows_its_alert_and_takes_what_happens_next(sessions) -> None:  # type: ignore[no-untyped-def]
+    alerts = SqlAlertStore(sessions)
+    correlation = CorrelationService(SqlIncidentStore(sessions), alerts, clock=lambda: NOW)
+    day = (T0, T0 + timedelta(hours=14))
+    await alerts.create_many([_alert("D-004", 0, lasts=50)], NOW)
+    await correlation.correlate(*day)
+
+    await alerts.create_many([_alert("D-004", 0, lasts=290), _alert("D-001", 300)], NOW)
+    outcome = await correlation.correlate(*day)
+
+    assert (outcome.cases_opened, outcome.cases_extended) == (0, 1)
+    [case] = await _cases(sessions)
+    assert case.window_end == T0 + timedelta(minutes=301)
+    assert case.title == f"D-001 and D-004 on {HOST}"
+
+
+async def test_a_case_follows_its_alert_only_as_far_as_a_case_may_reach(sessions) -> None:  # type: ignore[no-untyped-def]
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many([_alert("D-004", 0, lasts=50)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=2))
+    assert await incidents.follow_alerts(NOW) == 0, "nothing moved, so nothing is written"
+
+    await alerts.create_many([_alert("D-004", 0, lasts=60 * 30)], NOW)
+    assert await incidents.follow_alerts(NOW) == 1
+    [case] = await _cases(sessions)
+    assert case.window_end - case.window_start == MAX_INCIDENT_SPAN
+
+
+@pytest.mark.parametrize(
+    "status", [IncidentStatus.closed_false_positive, IncidentStatus.closed_benign]
+)
+async def test_what_an_analyst_judged_harmless_stays_quiet(sessions, status) -> None:  # type: ignore[no-untyped-def]
+    alerts = SqlAlertStore(sessions)
+    correlation = CorrelationService(SqlIncidentStore(sessions), alerts, clock=lambda: NOW)
+    await alerts.create_many([_alert("D-004", 0, lasts=50)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=2))
+    [case] = await _cases(sessions)
+    [before] = await _stored(sessions)
+    await _close(sessions, case, status, T0 + timedelta(hours=1))
+
+    assert await alerts.create_many([_alert("D-004", 0, lasts=600)], NOW) == 0
+
+    assert await _stored(sessions) == [before], "a closed case's evidence is left as it was judged"
+
+
+async def test_a_confirmed_beacon_that_goes_on_after_its_case_closed_is_told_again(
+    sessions,
+) -> None:  # type: ignore[no-untyped-def]
+    """Somebody confirmed the threat, dealt with the machine and closed the case. If the beacon
+    is still there an hour later the containment failed, and waiting for the next day's alert
+    to say so would be the worst moment to be quiet."""
+    alerts = SqlAlertStore(sessions)
+    correlation = CorrelationService(SqlIncidentStore(sessions), alerts, clock=lambda: NOW)
+    day = (T0, T0 + timedelta(hours=14))
+    await alerts.create_many([_alert("D-004", 0, lasts=50)], NOW)
+    await correlation.correlate(*day)
+    [first] = await _cases(sessions)
+    confirmed = IncidentStatus.closed_true_positive
+    await _close(sessions, first, confirmed, T0 + timedelta(minutes=60))
+
+    # A re-sweep of what happened before the closure says nothing new.
+    assert await alerts.create_many([_alert("D-004", 0, lasts=55)], NOW) == 0
+    going_on = replace(_alert("D-004", 0, lasts=110), first_seen=T0 + timedelta(minutes=61))
+    assert await alerts.create_many([going_on], NOW) == 1
+    assert await alerts.create_many([going_on], NOW) == 0, "told once, not once per sweep"
+    await correlation.correlate(*day)
+
+    first, second = await _cases(sessions)
+    assert first.status is confirmed and second.status is IncidentStatus.new
+    detail = await SqlIncidentStore(sessions).get(second.id)
+    assert detail is not None
+    assert any(first.case_number in entry.summary for entry in detail.timeline)
+
+    # And if that one is closed as confirmed as well, the next contact is told again.
+    await _close(sessions, second, confirmed, T0 + timedelta(minutes=120))
+    still_there = replace(going_on, last_seen=T0 + timedelta(hours=3))
+    assert await alerts.create_many([still_there], NOW) == 1
+    keys = [alert.dedup_key for alert in await _stored(sessions)]
+    assert len(set(keys)) == 3 and sum(key.count(":after=") for key in keys) == 3

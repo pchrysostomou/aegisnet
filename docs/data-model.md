@@ -160,13 +160,13 @@ Observability + failure isolation (ARCHITECTURE §7).
 | `id` | uuid PK | |
 | `rule_id` | uuid FK detection_rules | |
 | `rule_version` | int | snapshot at fire time |
-| `dedup_key` | text | `rule_id:entity:window_bucket` — **UNIQUE**, prevents duplicate alerts on re-sweep |
+| `dedup_key` | text | `rule_id:entity:window_bucket` — **UNIQUE**, prevents duplicate alerts on re-sweep. D-004 adds the destination and uses the UTC day as its bucket; an alert raised after its predecessor's case was closed as a true positive ends in `:after=<case number>` (ADR-039) |
 | `severity` | smallint CHECK 1..5 | |
 | `confidence` | numeric(3,2) CHECK 0..1 | |
 | `severity_rationale` | jsonb | `{base, asset_criticality, signal_strength, formula, result}` — auditable |
 | `entity_type` | enum(`asset`,`src_ip`,`dest_ip`,`domain`) | correlation key type |
 | `entity_value` | text | |
-| `first_seen` / `last_seen` | timestamptz | |
+| `first_seen` / `last_seen` | timestamptz | `last_seen` moves forward while later sweeps find the same key; nothing else about a stored alert changes |
 | `evidence` | jsonb NOT NULL | **derived & bounded** — counts, ports, intervals, sampled event ids |
 | `event_count` | int | total contributing events (may exceed sampled ids) |
 | `status` | enum(`open`,`correlated`,`suppressed`) | |
@@ -182,8 +182,8 @@ Indexes: `UNIQUE (dedup_key)`, `(severity DESC, first_seen DESC)`, `(entity_type
 |---|---|---|
 | `id` | uuid PK | |
 | `case_number` | text UNIQUE | human-friendly `AEG-2026-0001`, from a sequence |
-| `title` | text | generated from rule mix + primary asset |
-| `severity` | smallint 1..5 | max of members, with escalation bump |
+| `title` | text | generated from rule mix + primary asset, over every alert in the case |
+| `severity` | smallint 1..5 | max of members, with escalation bump, over every alert in the case |
 | `status` | enum(`new`,`triaging`,`investigating`,`contained_recommended`,`closed_true_positive`,`closed_false_positive`,`closed_benign`) | |
 | `primary_asset_id` | uuid FK assets NULL | |
 | `correlation_key` | text | entity that grouped the alerts |

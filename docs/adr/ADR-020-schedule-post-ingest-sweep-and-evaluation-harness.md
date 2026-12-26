@@ -1,6 +1,8 @@
 # ADR-020 — The periodiq schedule, the post-ingest sweep and the evaluation harness
 
-- Status: accepted
+- Status: accepted; amended by
+  [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (the worker correlates
+  the interval it has just swept)
 - Date: 2026-09-05
 - Milestone: 2 (Chunk 12); revisits ADR-010 (decision D-10, flag F-11)
 

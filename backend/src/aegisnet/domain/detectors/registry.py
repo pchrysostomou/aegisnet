@@ -5,7 +5,7 @@ against; this module is the in-process source of truth for the code that runs.""
 from __future__ import annotations
 
 from aegisnet.domain.detectors.auth_burst import AuthBurstDetector
-from aegisnet.domain.detectors.beaconing import BeaconingDetector
+from aegisnet.domain.detectors.beaconing import BeaconingDetector, BeaconingParams
 from aegisnet.domain.detectors.dns_anomaly import DnsAnomalyDetector
 from aegisnet.domain.detectors.model import Detector
 from aegisnet.domain.detectors.port_scan import PortScanDetector
@@ -16,12 +16,14 @@ class UnknownRuleError(LookupError):
     pass
 
 
-def default_detectors() -> tuple[Detector, ...]:
+def default_detectors(beaconing: BeaconingParams | None = None) -> tuple[Detector, ...]:
+    """Every rule that ships. D-004 is the one a deployment tunes, because which regular
+    traffic is legitimate is a fact about the network rather than about the rule."""
     return (
         PortScanDetector(),
         AuthBurstDetector(),
         DnsAnomalyDetector(),
-        BeaconingDetector(),
+        BeaconingDetector(beaconing),
         VolumeAnomalyDetector(),
     )
 

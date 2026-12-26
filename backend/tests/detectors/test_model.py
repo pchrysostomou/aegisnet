@@ -124,6 +124,8 @@ def test_results_validate_their_fields_and_bound_their_evidence() -> None:
     result = _result(evidence={"flows": 3, "ports": [1, 2]})
     assert result.evidence == {"flows": 3, "ports": [1, 2]}
     assert result.dedup_key == f"D-001:src_ip=10.0.0.1:{WINDOW_START.isoformat()}"
+    scoped = _result(dedup_scope="198.51.100.0/24:443").dedup_key
+    assert scoped == f"D-001:src_ip=10.0.0.1:198.51.100.0/24:443:{WINDOW_START.isoformat()}"
     bad_cases: list[dict[str, object]] = [
         {"rule_id": "X-1"},
         {"rule_version": 0},
@@ -132,6 +134,8 @@ def test_results_validate_their_fields_and_bound_their_evidence() -> None:
         {"event_count": 0},
         {"first_seen": WINDOW_START + timedelta(hours=1)},
         {"evidence": {"raw": "..."}},
+        {"dedup_scope": "a\x1bb"},
+        {"dedup_scope": "x" * (MAX_EVIDENCE_CHARS + 1)},
         {
             "samples": tuple(
                 EventSample(uuid4(), SampleRole.sample) for _ in range(MAX_SAMPLES + 1)

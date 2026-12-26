@@ -97,12 +97,14 @@ aspirational:
 - **Five deterministic rules**: D-001 port scan, D-002 authentication-failure burst, D-003 DNS
   anomaly and tunnelling, D-004 periodic beaconing, and D-005 outbound volume anomaly against
   per-asset baselines. Each is a pure, versioned function with bounded evidence, tested against
-  34 labelled positive and hard-negative cases ([`docs/detection-rules.md`](docs/detection-rules.md)).
+  39 labelled positive and hard-negative cases ([`docs/detection-rules.md`](docs/detection-rules.md)).
 - **Sweeps nobody has to ask for.** A scheduler sweeps every ten minutes and recomputes baselines
-  nightly, and every completed ingest batch queues a sweep over its own time span. Alerts are
-  deduplicated by a unique key, and one rule's failure does not stop the others
+  nightly, every completed ingest batch queues a sweep over its own time span, and what a sweep
+  finds is filed into cases at once. Alerts are deduplicated by a unique key, and one rule's failure
+  does not stop the others
   ([ADR-018](docs/adr/ADR-018-detection-sweep-alert-storage-and-failure-isolation.md),
-  [ADR-020](docs/adr/ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md)).
+  [ADR-020](docs/adr/ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md),
+  [ADR-039](docs/adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)).
 - **Correlation into incidents.** Alerts about one entity within a sliding window become one
   case. Its severity escalates when three distinct rules agree, its timeline is ordered, and its
   workflow is a table of allowed transitions that the API enforces with a compare-and-set, so two
@@ -142,7 +144,8 @@ aspirational:
   ([ADR-034](docs/adr/ADR-034-the-threat-model-is-checked-by-the-suite.md)).
 - **Measured, with the limits written down.** `make eval` scores the labelled cases, the benign
   corpus and the correlation scenario; the isolated lab and an independent benign IoT capture
-  test the rules on real sensor output; the rate limits are measured under concurrency
+  test the rules on real sensor output; D-004 is scored on public captures of real malware it was
+  not designed on; the rate limits are measured under concurrency
   ([`docs/evaluation.md`](docs/evaluation.md)).
 - **A reproducible release**: a fresh-clone [transcript](docs/fresh-clone-transcript.txt) that
   records the one failure it hit, a three-minute [demo script](docs/demo-script.md), and a
@@ -401,10 +404,11 @@ dashboard that works on small screens. The [changelog](CHANGELOG.md) lists every
 [status log](docs/history/status-log.md) keeps the working record behind it.
 
 One word of the original goal did not survive: *measured accuracy* holds for the labelled
-synthetic corpus, not for real traffic. On 63,917 independently recorded benign IoT events the
-frozen rules raised 51 alerts, 50 of them from the beaconing rule. Comparing changes to that rule,
-or estimating recall on real attacks, would need independently labelled traces of ordinary
-periodic applications and of genuine attacks ([evaluation](docs/evaluation.md)).
+synthetic corpus, not for real traffic. Only the beaconing rule has been measured on real malware.
+On fourteen public captures it was not designed on, it recognises 55 of 212 labelled hours of
+command-and-control contact, and it raises 10 to 12 benign alerts a day on a network of household
+devices. The other four rules have only met synthetic and scripted attacks, and measuring them would
+need independently labelled traces of genuine ones ([evaluation](docs/evaluation.md)).
 
 ---
 

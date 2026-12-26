@@ -118,6 +118,7 @@ from aegisnet.services.detection_service import (
     AlertNotFoundError,
     DetectionService,
     describe,
+    detectors_from_settings,
     validate_interval,
 )
 from aegisnet.services.evaluation_service import (
@@ -192,6 +193,7 @@ class Services:
             events_store,
             self.assets,
             baselines=baseline_store,
+            detectors=detectors_from_settings(settings),
         )
         self.baselines = BaselineService(asset_store, events_store, baseline_store)
         self.incidents = SqlIncidentStore(sessions)

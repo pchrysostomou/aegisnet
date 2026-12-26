@@ -56,7 +56,8 @@ of its event times: after `import_dataset` and `import_upload` in the worker, an
 `sweeps_queued`. The `scheduler` service sends `scheduled_sweep` every ten minutes over the
 last hour and `nightly_baselines` at 02:00. All of them show up as ordinary rows in
 `GET /api/v1/detections/runs`; a client that wants to know whether an upload has been judged
-polls the runs after the batch reports `complete`.
+polls the runs after the batch reports `complete`. The worker files what each sweep finds into
+cases straight after it (ADR-039), so `GET /api/v1/incidents` needs no further request.
 
 ## Acceptance criteria
 

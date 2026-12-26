@@ -4,12 +4,13 @@ the real FastAPI app. The routes under test are the production routes; only the 
 
 from __future__ import annotations
 
+import asyncio
 import math
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
@@ -29,6 +30,7 @@ from aegisnet.domain.assets import (
     NetworkRecord,
     resolve_ip,
 )
+from aegisnet.domain.correlation import MAX_INCIDENT_SPAN
 from aegisnet.domain.detectors.addresses import is_internal
 from aegisnet.domain.enums import (
     AlertAssetRole,
@@ -43,7 +45,7 @@ from aegisnet.domain.enums import (
     ServiceTokenRole,
     UserRole,
 )
-from aegisnet.domain.incidents import case_number, is_closed
+from aegisnet.domain.incidents import case_number, describe_case, is_closed
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
@@ -691,9 +693,15 @@ class FakeIncidentStore:
         self.timeline: dict[UUID, list[TimelineEntryRecord]] = {}
         self.notes: dict[UUID, list[NoteRecord]] = {}
         self.ordinal = 0
+        self._turn = asyncio.Lock()
         self._alert_store = alert_store
         """Where the linked alerts come from on a detail; ``None`` means the detail carries
         their ids only, which is all the correlation tests ever look at."""
+
+    @asynccontextmanager
+    async def exclusive(self) -> AsyncIterator[None]:
+        async with self._turn:
+            yield
 
     async def open_case(
         self,
@@ -750,11 +758,7 @@ class FakeIncidentStore:
         alert_ids: Sequence[UUID],
         entries: Sequence[NewTimelineEntry],
         *,
-        severity: int,
-        severity_rationale: dict[str, Any],
-        title: str,
         window_end: datetime,
-        distinct_rule_count: int,
         now: datetime,
         source: IncidentAlertSource = IncidentAlertSource.correlation_engine,
     ) -> int:
@@ -766,17 +770,30 @@ class FakeIncidentStore:
         linked = self._link(incident_id, alert_ids)
         self._append(incident_id, entries, now)
         if linked:
-            current = self.rows[incident_id]
+            members = [(a.rule_id, a.severity) for a in self._members(incident_id)]
+            described = describe_case(current.correlation_key, members)
             self.rows[incident_id] = replace(
                 current,
-                severity=severity,
-                severity_rationale=dict(severity_rationale),
-                title=title,
+                severity=described.severity.value,
+                severity_rationale=dict(described.severity.rationale()),
+                title=described.title,
                 window_end=max(current.window_end, window_end),
-                distinct_rule_count=distinct_rule_count,
+                distinct_rule_count=described.severity.distinct_rules,
                 updated_at=now,
             )
         return linked
+
+    async def follow_alerts(self, now: datetime) -> int:
+        moved = 0
+        for case in list(self.rows.values()):
+            seen = [alert.last_seen for alert in self._members(case.id)]
+            if is_closed(case.status) or not seen:
+                continue
+            end = min(max(seen), case.window_start + MAX_INCIDENT_SPAN)
+            if case.window_end < end:
+                self.rows[case.id] = replace(case, window_end=end, updated_at=now)
+                moved += 1
+        return moved
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:
         return {alert_id for alert_id in alert_ids if alert_id in self.alerts}
@@ -909,11 +926,7 @@ class FakeIncidentStore:
 
     def _detail(self, row: IncidentRecord, timeline_limit: int) -> IncidentDetail:
         alerts = tuple(a for a, incident in self.alerts.items() if incident == row.id)
-        records = (
-            ()
-            if self._alert_store is None
-            else tuple(self._alert_store.rows[a] for a in alerts if a in self._alert_store.rows)
-        )
+        records = self._members(row.id)
         ordered = self._ordered_timeline(row.id)
         return IncidentDetail(
             incident=row,
@@ -922,6 +935,12 @@ class FakeIncidentStore:
             alerts=records,
             timeline_truncated=len(ordered) > timeline_limit,
         )
+
+    def _members(self, incident_id: UUID) -> tuple[AlertRecord, ...]:
+        if self._alert_store is None:
+            return ()
+        known = self._alert_store.rows
+        return tuple(known[a] for a, i in self.alerts.items() if i == incident_id and a in known)
 
     def _ordered_timeline(self, incident_id: UUID) -> list[TimelineEntryRecord]:
         return sorted(self.timeline.get(incident_id, []), key=lambda e: (e.occurred_at, e.id.int))
@@ -933,6 +952,11 @@ class FakeIncidentStore:
                 continue
             self.alerts[alert_id] = incident_id
             linked += 1
+            # The SQL store marks the alert as claimed, and correlation loads open alerts only.
+            # Leaving that out here once hid a defect that every real second run had.
+            if self._alert_store is not None and alert_id in self._alert_store.rows:
+                claimed = self._alert_store.rows[alert_id]
+                self._alert_store.rows[alert_id] = replace(claimed, status=AlertStatus.correlated)
         return linked
 
     def _append(
@@ -1026,10 +1050,13 @@ class FakeAlertStore:
         ] = {}
 
     async def create_many(self, alerts: Sequence[NewAlert], now: datetime) -> int:
-        existing = {row.dedup_key for row in self.rows.values()}
+        existing = {row.dedup_key: row.id for row in self.rows.values()}
         created = 0
         for alert in alerts:
             if alert.dedup_key in existing:
+                stored = self.rows[existing[alert.dedup_key]]
+                if stored.last_seen < alert.last_seen:
+                    self.rows[stored.id] = replace(stored, last_seen=alert.last_seen)
                 continue
             record = AlertRecord(
                 id=uuid4(),
@@ -1050,7 +1077,7 @@ class FakeAlertStore:
             )
             self.rows[record.id] = record
             self.links[record.id] = (alert.samples, alert.assets)
-            existing.add(alert.dedup_key)
+            existing[alert.dedup_key] = record.id
             created += 1
         return created
 

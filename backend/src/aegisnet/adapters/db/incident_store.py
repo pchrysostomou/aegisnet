@@ -13,10 +13,10 @@ The case number comes from a sequence rather than from a count, because two runs
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select, text, tuple_, update
@@ -32,8 +32,9 @@ from aegisnet.adapters.db.models import (
     IncidentNote,
     IncidentTimelineEntry,
 )
+from aegisnet.domain.correlation import MAX_INCIDENT_SPAN
 from aegisnet.domain.enums import AlertStatus, IncidentAlertSource, IncidentStatus
-from aegisnet.domain.incidents import CLOSED_STATUSES, case_number, is_closed
+from aegisnet.domain.incidents import CLOSED_STATUSES, case_number, describe_case, is_closed
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
     DETAIL_TIMELINE_LIMIT,
@@ -49,6 +50,7 @@ from aegisnet.domain.ports import (
 )
 
 CASE_SEQUENCE = "incident_case_seq"
+CORRELATION_LOCK = 0x41454749  # "AEGI": any constant will do, as long as nothing else uses it
 _CLOSED = tuple(status.value for status in sorted(CLOSED_STATUSES, key=lambda s: s.value))
 
 
@@ -100,6 +102,15 @@ def _entry(row: IncidentTimelineEntry) -> TimelineEntryRecord:
 class SqlIncidentStore:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = session_factory
+
+    @asynccontextmanager
+    async def exclusive(self) -> AsyncIterator[None]:
+        """An advisory lock tied to its own transaction, so PostgreSQL releases it when the run
+        ends however it ends, a killed worker included. Waiting is bounded by the statement
+        timeout of the engine the caller chose."""
+        async with self._sessions() as session, session.begin():
+            await session.execute(select(func.pg_advisory_xact_lock(CORRELATION_LOCK)))
+            yield
 
     async def open_case(
         self,
@@ -165,11 +176,7 @@ class SqlIncidentStore:
         alert_ids: Sequence[UUID],
         entries: Sequence[NewTimelineEntry],
         *,
-        severity: int,
-        severity_rationale: dict[str, Any],
-        title: str,
         window_end: datetime,
-        distinct_rule_count: int,
         now: datetime,
         source: IncidentAlertSource = IncidentAlertSource.correlation_engine,
     ) -> int:
@@ -180,30 +187,65 @@ class SqlIncidentStore:
             # the compare-and-set in `set_status`. Linking anyway would be permanent: the
             # alert would flip to `correlated`, and neither the open queue nor a later
             # correlation run would ever surface it again.
-            status = (
+            case = (
                 await session.execute(
-                    select(Incident.status).where(Incident.id == incident_id).with_for_update()
+                    select(Incident.status, Incident.correlation_key)
+                    .where(Incident.id == incident_id)
+                    .with_for_update()
                 )
-            ).scalar_one_or_none()
-            if status is None or status in _CLOSED:
+            ).one_or_none()
+            if case is None or case.status in _CLOSED:
                 return 0
             linked = await self._link(session, incident_id, alert_ids, source=source, now=now)
             await self._append(session, incident_id, entries, now=now)
             if linked:
+                members = await session.execute(
+                    select(DetectionRule.rule_id, Alert.severity)
+                    .join(Alert, Alert.rule_id == DetectionRule.id)
+                    .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+                    .where(IncidentAlert.incident_id == incident_id)
+                )
+                described = describe_case(
+                    case.correlation_key, [(rule, severity) for rule, severity in members]
+                )
                 await session.execute(
                     update(Incident)
                     .where(Incident.id == incident_id)
                     .values(
-                        severity=severity,
-                        severity_rationale=severity_rationale,
-                        title=title,
+                        severity=described.severity.value,
+                        severity_rationale=described.severity.rationale(),
+                        title=described.title,
                         # A window grows and never shrinks.
                         window_end=func.greatest(Incident.window_end, window_end),
-                        distinct_rule_count=distinct_rule_count,
+                        distinct_rule_count=described.severity.distinct_rules,
                         updated_at=now,
                     )
                 )
             return linked
+
+    async def follow_alerts(self, now: datetime) -> int:
+        latest = (
+            select(IncidentAlert.incident_id, func.max(Alert.last_seen).label("last_seen"))
+            .join(Alert, Alert.id == IncidentAlert.alert_id)
+            .join(Incident, Incident.id == IncidentAlert.incident_id)
+            .where(Incident.status.notin_(_CLOSED))
+            .group_by(IncidentAlert.incident_id)
+            .subquery()
+        )
+        end = func.least(latest.c.last_seen, Incident.window_start + MAX_INCIDENT_SPAN)
+        statement = (
+            update(Incident)
+            .where(
+                Incident.id == latest.c.incident_id,
+                Incident.status.notin_(_CLOSED),
+                Incident.window_end < end,
+            )
+            .values(window_end=end, updated_at=now)
+            .returning(Incident.id)
+            .execution_options(synchronize_session=False)
+        )
+        async with self._sessions() as session, session.begin():
+            return len((await session.execute(statement)).scalars().all())
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:
         if not alert_ids:

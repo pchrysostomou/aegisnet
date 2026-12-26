@@ -270,7 +270,7 @@ async def test_the_sweep_runs_end_to_end_on_postgres(sessions, service: Detectio
     assert len(detail.events) == 20 and len(detail.assets) == 1
     runs = [r for r in await service.list_runs(limit=10) if r.rule_id == "D-001"]
     assert [r.alerts_created for r in runs] == [0, 1]
-    assert [r.version for r in await service.list_rules()] == [1, 1, 1, 1, 1]
+    assert [r.version for r in await service.list_rules()] == [1, 1, 1, 2, 1]
 
 
 async def test_matching_sensor_evidence_never_changes_detector_inputs(

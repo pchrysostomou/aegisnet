@@ -295,6 +295,23 @@ jobs:
           curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS" \
             'http://127.0.0.1:8000/api/v1/detections/rules' | grep -q '"D-001"'
 
+      - name: A scan that arrives over HTTP becomes an open case with nobody asking (ADR-039)
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error -H "X-Ingest-Token: $INGEST_TOKEN" \
+            -H 'content-type: application/x-ndjson' \
+            --data-binary @backend/tests/fixtures/labelled/D-001-port-scan/positive/vertical-40-ports/events.ndjson \
+            'http://127.0.0.1:8000/api/v1/ingest/eve?source_label=ci-sensor&mode=async'
+          cases=""
+          for _ in $(seq 1 30); do
+            cases=$(curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS" \
+              'http://127.0.0.1:8000/api/v1/incidents?limit=5')
+            case "$cases" in *'"AEG-'*) break ;; esac
+            sleep 2
+          done
+          echo "$cases"
+          echo "$cases" | grep -q '"title":"D-001 on '
+
       - name: Show service state and logs
         if: always()
         run: |

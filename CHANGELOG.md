@@ -6,8 +6,33 @@ All notable changes to AegisNet are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- D-004 version 2, designed on recorded malware traffic (ADR-039). Version 1 recognised 1 of 34
+  labelled hours of command-and-control contact in three public captures, because a check-in to a
+  dead server is retried and recorded as two connections, or goes through a mixture of timeouts.
+  Version 2 accepts evenly spaced connections, evenly spaced pairs, and a stream that never pauses.
+  The rule and the criteria for adopting it were committed before any other capture was scored. On
+  fourteen captures it was not designed on it recognises 55 of 212 hours, where version 1
+  recognised none. `docs/evaluation.md` §9 has every capture, including the nine it misses.
+- `BEACON_ALLOWED_DESTINATIONS`: addresses and networks that machines contact on a timer for good
+  reason, which D-004 passes over. A typo or a network wider than /8 (/16 for IPv6) stops the
+  start-up.
+- Cases open by themselves. The worker correlates the interval after every sweep it runs; until now
+  the incident queue stayed empty until somebody ran `make correlate`. Runs take turns under a
+  PostgreSQL advisory lock, because four started together opened four cases for one host.
+- Five labelled D-004 cases: three rhythms seen in real traffic and two look-alikes. There are now
+  39 cases in all.
+
 ### Changed
 
+- D-004 raises one alert per source, destination network and port per UTC day instead of one per
+  source per hour, and the alert's `last_seen` moves forward while the connections go on. On two
+  days of benign traffic that takes 160 alerts to 21. After a case is closed as a true positive,
+  later activity raises a new alert; after a closure as benign or as a false positive it stays
+  quiet for the rest of the day.
+- `tools/compare_beacon_rules.py` compares version 1 of D-004 with version 2. The threshold
+  comparison of 2026-11-29 is reproduced with the tool at `v2.1.1`.
 - The README opens with the project's status: complete and no longer maintained. Dependencies
   are frozen, so a new advisory against a pinned version is expected rather than a regression.
 - The documentation reads from outside the project. `docs/STATUS.md` is a one-page summary of what
@@ -37,6 +62,13 @@ All notable changes to AegisNet are recorded here. The format follows
 
 ### Fixed
 
+- A case lost its severity when it grew. Correlation described an existing case again from its
+  newest alerts alone, so a case of three rules at severity 5 became one rule at severity 3 as soon
+  as a later run added an alert to it. The title, the severity and the rule count now come from
+  every alert the case holds.
+- `docs/STATUS.md` said that every positive case was synthetic or scripted in the lab. That was
+  wrong: D-004 had been measured on three captures of real malware on 2026-11-29. The page now
+  gives the results.
 - The weekly load job failed on 2026-12-21 with nothing broken. The read-limit burst happened to
   straddle a minute boundary, the test skipped as designed, and the job requires all seven tests
   to pass. Every single-window burst in `tests/load/test_rate_limits.py` now starts with at least

@@ -1,0 +1,5 @@
+case_id: D-004-neg-traffic-that-ramps-up
+rule_id: D-004
+expected: no_detection
+window: { start: "2026-09-01T10:00:00Z", end: "2026-09-01T11:00:00Z" }
+notes: "260 connections to one address that arrive faster and faster over the hour: never silent, but not steady either."

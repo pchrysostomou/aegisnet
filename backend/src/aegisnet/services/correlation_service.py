@@ -9,7 +9,8 @@ the implementation:
 
 * **Idempotent.** Running the same window twice adds nothing the second time. The database
   constraints do the enforcing — one alert belongs to one case, and a case says the same thing
-  about an alert once — so the property survives concurrent runs, not just repeated ones.
+  about an alert once — and runs take turns, so the property survives concurrent runs, not
+  just repeated ones.
 * **A closed case never absorbs a new alert.** It opens a new case and says, in the new case's
   timeline, which case came before it. A closed case is a judgement somebody made; new
   evidence deserves a new case rather than a quiet edit to an old one.
@@ -120,14 +121,17 @@ class CorrelationService:
         """Group every uncorrelated alert in ``[start, end)`` and file the groups as cases."""
         validate_interval(start, end)
         began = time.perf_counter()
-        alerts = await self._load(start, end)
-        proposals = group((facts_of(alert) for alert in alerts), gap=self._join_gap)
-
         outcomes: list[CaseOutcome] = []
-        for proposal in proposals:
-            outcome = await self._file(proposal)
-            if outcome is not None:
-                outcomes.append(outcome)
+        async with self._incidents.exclusive():
+            # First, because whether an alert continues a case depends on when that case was
+            # last active, and an alert that is still going says so by its `last_seen` alone.
+            await self._incidents.follow_alerts(self._clock())
+            alerts = await self._load(start, end)
+            proposals = group((facts_of(alert) for alert in alerts), gap=self._join_gap)
+            for proposal in proposals:
+                outcome = await self._file(proposal)
+                if outcome is not None:
+                    outcomes.append(outcome)
 
         result = CorrelationOutcome(
             start=start,
@@ -194,11 +198,7 @@ class CorrelationService:
                 existing.id,
                 [alert.id for alert in fresh],
                 [_alert_entry(alert) for alert in fresh],
-                severity=proposal.severity().value,
-                severity_rationale=proposal.severity().rationale(),
-                title=proposal.title(),
                 window_end=proposal.window_end,
-                distinct_rule_count=proposal.distinct_rule_count,
                 now=now,
             )
             return CaseOutcome(

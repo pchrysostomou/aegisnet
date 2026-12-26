@@ -636,6 +636,49 @@ def beacon_among_noise(r: Renderer) -> list[dict]:
     return records
 
 
+def spaced(
+    r: Renderer, src: str, dst: str, dport: int, gaps: list[float], *, answered: bool = False
+) -> list[dict]:
+    """Connections separated by exactly these gaps. The three real shapes below are what
+    command-and-control traffic looked like in recorded malware (docs/evaluation.md §9): most
+    check-ins go to a server that no longer answers."""
+    when, records = WINDOW_START + timedelta(seconds=4), []
+    for gap in [0.0, *gaps]:
+        when += timedelta(seconds=gap)
+        records.append(r.flow(when, src, dst, dport, answered=answered))
+    return records
+
+
+def beacon_unanswered_pairs(r: Renderer) -> list[dict]:
+    gaps = []
+    for _ in range(40):
+        first = r.rng.uniform(3.7, 3.9)
+        gaps += [first, 11.0 - first]
+    return spaced(r, "10.10.0.47", "198.51.100.47", 6667, gaps)
+
+
+def beacon_missed_check_ins(r: Renderer) -> list[dict]:
+    gaps = [60 * r.rng.uniform(0.98, 1.02) * (2 if index % 13 == 7 else 1) for index in range(50)]
+    return spaced(r, "10.10.0.48", "198.51.100.48", 443, gaps, answered=True)
+
+
+def beacon_through_timeouts(r: Renderer) -> list[dict]:
+    waits = (2.5, 4.1, 7.2, 8.3, 16.6)
+    return spaced(r, "10.10.0.49", "203.0.113.49", 8081, [r.rng.choice(waits) for _ in range(270)])
+
+
+def dashboard_watched_in_bursts(r: Renderer) -> list[dict]:
+    gaps: list[float] = []
+    for pause in (260, 410, 190, 520):
+        gaps += [r.rng.uniform(3, 15) for _ in range(24)] + [pause]
+    return spaced(r, "10.10.0.50", "203.0.113.150", 443, gaps, answered=True)
+
+
+def traffic_that_ramps_up(r: Renderer) -> list[dict]:
+    gaps = [22 * r.rng.uniform(0.3, 1.7) * (0.991**index) for index in range(260)]
+    return spaced(r, "10.10.0.51", "198.51.100.151", 443, gaps, answered=True)
+
+
 def ntp_sync(r: Renderer) -> list[dict]:
     return beacon(
         r,
@@ -965,6 +1008,67 @@ CASES: list[Case] = [
         beacon_among_noise,
         ("src_ip", "10.10.0.43"),
         3,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-004",
+        "positive",
+        "beacon-unanswered-pairs",
+        (
+            "A check-in every 11 seconds to a server that never answers. Each attempt is retried "
+            "once, so the sensor files two connections per beat and no single gap is regular."
+        ),
+        beacon_unanswered_pairs,
+        ("src_ip", "10.10.0.47"),
+        3,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-004",
+        "positive",
+        "beacon-missed-check-ins",
+        (
+            "A one-minute beacon that misses four check-ins. The misses double four gaps, which "
+            "moves the deviation past the jitter bound and leaves the median where it was."
+        ),
+        beacon_missed_check_ins,
+        ("src_ip", "10.10.0.48"),
+        3,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-004",
+        "positive",
+        "beacon-through-timeouts",
+        (
+            "Thirty minutes of connection attempts separated by a mixture of five timeouts. No "
+            "gap repeats, but the stream never pauses and never speeds up."
+        ),
+        beacon_through_timeouts,
+        ("src_ip", "10.10.0.49"),
+        3,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-004",
+        "negative",
+        "dashboard-watched-in-bursts",
+        (
+            "Someone refreshing a dashboard: five bursts of about 25 requests with minutes of "
+            "silence between them. Enough connections, but no beat and no steady stream."
+        ),
+        dashboard_watched_in_bursts,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-004",
+        "negative",
+        "traffic-that-ramps-up",
+        (
+            "260 connections to one address that arrive faster and faster over the hour: never "
+            "silent, but not steady either."
+        ),
+        traffic_that_ramps_up,
         window_seconds=HOUR,
     ),
     Case(

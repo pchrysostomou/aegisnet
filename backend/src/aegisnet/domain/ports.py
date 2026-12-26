@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import Any, Final, Protocol
 from uuid import UUID
@@ -83,6 +83,19 @@ class BatchSummary:
     started_at: datetime
     finished_at: datetime | None
     source_type: SourceType = SourceType.suricata_eve
+
+
+@dataclass(frozen=True, slots=True)
+class ImportedBatch(BatchSummary):
+    """A batch as the import that has just read its file knows it."""
+
+    covers: tuple[datetime, datetime] | None = None
+    """The first and the last event time among the good lines, new or already stored."""
+
+    @classmethod
+    def of(cls, batch: BatchSummary, covers: tuple[datetime, datetime] | None) -> ImportedBatch:
+        known = {item.name: getattr(batch, item.name) for item in fields(batch)}
+        return cls(**known, covers=covers)
 
 
 @dataclass(frozen=True, slots=True)
@@ -783,11 +796,6 @@ class EventWindowStore(Protocol):
     ) -> tuple[tuple[EventRow, ...], bool]:
         """Events with ``start <= event_time < end`` ordered by ``(event_time, id)``, at most
         ``max_events`` of them; the flag says whether the cap cut the window short."""
-        ...
-
-    async def batch_span(self, batch_id: UUID) -> tuple[datetime, datetime] | None:
-        """``(min, max)`` event time of the batch's stored events, ``None`` when it stored
-        nothing; the post-ingest sweep covers exactly this span (ADR-020)."""
         ...
 
 

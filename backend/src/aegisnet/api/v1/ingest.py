@@ -221,13 +221,9 @@ async def _upload(
         finally:
             svc.spool.remove(name)
         sweeps: list[tuple[datetime, datetime]] = []
-        if (
-            source_type is SourceType.suricata_eve
-            and settings.post_ingest_sweep
-            and summary.counts.stored
-        ):
+        if settings.post_ingest_sweep:
             try:
-                sweeps = await sweep_batch(svc.detection, summary.batch_id, svc.enqueue_sweep)
+                sweeps = await sweep_batch(summary, svc.enqueue_sweep)
             except RedisError:
                 # The events are stored, so the upload is not a failure and a second one would
                 # only find duplicates. The audit entry says that no sweep was queued.

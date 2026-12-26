@@ -79,6 +79,18 @@ async def test_re_ingest_stores_nothing_and_reports_every_line_as_duplicate() ->
     assert len(store.batches) == 2
 
 
+async def test_an_import_says_which_hours_its_good_lines_cover() -> None:
+    store = FakeStore()
+    lines = _lines("benign.ndjson")
+    await _service(store).ingest(lines[:3], PROVENANCE)
+    again = await _service(store, chunk_size=2).ingest(lines, PROVENANCE)
+    times = [event.event_time for _, event, _ in store.events.values()]
+    assert again.counts.duplicate == 3 and again.covers == (min(times), max(times))
+
+    nothing = await _service(store).ingest(["not json", ""], PROVENANCE)
+    assert nothing.counts.rejected == 1 and nothing.covers is None
+
+
 async def test_duplicates_inside_one_batch_count_once_across_chunk_boundaries() -> None:
     store = FakeStore()
     line = _lines("benign.ndjson")[1]

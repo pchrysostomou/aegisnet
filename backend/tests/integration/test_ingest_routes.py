@@ -27,6 +27,8 @@ FIXTURES = REPO_ROOT / "backend" / "tests" / "fixtures" / "eve"
 LINES = (FIXTURES / "benign.ndjson").read_text().splitlines()
 BODY = ("\n".join(LINES[:3]) + "\n").encode()
 DATASET = "synthetic-benign-baseline-01"
+TEN, HOUR = datetime(2026, 9, 1, 10, tzinfo=UTC), timedelta(hours=1)
+"""The hour that the three lines of ``BODY`` fall in."""
 
 
 @pytest.fixture
@@ -69,28 +71,33 @@ def test_sync_ingest_stores_the_lines_cleans_the_spool_and_audits(
     assert body["counts"] == {"received": 3, "stored": 3, "duplicate": 0, "rejected": 0}
     assert body["source_label"] == "sensor-a" and body["dataset_id"] is None
     assert _spooled(wiring) == [] and wiring.enqueued == []
+    assert wiring.sweeps == [(TEN, TEN + HOUR)]
     entry = wiring.audit_store.entries[-1]
     assert entry.action == "ingest.batch_created" and entry.target_id == body["batch_id"]
     assert entry.actor_token_id is not None and entry.actor_user_id is None
     assert entry.detail["mode"] == "sync" and entry.detail["stored"] == 3
     assert entry.detail["method"] == IngestMethod.api_ndjson.value
-    assert entry.detail["sweeps_queued"] == 0  # the fake read store knows no span for it
+    assert entry.detail["sweeps_queued"] == 1
 
 
-def test_sync_ingest_queues_a_sweep_over_the_batch_span(
+def test_a_file_that_is_sent_again_is_swept_over_every_hour_it_covers(
     client: TestClient, wiring: FakeWiring, service_headers: dict[str, str]
 ) -> None:
-    """ADR-020: a completed batch is swept over the hour blocks its events fall in."""
-    wiring.event_store.default_span = (
-        datetime(2026, 9, 1, 10, 0, 4, tzinfo=UTC),
-        datetime(2026, 9, 1, 11, 35, tzinfo=UTC),
-    )
-    response = _post(client, service_headers, BODY, mode="sync")
+    """What an import that was cut off had stored is a duplicate the second time. No rule has
+    looked at it yet, so the sweep must not start at the first new line (ADR-020)."""
+    later = LINES[1].replace("2026-09-01T10:00:01.000000", "2026-09-01T12:30:00.000000")
+    assert later != LINES[1]
+    assert _post(client, service_headers, BODY, mode="sync").status_code == 200
+    wiring.sweeps.clear()  # as if the first import had not come this far
+    response = _post(client, service_headers, BODY + later.encode() + b"\n", mode="sync")
     assert response.status_code == 200, response.text
-    assert wiring.sweeps == [
-        (datetime(2026, 9, 1, 10, tzinfo=UTC), datetime(2026, 9, 1, 12, tzinfo=UTC))
-    ]
-    assert wiring.audit_store.entries[-1].detail["sweeps_queued"] == 1
+    assert response.json()["counts"] == {
+        "received": 4,
+        "stored": 1,
+        "duplicate": 3,
+        "rejected": 0,
+    }
+    assert wiring.sweeps == [(TEN, TEN + 3 * HOUR)]
 
 
 async def test_the_post_ingest_sweep_can_be_switched_off(tmp_path: Path) -> None:
@@ -101,10 +108,6 @@ async def test_the_post_ingest_sweep_can_be_switched_off(tmp_path: Path) -> None
         post_ingest_sweep=False,
     )
     wiring = FakeWiring(settings, settings.spool_dir)
-    wiring.event_store.default_span = (
-        datetime(2026, 9, 1, 10, tzinfo=UTC),
-        datetime(2026, 9, 1, 10, 5, tzinfo=UTC),
-    )
     headers = await wiring.service_token_headers()
     with TestClient(create_app(settings, services_factory=wiring.factory())) as client:  # type: ignore[arg-type]
         response = _post(client, headers, BODY, mode="sync")
@@ -433,10 +436,6 @@ def test_native_zeek_upload_records_provenance_without_scheduling_detection(
     client: TestClient, wiring: FakeWiring, service_headers: dict[str, str]
 ) -> None:
     row = (REPO_ROOT / "samples/scenarios/multi-stage-conn.ndjson").read_bytes()
-    wiring.event_store.default_span = (
-        datetime(2026, 9, 5, 9, tzinfo=UTC),
-        datetime(2026, 9, 5, 10, tzinfo=UTC),
-    )
     response = client.post(
         "/api/v1/ingest/zeek/conn",
         params={"source_label": "north", "mode": "sync"},

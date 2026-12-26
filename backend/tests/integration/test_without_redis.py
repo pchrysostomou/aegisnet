@@ -9,7 +9,6 @@ that needs the queue says so and leaves nothing behind that looks as if it were 
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -130,8 +129,6 @@ def test_an_upload_that_loses_the_database_on_the_way_leaves_no_file_behind(
 def test_an_inline_upload_is_stored_even_if_its_sweep_cannot_be_queued(
     client: TestClient, wiring: FakeWiring, service_headers: dict[str, str]
 ) -> None:
-    hour = datetime(2026, 9, 1, tzinfo=UTC)
-    wiring.event_store.default_span = (hour, hour + timedelta(hours=1))  # there is one to queue
     wiring.queue_is_down = True
     answer = _upload(client, service_headers, "sync")
     assert answer.status_code == 200, answer.text

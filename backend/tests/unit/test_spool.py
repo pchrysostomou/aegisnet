@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -76,6 +77,8 @@ def test_ensure_writable_creates_the_directory_and_refuses_one_it_cannot_write(
 ) -> None:
     created = Spool(tmp_path / "nested" / "spool").ensure_writable()
     assert created.is_dir() and list(created.iterdir()) == []  # the probe file is gone
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root ignores permission bits, so no directory is unwritable to it")
     blocked = tmp_path / "blocked"
     blocked.mkdir()
     blocked.chmod(0o500)

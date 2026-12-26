@@ -4,9 +4,19 @@ on:
   schedule:
     - cron: "37 4 * * 1"
   workflow_dispatch:
+  # A change to the suite runs it before the merge and again on main after it, so main never
+  # waits for Monday to learn whether the merged suite passes.
   pull_request:
     paths:
       - ".github/workflows/load.yml"
+      - "backend/tests/load/**"
+      - "docker-compose.test.yml"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/load.yml"
+      - "backend/tests/load/**"
+      - "docker-compose.test.yml"
 
 permissions:
   contents: read

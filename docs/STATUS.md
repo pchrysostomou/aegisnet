@@ -69,8 +69,8 @@ All nine conditions were met. The evidence for each one is in the
 - **A stricter D-004 threshold** was compared with the shipped one and not adopted
   ([evaluation](evaluation.md#independent-d-004-threshold-comparison)).
 - **Rate limits** were measured under concurrency, including the fixed-window edge at exactly
-  twice the limit ([evaluation](evaluation.md) §10). A weekly workflow re-runs the seven load
-  tests against a fresh stack.
+  twice the limit ([evaluation](evaluation.md) §10). A workflow re-runs the seven load tests
+  against a fresh stack every week and after any change to the suite.
 
 ## What was not measured, and other limits
 

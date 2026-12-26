@@ -21,6 +21,10 @@ All notable changes to AegisNet are recorded here. The format follows
   to: digest pinning in `THREAT_MODEL.md` R-10, the Security-tab alerts in ADR-038. The lab's
   comments named pre-flight steps by the identifiers they had before the rename to L-0 … L-5, and
   now use the current ones. `docs/adr/` has an index.
+- The load workflow also runs when the suite itself changes (`backend/tests/load/`, its Compose
+  file or the workflow), on the pull request and again on `main` after the merge. Before, only a
+  change to the workflow file ran the suite ahead of a merge, and `main` learned the result on the
+  next Monday.
 
 ### Removed
 
@@ -46,6 +50,19 @@ All notable changes to AegisNet are recorded here. The format follows
   `httpx2`, a dev dependency, instead of falling back to `httpx`. It is pinned to 2.18.1, not the
   newer 2.18.2 that was two days old. The lockfile grows from 67 to 71 packages, and every one
   except the project itself still ships a wheel, so the `--no-build` image builds hold.
+- `make check` failed one test when run as root, as it is in some containers: root ignores
+  permission bits, so the spool's refusal of a directory it cannot write could not be provoked.
+  That half of the test is now skipped under root, with the reason printed. CI and
+  `make compose-test` run as an unprivileged user and still exercise it.
+
+### Security
+
+- `semver` 6.3.1 → 6.3.2 and `minimatch` 11.0.9 → 11.0.10 in the frontend lockfile, closing the
+  two advisories open when the project was marked complete: GHSA-rfgr-cjwv-66j6 (moderate) and
+  GHSA-3924-r96c-gp9w (low). Both come in through build tooling, `semver` through Babel and
+  `minimatch` through ESLint, and neither parses anything a user of the stack can send. Each moved
+  to its smallest patched release, both more than three weeks old, rather than to the newest:
+  `minimatch` shipped seven releases in the six days before this change.
 
 ## [2.1.1] — 2026-11-29
 

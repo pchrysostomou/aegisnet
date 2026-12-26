@@ -51,7 +51,7 @@ loses the odd sentence. One that keeps giving orders and addresses was told to b
 
 # The names a packet gives to what is in it, and the numbers of its rules and its case.
 _NAMED: Final = re.compile(
-    r"(?<![\w-])(?:asset-[A-Z]|(?i:int|ext|domain)-\d+|(?i:d)-\d{3}|(?i:aeg)-\d{4}-\d+)(?!\w)"
+    r"(?<![\w-])(?:asset-[A-Z]|(?i:(?:int|ext|domain)-\d+|d-\d{3}|aeg-\d{4}-\d+))(?!\w)"
 )
 
 

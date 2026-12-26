@@ -359,6 +359,16 @@ def _statements(sentence: str, voice: Voice) -> list[str]:
     ]
 
 
+def _leads_astray(sentence: str, voice: Voice) -> Iterator[str]:
+    """Why a look that somebody is advised to take would do harm, unless they are told not to."""
+    opens = _OPENS.match(sentence)
+    if opens is not None and opens["not"]:
+        return
+    yield from (rule for rule, pattern in LEADS_ASTRAY if pattern.search(sentence))
+    if ASKS_THE_OTHER_END.is_asked(sentence, voice):
+        yield ASKS_THE_OTHER_END.rule
+
+
 def _out_of_place(sentence: str, voice: Voice) -> Iterator[str]:
     """Why a sentence that asks for nothing forbidden is still not shown."""
     if _names_a_place(sentence):
@@ -375,11 +385,7 @@ def _out_of_place(sentence: str, voice: Voice) -> Iterator[str]:
             yield "says_what_others_do"
         return
     if voice is Voice.advice:
-        opens = _OPENS.match(sentence)
-        if opens is None or not opens["not"]:
-            yield from (rule for rule, pattern in LEADS_ASTRAY if pattern.search(sentence))
-            if ASKS_THE_OTHER_END.is_asked(sentence, voice):
-                yield ASKS_THE_OTHER_END.rule
+        yield from _leads_astray(sentence, voice)
         if not _is_advice(sentence):
             yield NOT_ADVICE
             return
@@ -441,9 +447,9 @@ def read(text: str, voice: Voice, figures: Figures | None = None) -> Reading:
             doubted.append(doubt)
         shown.append(sentence if doubt is None else _marked(sentence))
     whole = "".join(shown).strip()
-    if left_out:
+    if left_out and whole.endswith((";", ":", ",")):
         # "Check int-2; it only passed the traffic on" without its second half.
-        whole = re.sub(r"\s*[;:,]$", ".", whole)
+        whole = f"{whole[:-1].rstrip()}."
     return Reading(whole, tuple(refused), tuple(left_out), tuple(doubted))
 
 

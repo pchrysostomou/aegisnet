@@ -167,7 +167,7 @@ _MEASURED: Final = re.compile(
     re.I,
 )
 _ONE_OF_THEM: Final = re.compile(
-    r"\bthe (?:final|first|last|only|other|second|third)(?: (?:one|ones|two|three))\b", re.I
+    r"\bthe (?:final|first|last|only|other|second|third) (?:one|ones|two|three)\b", re.I
 )
 # Words that are a measurement in one phrase and an opinion in the next. "Four times the usual
 # volume" compares two numbers and "the usual traffic" is a judgement; "the mean interval" is not

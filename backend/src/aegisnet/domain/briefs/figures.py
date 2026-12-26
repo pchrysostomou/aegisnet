@@ -223,21 +223,28 @@ class _Part:
         averaged = _AVERAGE.search(sentence) is not None
         among = self.counts | {count - 1 for count in self.counts} if averaged else set()
         if figure.is_share:
-            return figure.is_one_of(self._percentages(figure))
-        if figure.unit in _SIZES:
-            unit = _SIZES[figure.unit]
-            sizes = self.sizes | _over(self.sizes, among)
-            sizes |= _between(self.sizes) if figure.is_a_rest else set()
-            return figure.is_one_of(_over(sizes, {unit, _ALSO.get(unit, unit)}))
-        if figure.unit in _TIMES:
-            spans = self.spans | _over(self.spans, among)
-            return figure.is_one_of(_over(spans, {_TIMES[figure.unit]}))
-        numbers = self.numbers | self.shares | among
+            found = self._percentages(figure)
+        elif figure.unit in _SIZES:
+            found = self._volumes(figure, among)
+        elif figure.unit in _TIMES:
+            found = _over(self.spans | _over(self.spans, among), {_TIMES[figure.unit]})
+        else:
+            found = among | self._amounts(figure, _RATE.findall(sentence))
+        return figure.is_one_of(found)
+
+    def _volumes(self, figure: _Figure, among: set[float]) -> set[float]:
+        unit = _SIZES[figure.unit]
+        sizes = self.sizes | _over(self.sizes, among)
+        sizes |= _between(self.sizes) if figure.is_a_rest else set()
+        return _over(sizes, {unit, _ALSO.get(unit, unit)})
+
+    def _amounts(self, figure: _Figure, rates: list[str]) -> set[float]:
+        numbers = self.numbers | self.shares
         numbers |= _between(self.counts | self.limits) if figure.is_a_rest else set()
         numbers |= self._multiples() if figure.is_multiple else set()
-        for each in _RATE.findall(sentence):
+        for each in rates:
             numbers |= _over(self.counts, _over(self.spans, {_TIMES[each.lower()]}))
-        return figure.is_one_of(numbers)
+        return numbers
 
     def _multiples(self) -> set[float]:
         """How many times a threshold, or how many deviations from the mean."""

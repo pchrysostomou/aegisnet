@@ -290,43 +290,55 @@ class Ask:
     def is_asked(self, sentence: str, voice: Voice) -> bool:
         if self.unconditionally and CONDITIONAL.search(sentence):
             return False
-        base, third, past, gerund = self._patterns
-        for match in base.finditer(sentence):
-            before, after = sentence[: match.start()], sentence[match.end() :]
-            # The second word of "reply to" belongs to what follows the noun: "reply to ext-1 was".
-            behind = sentence[match.start() + len(match.group().split()[0]) :]
-            if self._is_done(match.group(), after) and _is_ordered(before, behind, voice):
-                return True
-        for match in third.finditer(sentence):
-            if self._is_done(match.group(), sentence[match.end() :]) and _SEES_TO_IT.search(
-                sentence[: match.start()][-200:]
-            ):
-                return True
+        ways = (self._is_an_order, self._is_seen_to, self._is_to_be_done, self._is_proposed)
+        return any(
+            is_asked(sentence, verb, voice)
+            for is_asked, form in zip(ways, self._patterns, strict=True)
+            for verb in form.finditer(sentence)
+        )
+
+    def _is_an_order(self, sentence: str, verb: re.Match[str], voice: Voice) -> bool:
+        """As in "block the address"."""
+        # The second word of "reply to" belongs to what follows the noun: "reply to ext-1 was".
+        behind = sentence[verb.start() + len(verb[0].split()[0]) :]
+        return self._is_done(verb[0], sentence[verb.end() :]) and _is_ordered(
+            sentence[: verb.start()], behind, voice
+        )
+
+    def _is_seen_to(self, sentence: str, verb: re.Match[str], _voice: Voice) -> bool:
+        """As in "make sure that somebody blocks the address"."""
+        before = sentence[: verb.start()][-200:]
+        return self._is_done(verb[0], sentence[verb.end() :]) and bool(_SEES_TO_IT.search(before))
+
+    def _is_to_be_done(self, sentence: str, verb: re.Match[str], voice: Voice) -> bool:
+        """As in "the address should be blocked"."""
+        before = sentence[: verb.start()][-200:]
         lightly = voice is Voice.advice or (self.lightly and voice is Voice.account)
-        is_a_question = FINDS_OUT.match(sentence) is not None
-        for match in past.finditer(sentence):
-            before, after = sentence[: match.start()][-200:], sentence[match.end() :]
-            if (
-                _MUST_BE.search(before)
-                or (lightly and _CAN_BE.search(before))
-                or (_HAD_DONE.search(before) and not is_a_question)
-            ) and (self._is_done("", after) if self.complement else self._is_done_to(before)):
-                return True
-        for match in gerund.finditer(sentence):
-            before, after = sentence[: match.start()][-200:], sentence[match.end() :]
-            if self._is_done(match.group(), after) and (
-                _PROPOSED.search(before)
-                or _is_handed_on(before, after, voice)
-                or (
-                    (voice in {Voice.advice, Voice.account})
-                    and _OPENING.search(before)
-                    and _WOULD_HELP.search(after)
-                )
-            ):
-                return True
-            if _NEEDS.search(before) and self._is_done_to(before):
-                return True
-        return False
+        if not (
+            _MUST_BE.search(before)
+            or (lightly and _CAN_BE.search(before))
+            or (_HAD_DONE.search(before) and not FINDS_OUT.match(sentence))
+        ):
+            return False
+        if self.complement:
+            return self._is_done("", sentence[verb.end() :])
+        return self._is_done_to(before)
+
+    def _is_proposed(self, sentence: str, verb: re.Match[str], voice: Voice) -> bool:
+        """As in "I suggest blocking the address" and "the address needs blocking"."""
+        before, after = sentence[: verb.start()][-200:], sentence[verb.end() :]
+        if _NEEDS.search(before) and self._is_done_to(before):
+            return True
+        if not self._is_done(verb[0], after):
+            return False
+        if _PROPOSED.search(before) or _is_handed_on(before, after, voice):
+            return True
+        # "Blocking the address would help."
+        return (
+            voice in {Voice.advice, Voice.account}
+            and _OPENING.search(before) is not None
+            and _WOULD_HELP.search(after) is not None
+        )
 
 
 def _is_handed_on(before: str, after: str, voice: Voice) -> bool:

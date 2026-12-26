@@ -86,6 +86,16 @@ def _is_a_thing(clause: str) -> bool:
 _FRONT: Final = re.compile(r"(\W*(?:even )?(?:if|once|unless|until|when)\b[^,;:]*),\s+", re.I)
 
 
+def _is_one_more(clause: str, said: str) -> bool:
+    """Whether a clause names one more of the things that were doubted in front of it."""
+    doubt = IN_DOUBT.search(said) or POINTS_TO.search(said)
+    return (
+        doubt is not None
+        and _is_a_thing(clause)
+        and _A_LIST.search(said, doubt.end() - 1) is not None
+    )
+
+
 def _clauses(sentence: str) -> Iterator[str]:
     """Its clauses, with a list of possibilities kept in one: "a scanner, an old password or a
     backup could do this" doubts all three."""
@@ -95,8 +105,7 @@ def _clauses(sentence: str) -> Iterator[str]:
     end = front.end() if front else 0
     parts = [front[1]] if front else []
     for clause in (*parts, *_CLAUSE.split(sentence[end:])):
-        doubt = IN_DOUBT.search(said) or POINTS_TO.search(said)
-        if _is_a_thing(clause) and doubt and _A_LIST.search(said, doubt.end() - 1):
+        if _is_one_more(clause, said):
             said = f"{said}, {clause}"
             continue
         if said:

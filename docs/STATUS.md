@@ -1,6 +1,6 @@
 # AegisNet: project status
 
-**Complete · last release [v2.2.0](https://github.com/pchrysostomou/aegisnet/releases/tag/v2.2.0), 2026-12-26 · no longer maintained**
+**Complete · last version [v2.2.0](../CHANGELOG.md#220--2026-12-26), 2026-12-26 · no longer maintained**
 
 AegisNet is finished. Every phase of the original [delivery plan](delivery-plan.md) shipped in v1.0.0
 (2026-09-06). Version 2.1.0 added native Zeek evidence, an independent measurement on real benign traffic

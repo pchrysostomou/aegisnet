@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml)
 [![security](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml)
-[![Release](https://img.shields.io/github/v/release/pchrysostomou/aegisnet?label=release)](https://github.com/pchrysostomou/aegisnet/releases/latest)
+[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-26)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -19,9 +19,9 @@ raised on. Nothing in it scans, blocks or contacts the network it watches.
 See also <a href="docs/screenshots/incident-case.png">the critical case, opened</a>, and
 <a href="docs/screenshots/incident-queue-mobile.png">the queue on a phone</a>.</sub></p>
 
-> **Finished.** [v2.2.0](https://github.com/pchrysostomou/aegisnet/releases/tag/v2.2.0) is the last release,
-> and the project is no longer maintained. Its dependencies are frozen, so a new advisory against a pinned
-> version is expected and not a regression.
+> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-26) is the last one, and the project is no longer
+> maintained. Its dependencies are frozen, so a new advisory against a pinned version is expected and not a
+> regression.
 
 [What it does](#what-it-does) · [Quickstart](#quickstart) · [Using it](#using-it) ·
 [How it is built](#how-it-is-built) · [How well it works](#how-well-it-works) · [Security](#security) ·

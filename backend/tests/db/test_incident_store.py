@@ -188,34 +188,15 @@ async def test_extending_a_case_grows_its_window_and_never_shrinks_it(
     case = await store.open_case(_new_case((alerts[0].id,)), [], now=NOW)
 
     linked = await store.extend(
-        case.id,
-        [alerts[1].id],
-        [],
-        severity=4,
-        severity_rationale={"result": 4},
-        title="two rules",
-        window_end=T0 + timedelta(hours=2),
-        distinct_rule_count=2,
-        now=NOW,
+        case.id, [alerts[1].id], [], window_end=T0 + timedelta(hours=2), now=NOW
     )
     assert linked == 1
 
     # An older window end must not pull the case backwards.
-    await store.extend(
-        case.id,
-        [alerts[2].id],
-        [],
-        severity=4,
-        severity_rationale={"result": 4},
-        title="two rules",
-        window_end=T0 - timedelta(hours=1),
-        distinct_rule_count=2,
-        now=NOW,
-    )
+    await store.extend(case.id, [alerts[2].id], [], window_end=T0 - timedelta(hours=1), now=NOW)
     detail = await store.get(case.id)
     assert detail is not None
     assert detail.incident.window_end == T0 + timedelta(hours=2)
-    assert detail.incident.severity == 4
     assert len(detail.alert_ids) == 3
 
 
@@ -230,17 +211,7 @@ async def test_a_case_says_the_same_thing_about_an_alert_once(
         alert_id=alert.id,
     )
     case = await store.open_case(_new_case((alert.id,)), [entry], now=NOW)
-    await store.extend(
-        case.id,
-        [alert.id],
-        [entry],
-        severity=3,
-        severity_rationale={"result": 3},
-        title="same",
-        window_end=T0,
-        distinct_rule_count=1,
-        now=NOW,
-    )
+    await store.extend(case.id, [alert.id], [entry], window_end=T0, now=NOW)
     detail = await store.get(case.id)
     assert detail is not None
     assert len(detail.timeline) == 1
@@ -472,15 +443,7 @@ async def test_correlation_still_says_the_same_thing_about_an_alert_once(
         alert_id=alerts[0].id,
     )
     linked = await store.extend(
-        record.id,
-        [alerts[0].id],
-        [repeat],
-        severity=3,
-        severity_rationale={"result": 3},
-        title=record.title,
-        window_end=record.window_end,
-        distinct_rule_count=1,
-        now=NOW,
+        record.id, [alerts[0].id], [repeat], window_end=record.window_end, now=NOW
     )
     assert linked == 0
     detail = await store.get(record.id)
@@ -694,11 +657,7 @@ async def test_a_case_closed_under_correlation_absorbs_nothing(
             )
             for a in alerts[1:]
         ],
-        severity=4,
-        severity_rationale={"result": 4},
-        title="should not be applied",
         window_end=T0 + timedelta(hours=2),
-        distinct_rule_count=2,
         now=NOW + timedelta(minutes=1),
     )
     assert linked == 0
@@ -706,7 +665,7 @@ async def test_a_case_closed_under_correlation_absorbs_nothing(
     detail = await store.get(record.id)
     assert detail is not None
     assert detail.alert_ids == (alerts[0].id,), "no alert was buried in the closed case"
-    assert detail.incident.title != "should not be applied"
+    assert detail.incident.title == record.title
     assert detail.incident.window_end == record.window_end, "a closed case's window is frozen"
     assert all(e.entry_type is not TimelineEntryType.alert_fired for e in detail.timeline)
 

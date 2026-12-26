@@ -120,6 +120,9 @@ class CorrelationService:
         """Group every uncorrelated alert in ``[start, end)`` and file the groups as cases."""
         validate_interval(start, end)
         began = time.perf_counter()
+        # First, because whether an alert continues a case depends on when that case was last
+        # active, and an alert that is still going says so by its `last_seen` alone.
+        await self._incidents.follow_alerts(self._clock())
         alerts = await self._load(start, end)
         proposals = group((facts_of(alert) for alert in alerts), gap=self._join_gap)
 
@@ -194,11 +197,7 @@ class CorrelationService:
                 existing.id,
                 [alert.id for alert in fresh],
                 [_alert_entry(alert) for alert in fresh],
-                severity=proposal.severity().value,
-                severity_rationale=proposal.severity().rationale(),
-                title=proposal.title(),
                 window_end=proposal.window_end,
-                distinct_rule_count=proposal.distinct_rule_count,
                 now=now,
             )
             return CaseOutcome(

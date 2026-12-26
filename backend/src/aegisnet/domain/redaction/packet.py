@@ -44,6 +44,7 @@ NUMERIC_KEYS: Final[frozenset[str]] = frozenset(
         "connections",
         "mean_interval_seconds",
         "jitter",
+        "regular_share",
         "bytes_out",
         "threshold_connections",
         "max_jitter",
@@ -96,7 +97,7 @@ ADDRESS_KEYS: Final[frozenset[str]] = frozenset(
 )
 
 # Small, closed vocabularies this project or Suricata owns. Still scanned and capped.
-VOCABULARY_KEYS: Final[frozenset[str]] = frozenset({"app_proto", "signals"})
+VOCABULARY_KEYS: Final[frozenset[str]] = frozenset({"app_proto", "signals", "pattern"})
 
 # Times bound the story and identify nobody.
 TIME_KEYS: Final[frozenset[str]] = frozenset({"window_start", "window_end"})

@@ -45,6 +45,7 @@ pytestmark = pytest.mark.unit
 CORPUS = REPO_ROOT / "samples" / "synthetic" / "benign-baseline-01.ndjson"
 DOC = REPO_ROOT / "docs" / "evaluation.md"
 BUCKET = datetime(2026, 9, 1, 10, tzinfo=UTC)
+VERSIONS = {"D-001": 1, "D-002": 1, "D-003": 1, "D-004": 2, "D-005": 1}
 SCANNER = Entity(EntityType.src_ip, "10.10.0.99")
 OTHER = Entity(EntityType.src_ip, "10.10.0.5")
 
@@ -148,7 +149,7 @@ def test_the_committed_cases_all_meet_their_labels_and_the_document_is_current()
     """
     report = run_evaluation(LABELLED, CORPUS)
     assert report.failures == ()
-    assert len(report.outcomes) == 34 and report.corpus_events == 2000
+    assert len(report.outcomes) == 39 and report.corpus_events == 2000
     assert {m.rule_id for m in report.metrics} == {"D-001", "D-002", "D-003", "D-004", "D-005"}
     assert all(m.precision == m.recall == 1.0 for m in report.metrics)
     document = DOC.read_text(encoding="utf-8")
@@ -164,7 +165,7 @@ def test_the_published_provenance_is_complete_and_not_invented() -> None:
     report = run_evaluation(LABELLED, CORPUS)
 
     assert report.corpus_seed == 20260905, "the seed comes from the manifest beside the corpus"
-    assert report.rule_versions == tuple((f"D-00{n}", 1) for n in range(1, 6))
+    assert report.rule_versions == tuple(VERSIONS.items())
     assert generator_seed(CORPUS.with_name("nothing-here.ndjson")) is None
 
     published = render(report, corpus_commit=recorded_commit(document))
@@ -232,7 +233,7 @@ def test_the_cli_takes_no_paths_writes_the_block_and_needs_no_settings(
     payload = json.loads(capsys.readouterr().out)
     assert payload["failures"] == [] and payload["corpus"]["events"] == 2000
     assert payload["corpus"]["commit"] == FAKE_COMMIT and payload["corpus"]["seed"] == 20260905
-    assert payload["rule_versions"] == {f"D-00{n}": 1 for n in range(1, 6)}
+    assert payload["rule_versions"] == VERSIONS
     assert {m["rule_id"] for m in payload["metrics"]} == {
         "D-001",
         "D-002",

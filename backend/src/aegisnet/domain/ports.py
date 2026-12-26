@@ -426,7 +426,12 @@ class AlertFilter:
 class AlertStore(Protocol):
     async def create_many(self, alerts: Sequence[NewAlert], now: datetime) -> int:
         """Insert what is new by ``dedup_key`` with its sampled events and assets; returns
-        how many rows were created. An existing key is left exactly as it was."""
+        how many rows were created.
+
+        An alert already stored keeps its evidence and its links, and its ``last_seen`` moves
+        on when this result saw it later. What an analyst decided about its case is respected:
+        after a closure as a false positive or as benign the alert stays as it was, and after a
+        closure as a true positive activity seen since then is raised as a new alert."""
         ...
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]: ...
@@ -568,15 +573,19 @@ class IncidentStore(Protocol):
         alert_ids: Sequence[UUID],
         entries: Sequence[NewTimelineEntry],
         *,
-        severity: int,
-        severity_rationale: dict[str, Any],
-        title: str,
         window_end: datetime,
-        distinct_rule_count: int,
         now: datetime,
         source: IncidentAlertSource = IncidentAlertSource.correlation_engine,
     ) -> int:
-        """Add alerts to an open case and grow it; returns how many links were new."""
+        """Add alerts to an open case and grow it; returns how many links were new. The title,
+        the severity and the rule count are derived again from every alert the case now holds,
+        so a caller cannot describe a case by its newest alerts alone."""
+        ...
+
+    async def follow_alerts(self, now: datetime) -> int:
+        """Move every open case's end on to the last time one of its alerts was seen, never
+        past the span a case may cover; returns how many cases moved. An alert that is still
+        going keeps its case current without a new alert having to say so."""
         ...
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:

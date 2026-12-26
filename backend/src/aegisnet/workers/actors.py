@@ -47,7 +47,11 @@ from aegisnet.domain.ports import BatchSummary
 from aegisnet.logging import get_logger
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.baseline_service import BaselineService
-from aegisnet.services.detection_service import DetectionService, describe
+from aegisnet.services.detection_service import (
+    DetectionService,
+    describe,
+    detectors_from_settings,
+)
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from aegisnet.services.retention_service import RetentionRun, build_retention
 from aegisnet.services.schedule import sweep_batch
@@ -166,6 +170,7 @@ async def run_sweep(window_start: datetime, window_end: datetime) -> None:
             SqlEventReadStore(sessions),
             AssetService(SqlAssetStore(sessions)),
             baselines=SqlBaselineStore(sessions),
+            detectors=detectors_from_settings(settings),
         )
         outcome = await service.sweep(window_start, window_end)
         logger.info(

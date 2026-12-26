@@ -11,10 +11,12 @@ import pytest
 
 from aegisnet.domain.assets import AssetSpec
 from aegisnet.domain.detectors import (
+    BeaconingDetector,
     DetectionResult,
     EventWindow,
     PortScanDetector,
     RuleSpec,
+    default_detectors,
     reproduce,
 )
 from aegisnet.domain.enums import AlertAssetRole, DetectorRunStatus, EntityType, SampleRole
@@ -25,7 +27,9 @@ from aegisnet.services.detection_service import (
     DetectionService,
     SweepError,
     describe,
+    detectors_from_settings,
 )
+from tests.conftest import make_settings
 from tests.detectors.conftest import WINDOW_START, flow_row
 from tests.fakes import (
     Clock,
@@ -229,3 +233,44 @@ async def test_alert_reads_and_the_sweep_description(h: Harness) -> None:
     assert description["alerts_created"] == 1 and description["runs"][0]["rule_id"] == "D-001"
     assert description["window_start"] == SWEEP_START and description["truncated"] is False
     assert datetime.now(tz=UTC) > SWEEP_START
+
+
+async def test_a_beacon_that_lasts_all_day_is_one_alert_that_stays_current() -> None:
+    """One keep-alive a minute for five hours. Version 1 of the rule raised five alerts about
+    it; now the first one says when it was last seen, and what it measured does not change."""
+    h = Harness([BeaconingDetector()])
+    for minute in range(300):
+        at = WINDOW_START + timedelta(minutes=minute, seconds=7)
+        row = flow_row(at, "10.10.0.42", "198.51.100.7", 443, answered=True)
+        h.events.rows[row.id] = row
+
+    created = []
+    for hour in range(5):
+        start = WINDOW_START + timedelta(hours=hour)
+        created.append((await h.service.sweep(start, start + timedelta(hours=1))).alerts_created)
+
+    assert created == [1, 0, 0, 0, 0]
+    [alert] = h.alerts.rows.values()
+    assert alert.first_seen == WINDOW_START + timedelta(seconds=7)
+    assert alert.last_seen == WINDOW_START + timedelta(minutes=299, seconds=7)
+    assert alert.evidence["window_end"] == (WINDOW_START + timedelta(hours=1)).isoformat()
+
+
+async def test_the_operators_known_destinations_reach_the_beaconing_rule() -> None:
+    settings = make_settings(beacon_allowed_destinations="198.51.100.0/24")
+    shipped = {d.spec.rule_id: d.spec for d in default_detectors()}
+    configured = {d.spec.rule_id: d.spec for d in detectors_from_settings(settings)}
+    assert configured.keys() == shipped.keys()
+    changed = [rule for rule, spec in configured.items() if spec != shipped[rule]]
+    assert changed == ["D-004"], "no other rule reads the list"
+    assert configured["D-004"].params["allowed_destinations"] == ("198.51.100.0/24",)
+
+    h = Harness(list(detectors_from_settings(settings)))
+    for minute in range(30):
+        for server in ("198.51.100.7", "203.0.113.7"):
+            at = WINDOW_START + timedelta(minutes=minute)
+            row = flow_row(at, "10.10.0.42", server, 443, answered=True)
+            h.events.rows[row.id] = row
+    await h.service.sweep(WINDOW_START, WINDOW_START + timedelta(hours=1))
+    [alert] = h.alerts.rows.values()
+    assert alert.evidence["destination"] == "203.0.113.7:443"

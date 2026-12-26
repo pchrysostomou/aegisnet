@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from ipaddress import ip_network
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -19,6 +20,11 @@ from sqlalchemy import URL
 
 PLACEHOLDER_MARKER = "REPLACE_ME"
 """Any secret containing this substring is treated as unset."""
+
+
+def _listed(value: str) -> list[str]:
+    """The entries of a comma-separated setting, trimmed, without the empty ones."""
+    return [entry for entry in (part.strip() for part in value.split(",")) if entry]
 
 
 class Environment(StrEnum):
@@ -157,6 +163,11 @@ class Settings(BaseSettings):
     # Queue a sweep over a batch's event-time span as soon as the batch completes.
     post_ingest_sweep: bool = True
 
+    # ---- detection (docs/detection-rules.md; ADR-039)
+    # Addresses and networks this deployment's machines contact on a timer for good reason: a
+    # push service, a vendor's update endpoint, a monitoring provider. D-004 passes over them.
+    beacon_allowed_destinations: str = ""
+
     # ---- the investigation brief (TB-3, TB-4; ADR-029, ADR-030)
     # Off unless somebody turns it on. This is the only feature that sends anything outside
     # the deployment, so the default has to be the one that does not.
@@ -196,6 +207,23 @@ class Settings(BaseSettings):
     def _cadence_divides_the_hour(cls, value: int) -> int:
         if 60 % value:
             raise ValueError("SWEEP_CADENCE_MINUTES must divide 60")
+        return value
+
+    @field_validator("beacon_allowed_destinations")
+    @classmethod
+    def _allowed_destinations_are_networks(cls, value: str) -> str:
+        """Refused at startup rather than ignored: an entry with a typo would leave the alerts
+        the operator meant to settle, and one as wide as 0.0.0.0/0 would switch the rule off
+        without saying so, which is what a rule's own ``enabled`` flag is for."""
+        for entry in _listed(value):
+            try:
+                network = ip_network(entry, strict=False)
+            except ValueError as error:
+                raise ValueError(
+                    f"BEACON_ALLOWED_DESTINATIONS: {entry!r} is not an address or a network"
+                ) from error
+            if network.prefixlen < (8 if network.version == 4 else 16):
+                raise ValueError(f"BEACON_ALLOWED_DESTINATIONS: {entry} is too wide")
         return value
 
     @field_validator("api_cors_origins")
@@ -253,9 +281,11 @@ class Settings(BaseSettings):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def cors_origin_list(self) -> list[str]:
-        return [
-            origin for origin in (o.strip() for o in self.api_cors_origins.split(",")) if origin
-        ]
+        return _listed(self.api_cors_origins)
+
+    @property
+    def allowed_beacon_networks(self) -> tuple[str, ...]:
+        return tuple(_listed(self.beacon_allowed_destinations))
 
     @computed_field  # type: ignore[prop-decorator]
     @property

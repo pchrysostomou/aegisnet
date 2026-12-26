@@ -76,10 +76,31 @@ describe("periodic connection evidence", () => {
     expect(html).not.toContain("script");
   });
 
+  it("says which rhythm was recognised, over which hour, and when the last contact was", () => {
+    const evidence = {
+      destination: peer, connections: 81, mean_interval_seconds: 11, regular_share: 0.975,
+      window_start: "2026-09-05T12:00:00+00:00", window_end: "2026-09-05T13:00:00+00:00",
+    };
+    const shown = (pattern: string) => renderToStaticMarkup(<BeaconEvidence alert={observation(pattern, {
+      last_seen: "2026-09-05T21:40:00Z", evidence: { ...evidence, pattern },
+    })} />);
+    const pairs = shown("regular_pairs");
+    expect(pairs).toContain("does not answer");
+    expect(pairs).toContain("97.5 %");
+    expect(pairs).toContain("2026-09-05 12:00:00Z to 2026-09-05 13:00:00Z");
+    expect(pairs).toContain("2026-09-05 21:40:00Z");
+    // A stream has no beat, so a share of intervals on it would be a number about nothing.
+    expect(shown("steady_rate")).toContain("no fixed interval");
+    expect(shown("steady_rate")).not.toContain("97.5 %");
+    expect(shown("<b>made up</b>")).not.toContain("made up");
+  });
+
   it("keeps historical alerts readable when measurements are missing", () => {
     const html = renderToStaticMarkup(<BeaconEvidence alert={observation("old", { evidence: {} })} />);
     expect(html).toContain("Unavailable");
     expect(html).not.toContain("Other recorded destinations");
+    expect(html).not.toContain("Rhythm");
+    expect(html).not.toContain("Measured over");
     expect(renderToStaticMarkup(<BeaconEvidence alert={observation("other", { rule_id: "D-003" })} />)).toBe("");
   });
 });

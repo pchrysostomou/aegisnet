@@ -183,6 +183,29 @@ def title_for(rule_ids: Iterable[str], entity: str, asset_hostname: str | None =
 
 
 @dataclass(frozen=True, slots=True)
+class CaseDescription:
+    """What a case says about itself in a list, derived from every alert it holds."""
+
+    title: str
+    severity: Severity
+
+
+def describe_case(correlation_key: str, members: Iterable[tuple[str, int]]) -> CaseDescription:
+    """Title and severity from **all** of a case's alerts, as ``(rule id, severity)`` pairs.
+
+    A case is described again each time it grows, and always from the whole membership. A run
+    only sees the alerts nobody has claimed yet, so describing the case from what a run found
+    would let one late, quiet alert erase the escalation three earlier rules had earned.
+    """
+    pairs = list(members)
+    rules = [rule for rule, _ in pairs]
+    entity = correlation_key.partition("=")[2] or correlation_key
+    return CaseDescription(
+        title=title_for(rules, entity), severity=severity_of((s for _, s in pairs), rules)
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class Window:
     """When a case's alerts happened. Grows as alerts join; never shrinks."""
 

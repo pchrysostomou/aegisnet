@@ -70,7 +70,7 @@ def service(
     alert_store = FakeAlertStore()
     for alert in alerts:
         alert_store.rows[alert.id] = alert
-    incident_store = incidents or FakeIncidentStore()
+    incident_store = incidents or FakeIncidentStore(alert_store)
     return (
         CorrelationService(incident_store, alert_store, clock=lambda: NOW),
         incident_store,
@@ -160,6 +160,39 @@ async def test_a_later_alert_joins_the_open_case_rather_than_opening_another() -
     assert case.distinct_rule_count == 2
     assert case.severity == 4, "the case takes the worst of its members"
     assert case.window_end == late.last_seen
+
+
+async def test_an_alert_that_is_still_going_keeps_its_case_current() -> None:
+    """D-004 tells a relationship once a day and moves ``last_seen`` while it lasts. The case
+    has to follow, or the next thing that happens to the host hours later would open a second
+    case beside the one it belongs in."""
+    beacon = stored_alert("D-004", at=T0, severity=4)
+    correlation, incidents, alert_store = service([beacon])
+    await correlation.correlate(*WINDOW)
+
+    five_hours = T0 + timedelta(hours=5)
+    alert_store.rows[beacon.id] = replace(alert_store.rows[beacon.id], last_seen=five_hours)
+    later = stored_alert("D-001", at=five_hours + timedelta(minutes=10))
+    alert_store.rows[later.id] = later
+    outcome = await correlation.correlate(*WINDOW)
+
+    assert (outcome.cases_opened, outcome.cases_extended) == (0, 1)
+    [case] = incidents.rows.values()
+    assert case.window_end == later.last_seen
+    assert case.distinct_rule_count == 2
+
+
+async def test_a_case_never_follows_an_alert_past_the_maximum_span() -> None:
+    beacon = stored_alert("D-004", at=T0)
+    correlation, incidents, alert_store = service([beacon])
+    await correlation.correlate(*WINDOW)
+    far = T0 + MAX_INCIDENT_SPAN + timedelta(hours=3)
+    alert_store.rows[beacon.id] = replace(alert_store.rows[beacon.id], last_seen=far)
+
+    await correlation.correlate(*WINDOW)
+
+    [case] = incidents.rows.values()
+    assert case.window_end - case.window_start == MAX_INCIDENT_SPAN
 
 
 async def test_an_open_case_stops_growing_at_the_maximum_span() -> None:
@@ -348,11 +381,7 @@ async def test_a_case_closed_between_the_read_and_the_write_absorbs_nothing() ->
         opened.id,
         [uuid4(), uuid4()],
         [],
-        severity=5,
-        severity_rationale={"result": 5},
-        title="should not be applied",
         window_end=T0 + timedelta(hours=3),
-        distinct_rule_count=3,
         now=NOW,
     )
     assert linked == 0

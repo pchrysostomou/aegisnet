@@ -16,7 +16,14 @@ from aegisnet.api.deps import (
     require,
     services,
 )
-from aegisnet.api.schemas import AssetOut, AssetPage, BulkAssetsOut, BulkAssetsRequest, ResolveOut
+from aegisnet.api.schemas import (
+    AssetOut,
+    AssetPage,
+    BulkAssetsOut,
+    BulkAssetsRequest,
+    ResolveOut,
+    SearchText,
+)
 from aegisnet.domain.assets import AssetPatch, AssetSpec
 from aegisnet.domain.auth import Permission, Principal
 from aegisnet.domain.enums import AssetEnvironment
@@ -111,7 +118,7 @@ async def list_assets(
     environment: AssetEnvironment | None = None,
     criticality_min: Annotated[int | None, Query(ge=1, le=5)] = None,
     tag: Annotated[str | None, Query(pattern=r"^[a-z0-9-]{1,32}$")] = None,
-    q: Annotated[str | None, Query(max_length=253)] = None,
+    q: Annotated[SearchText | None, Query(max_length=253)] = None,
     include_inactive: bool = False,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,

@@ -8,11 +8,11 @@ value objects by the ``from_*`` constructors, so a route never hand-assembles a 
 from __future__ import annotations
 
 import re
-from datetime import datetime
-from typing import Any, Final, Literal
+from datetime import UTC, datetime
+from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from aegisnet.domain.assets import MAX_BULK, AssetSpec
 from aegisnet.domain.enums import (
@@ -67,6 +67,28 @@ SOURCE_LABEL: Final = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 DATASET_ID: Final = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
+def _without_null(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("must not contain a null character")
+    return value
+
+
+def _in_range(value: datetime) -> datetime:
+    if value.tzinfo is not None:
+        try:
+            value.astimezone(UTC)
+        except OverflowError as error:
+            raise ValueError("must fall between the years 1 and 9999 in UTC") from error
+    return value
+
+
+# What a caller typed and a query receives. PostgreSQL's text has no null character, and a
+# moment written with an offset can be a date in its own zone and none at all in UTC; the driver
+# refuses both, which was a 500 for something only the caller can put right.
+SearchText = Annotated[str, AfterValidator(_without_null)]
+Moment = Annotated[datetime, AfterValidator(_in_range)]
+
+
 class Inbound(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -79,7 +101,7 @@ _CODE: Final[Any] = Field(min_length=1, max_length=64)
 
 
 class LoginRequest(Inbound):
-    email: str = Field(min_length=3, max_length=254)
+    email: SearchText = Field(min_length=3, max_length=254)
     password: str = _PASSWORD
 
 

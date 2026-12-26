@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
 from aegisnet.api.deps import AppServices, rate_limit, require, services
-from aegisnet.api.schemas import AuditOut, AuditPage
+from aegisnet.api.schemas import AuditOut, AuditPage, Moment, SearchText
 from aegisnet.domain.auth import Permission
 from aegisnet.domain.enums import AuditResult
 from aegisnet.domain.pagination import DEFAULT_LIMIT, MAX_LIMIT
@@ -26,11 +25,11 @@ router = APIRouter(prefix="/api/v1/audit", tags=["audit"])
 )
 async def list_audit(
     svc: Annotated[AppServices, Depends(services)],
-    action: Annotated[str | None, Query(max_length=64)] = None,
+    action: Annotated[SearchText | None, Query(max_length=64)] = None,
     actor: Annotated[UUID | None, Query()] = None,
     result: AuditResult | None = None,
-    time_from: Annotated[datetime | None, Query(alias="from")] = None,
-    time_to: Annotated[datetime | None, Query(alias="to")] = None,
+    time_from: Annotated[Moment | None, Query(alias="from")] = None,
+    time_to: Annotated[Moment | None, Query(alias="to")] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,
 ) -> AuditPage:

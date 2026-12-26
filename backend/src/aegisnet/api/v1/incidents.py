@@ -29,6 +29,7 @@ from aegisnet.api.schemas import (
     NoteOut,
     NotePage,
     NoteRequest,
+    SearchText,
     StatusChangeRequest,
     TimelinePage,
 )
@@ -61,7 +62,7 @@ async def list_incidents(
     status_filter: Annotated[IncidentStatus | None, Query(alias="status")] = None,
     open_only: Annotated[bool, Query(alias="open")] = False,
     severity_min: Annotated[int | None, Query(ge=1, le=5)] = None,
-    correlation_key: Annotated[str | None, Query(min_length=1, max_length=300)] = None,
+    correlation_key: Annotated[SearchText | None, Query(min_length=1, max_length=300)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,
 ) -> IncidentPage:

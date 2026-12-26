@@ -257,7 +257,7 @@ lab-export: ## Copy this run's EVE output out of the sensor's volume onto the op
 	@$(LAB) cp suricata:/capture/suricata.log infra/lab/out/suricata.log 2>/dev/null || true
 	@wc -l < $(LAB_CAPTURE) | xargs -I{} echo "captured {} EVE records in $(LAB_CAPTURE)"
 
-lab-sanitize: ## L-5: sanitise the capture into samples/lab/ (LAB_LIMIT=500, enough for one default run)
+lab-sanitize: ## L-5: sanitise the capture into samples/lab/ and register it (LAB_LIMIT=500, enough for one default run)
 	python3 tools/sanitize_eve.py --limit $(LAB_LIMIT)
 	python3 tools/sanitize_eve.py --check
 

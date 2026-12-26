@@ -33,9 +33,10 @@ Standard library only, so it runs with any Python 3.12 without the backend envir
 
 No path is accepted on the command line. Like a dataset import, this tool resolves fixed
 names under the repository root it finds above its working directory: it reads the capture
-`make lab-export` leaves at ``infra/lab/out/eve.json`` and writes
-``samples/lab/lab-capture-01.ndjson`` beside its manifest. A sanitiser that took a path from
-its caller would be a path its caller could point anywhere.
+`make lab-export` leaves at ``infra/lab/out/eve.json``, writes
+``samples/lab/lab-capture-01.ndjson`` beside its manifest, and records the new checksum in
+``samples/registry.yml``, without which the import would refuse the file. A sanitiser that took
+a path from its caller would be a path its caller could point anywhere.
 
 Usage:
     python3 tools/sanitize_eve.py --limit 500      # sanitise the last capture
@@ -354,9 +355,15 @@ MAX_DEPTH = 24
 # here should be steerable from a command line.
 CAPTURE_FILE = Path("infra/lab/out/eve.json")
 EXCERPT_FILE = Path("samples/lab/lab-capture-01.ndjson")
+REGISTRY_FILE = Path("samples/registry.yml")
 # What identifies a checkout: the lab that produces a capture and the registry that records
 # the excerpt. Both are committed, so both exist before any capture is taken.
-LAYOUT = (Path("infra/lab/docker-compose.lab.yml"), Path("samples/registry.yml"))
+LAYOUT = (Path("infra/lab/docker-compose.lab.yml"), REGISTRY_FILE)
+# The checksum in the excerpt's own entry of the registry, and in no other.
+REGISTERED = re.compile(
+    rf"^(  - id: {re.escape(EXCERPT_FILE.stem)}\n(?:    .*\n)*?    sha256: )[0-9a-f]{{64}}$",
+    re.MULTILINE,
+)
 
 
 class UnpublishableCaptureError(ValueError):
@@ -628,6 +635,19 @@ def manifest_for(
     }
 
 
+def register(registry: str, payload: bytes) -> str:
+    """The registry with the new excerpt's checksum in it. An import refuses a file whose
+    checksum is not the registered one, so a capture that nobody registers cannot be swept.
+    Edited as text: the comments and the order in that file are for people."""
+    digest = hashlib.sha256(payload).hexdigest()
+    updated, entries = REGISTERED.subn(rf"\g<1>{digest}", registry)
+    if entries != 1:
+        raise UnpublishableCaptureError(
+            f"{REGISTRY_FILE} has no checksum to update for {EXCERPT_FILE.stem}"
+        )
+    return updated
+
+
 def manifest_path_for(out: Path) -> Path:
     """``lab-capture-01.ndjson`` → ``lab-capture-01.manifest.json``, without eating a date or
     a version out of the middle of the name."""
@@ -671,16 +691,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{EXCERPT_FILE}: {count} records, publishable")  # noqa: T201 - CLI output
         return 0
 
-    source = root / CAPTURE_FILE
+    source, registry_path = root / CAPTURE_FILE, root / REGISTRY_FILE
     try:
         records, dropped = sanitize(list(_lines(source)), limit=args.limit)
+        if not records:
+            raise UnpublishableCaptureError("nothing left to publish")
+        payload = "".join(json.dumps(record, sort_keys=True) + "\n" for record in records).encode()
+        registry = register(registry_path.read_text(encoding="utf-8"), payload)
     except (UnpublishableCaptureError, OSError, UnicodeDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)  # noqa: T201 - CLI output
         return 1
-    if not records:
-        print("error: nothing left to publish", file=sys.stderr)  # noqa: T201 - CLI output
-        return 1
-    payload = "".join(json.dumps(record, sort_keys=True) + "\n" for record in records).encode()
     excerpt.parent.mkdir(parents=True, exist_ok=True)
     excerpt.write_bytes(payload)
     manifest_path = manifest_path_for(excerpt)
@@ -688,6 +708,7 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(manifest_for(records, dropped, source, payload), indent=2) + "\n",
         encoding="utf-8",
     )
+    registry_path.write_text(registry, encoding="utf-8")
     counts = Counter(str(record.get("event_type")) for record in records)
     kinds = ", ".join(f"{kind} {count}" for kind, count in sorted(counts.items()))
     print(f"{EXCERPT_FILE}: {len(records)} records ({kinds})")  # noqa: T201 - CLI output

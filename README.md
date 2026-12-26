@@ -139,7 +139,7 @@ aspirational:
   against a running stack, and a CI job that starts the whole stack, ingests over HTTP and reads
   the alerts back.
 - **A threat model the suite checks.** [`THREAT_MODEL.md`](THREAT_MODEL.md) §6 maps each of its
-  thirty-six threats to the tests that hold its mitigation up, and a checker fails on a renamed
+  thirty-seven threats to the tests that hold its mitigation up, and a checker fails on a renamed
   test or an unsupported status
   ([ADR-034](docs/adr/ADR-034-the-threat-model-is-checked-by-the-suite.md)).
 - **Measured, with the limits written down.** `make eval` scores the labelled cases, the benign
@@ -205,9 +205,15 @@ threats and the residual risks; its **§6 coverage matrix** is the place to see 
 rather than intended.
 
 - Every route declares its permission, and a security test fails on any route without one. The
-  only credential-free routes are the two health probes, login and refresh.
+  only routes without a session are the two health probes, the two steps of the login, refresh, and
+  redeeming a reset code.
 - Passwords are Argon2id. Refresh and service tokens are stored only as SHA-256 digests, and every
   secret is redacted from the logs.
+- Each user can turn on **two-step sign-in** with an authenticator app, with ten recovery codes for a
+  lost phone. The database does not hold what would compute a code. A forgotten password is replaced
+  with a one-time code an operator issues; the operator never learns the new one. Any such change
+  ends every session of that user
+  ([ADR-040](docs/adr/ADR-040-a-second-step-the-database-cannot-give-away.md)).
 - Login is limited per client address and per account. Five failures lock the account for fifteen
   minutes, and each further failure doubles the lock up to an hour. Ingest is limited per token by
   requests and by bytes. Login and ingest limits refuse requests if Redis is unreachable; read
@@ -260,11 +266,14 @@ make batch ID=<uuid>                            # poll it
 #    (or piped in); the token is printed exactly once and stored as a hash.
 make create-user EMAIL=admin@example.test ROLE=admin
 make unlock-user EMAIL=admin@example.test          # recovers a locked account
+make reset-password EMAIL=admin@example.test       # forgotten: prints a one-time code to use at /reset
+make reset-mfa EMAIL=admin@example.test            # turns two-step sign-in off after a lost phone
 make create-service-token NAME=sensor-1            # copy the "token" field
 
 # 6. Use the API. Users log in for a 15-minute bearer token plus a rotating HttpOnly refresh
 #    cookie; sensors send X-Ingest-Token. Roles: viewer < analyst < admin; a service token can
-#    only ingest.
+#    only ingest. With two-step sign-in on, the login answers with a challenge to finish at
+#    /auth/login/mfa, so the one-liner below is for an account without it.
 API=http://127.0.0.1:8000/api/v1
 ACCESS=$(curl -s -X POST $API/auth/login -H 'content-type: application/json' \
     -d '{"email":"admin@example.test","password":"<the password>"}' \
@@ -334,7 +343,7 @@ them.
 
 ```bash
 pnpm typecheck && pnpm lint && pnpm test && pnpm build   # what the CI `frontend` job runs
-pnpm e2e               # the Playwright suite; needs a migrated stack with cases and two accounts
+pnpm e2e               # the Playwright suite; needs a migrated stack with cases and three accounts
 ```
 
 The lab is opt-in and separate. Nothing below starts unless you ask for it by name, and

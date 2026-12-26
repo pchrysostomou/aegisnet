@@ -1,17 +1,19 @@
 # AegisNet — PostgreSQL Data Model
 
-Target: PostgreSQL 16. All migrations via Alembic. Status: **head is `0006_retention_role`.**
+Target: PostgreSQL 16. All migrations via Alembic. Status: **head is `0008_account_security`.**
 `0001_m1_baseline` (`ingest_batches`, `events`, `ingest_rejects`, `assets`, `asset_networks`,
 `users`, `service_tokens`, `refresh_tokens`, `audit_log`), `0002_asset_network_delete_grant`,
 `0003_detection_tables` (`detection_rules`, `detector_runs`, `alerts`, `alert_events`,
 `alert_assets`, `asset_baselines`), `0004_incident_tables` (`incidents`, `incident_alerts`,
 `incident_timeline`, `incident_notes`), `0005_brief_tables` (`investigation_briefs`,
-`brief_citations`) and `0006_retention_role` (the `aegisnet_retention` role and its grants) are
-all implemented; anything below still described in the future tense is planned.
+`brief_citations`), `0006_retention_role` (the `aegisnet_retention` role and its grants),
+`0007_sensor_evidence` (Zeek source types, `events.sensor_uid` and its connection index) and
+`0008_account_security` (two-step sign-in, `password_resets` and `session_epoch`) are all
+implemented; anything below still described in the future tense is planned.
 Implementation notes that refine this document are in
 [ADR-012](adr/ADR-012-migrations-in-package-and-role-grants.md): `audit_log` carries no foreign
 keys, `service_tokens.created_by` is nullable, and hash columns carry a 32-byte length check.
-Last updated: 2026-09-06
+Last updated: 2026-12-26
 
 Conventions: `uuid` primary keys (`gen_random_uuid()`, pgcrypto), all times `timestamptz` in UTC,
 `created_at`/`updated_at` on mutable tables, soft-delete only where noted, JSONB for open-ended structures with a
@@ -290,13 +292,23 @@ an analyst than a claim that quietly disappeared.
 `id`, `email` citext UNIQUE, `display_name`, `password_hash` text (Argon2id), `role` enum(`admin`,`analyst`,`viewer`),
 `is_active` bool, `failed_login_count` int, `locked_until` timestamptz NULL, `last_login_at`, `created_at`.
 
+`session_epoch` int, raised by every change to how the user signs in; a session made under another number is
+over. `mfa_salt` bytea NULL (32 bytes), `mfa_enabled_at` timestamptz NULL, `mfa_last_step` bigint NULL: the
+salt is not a secret, because the one in the phone is derived from it and `SECRET_KEY`, and the last step is
+what makes a code from the phone work once. A CHECK refuses a second step that is on without a salt (ADR-040).
+
+### `mfa_recovery_codes`, `password_resets`
+`id`, `user_id` FK users ON DELETE CASCADE, `code_hash` bytea UNIQUE (sha256 of 80 random bits), `created_at`,
+`spent_at` timestamptz NULL; `password_resets` also has `expires_at`. A code that has served, or been
+replaced, is stamped rather than deleted: the runtime role holds no DELETE on either table.
+
 ### `service_tokens`
 `id`, `name`, `token_hash` bytea (sha256 of a high-entropy token; plaintext shown once at creation),
 `role` enum(`ingest_service`), `created_by` FK users, `expires_at`, `revoked_at` NULL, `last_used_at`.
 
 ### `refresh_tokens`
 `id`, `user_id`, `token_hash`, `issued_at`, `expires_at`, `rotated_to` uuid NULL, `revoked_at` NULL,
-`user_agent_hash`, `ip_hash`. Reuse of a rotated token revokes the whole chain.
+`user_agent_hash`, `ip_hash`, `session_epoch`. Reuse of a rotated token revokes the whole chain.
 
 ### `audit_log`
 Append-only. The app DB role receives `INSERT`/`SELECT` only — **no `UPDATE`, no `DELETE`** (T-2.5, T-5.3).

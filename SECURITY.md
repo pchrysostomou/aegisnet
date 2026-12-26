@@ -6,7 +6,7 @@ This document describes the controls in the current release and how to verify th
 maps to. The API contract is `docs/api-milestone-1.md` together with the additions in
 `docs/api-milestone-2.md` (detections), `docs/api-milestone-3.md` (incidents) and
 `docs/api-milestone-5.md` (briefs and the Markdown export); the dashboard
-added no routes.
+added no routes until the account pages, whose seven are in the first of them.
 
 ## Reporting a vulnerability
 
@@ -20,6 +20,10 @@ synthetic corpus is welcome. The latest release is supported. Security fixes lan
 | Credential | Who | Form | Lifetime | Storage |
 |---|---|---|---|---|
 | Password | users | Argon2id (`argon2-cffi` defaults) | until changed | hash only |
+| Second step | users who turned it on | six digits from an authenticator app (RFC 6238) | 30 s, one step early or late, once | a random salt; the secret is derived from it and `SECRET_KEY`, and never stored |
+| Recovery code | the same users | ten codes of 80 random bits, shown once | until used, or the second step is turned off | sha256 only |
+| Sign-in challenge | a user between the two steps | signed statement that the password was right | 5 min, one sign-in | not stored; `jti` denylisted once used |
+| Reset code | a user an operator let back in | 80 random bits, printed once | 1 hour by default, a day at most, once | sha256 only |
 | Access token | users | HS256 JWT, `Authorization: Bearer` | 15 min (`ACCESS_TTL_SECONDS`) | not stored; `jti` denylisted on logout |
 | Refresh token | users | 32 random bytes, `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/v1/auth` | 14 days (`REFRESH_TTL_DAYS`), rotated on every use | sha256 only |
 | Service token | sensors, CI | 32 random bytes, `X-Ingest-Token` | ≤ 365 days, set at creation | sha256 only |
@@ -39,7 +43,21 @@ synthetic corpus is welcome. The latest release is supported. Security fixes lan
   nobody has touched for `LOGIN_FAILURE_RESET_HOURS` (24) is forgotten, so the escalation is not
   permanent for an account that never manages to log in. None of this is visible to the caller:
   a locked account, a wrong password and an unknown address all answer with the same `401`.
-- **Access tokens** carry `iss`, `sub`, `role`, `email`, `iat`, `exp`, `jti`. Verification
+- **Two-step sign-in** is each user's own choice, on the account page. With it on, a right
+  password answers with the challenge and no session; `POST /auth/login/mfa` finishes with a code
+  from the phone or a recovery code. A code is accepted and used up in one statement, so it works
+  once even for two requests that arrive together. Wrong codes count towards the same lock as
+  wrong passwords, and the count is cleared only when both steps have succeeded.
+- **A change to how you sign in ends every session** of that user, the browser that made it
+  included: turning the second step on or off, changing the password, resetting either. Every
+  session carries the user's `session_epoch`, which is raised in the same transaction as the
+  change and compared on every request. Each change made while signed in asks for the password
+  again, and a wrong one counts towards the lock.
+- **Changing `SECRET_KEY` voids every enrolled phone**, because the secret in it is derived from
+  the key. Recovery codes do not depend on it: one signs in and another turns the second step off,
+  so that it can be set up again. `make reset-mfa EMAIL=…` does the same for somebody who has none
+  ([ADR-040](docs/adr/ADR-040-a-second-step-the-database-cannot-give-away.md)).
+- **Access tokens** carry `iss`, `sub`, `role`, `email`, `epoch`, `iat`, `exp`, `jti`. Verification
   requires every claim, checks the signature and issuer, and checks `exp`/`iat` against
   the service clock with 30 s of tolerance rather than against PyJWT's wall clock, so a
   token whose lifetime exceeds policy is refused even if it was signed with the real key.
@@ -54,24 +72,32 @@ synthetic corpus is welcome. The latest release is supported. Security fixes lan
   `make revoke-service-token`) and printed exactly once.
 - **Users** are created only from the operator CLI (`make create-user`). The password is
   read from stdin, never from argv, so it stays out of shell history and process lists.
-  There is no self-registration and no password reset.
+  There is no self-registration.
+- **A forgotten password** needs an operator. `make reset-password EMAIL=…` prints a one-time code;
+  its owner chooses the new password at `/reset`, so the operator neither picks it nor sees it. A
+  new code replaces the last one, and using it leaves the second step on. Nothing sends mail: the
+  code is handed over by whatever means the two already trust. A wrong, used or expired code gets
+  one answer.
 
 `SECRET_KEY` must be at least 32 bytes; the application refuses to start otherwise.
-`make bootstrap` generates one. Every secret is redacted from the JSON logs by value.
+`make bootstrap` generates one. One key is derived from it for each use, so a challenge can never
+be read as an access token. Every secret is redacted from the JSON logs by value.
 
 ## Authorisation
 
 Every route declares the permission it needs through one FastAPI dependency; a security
 test enumerates the router and fails on any route without one. The allowlist of
-credential-free routes is exactly `GET /healthz`, `GET /readyz`, `POST /api/v1/auth/login`
-and `POST /api/v1/auth/refresh`. A present-but-invalid credential is refused with `401`,
+credential-free routes is exactly `GET /healthz`, `GET /readyz`, `POST /api/v1/auth/login`,
+`POST /api/v1/auth/refresh`, `POST /api/v1/auth/login/mfa` and
+`POST /api/v1/account/password/reset`; the last two check the sign-in challenge and the reset code
+in the request itself. A present-but-invalid credential is refused with `401`,
 never downgraded to anonymous. A denial is `403 forbidden` and is audited as
 `rbac.denied` with the route and the permission.
 
 | Permission | viewer | analyst | admin | ingest_service |
 |---|:-:|:-:|:-:|:-:|
 | `meta.read` — `/api/v1/meta/version` | ✓ | ✓ | ✓ | ✓ |
-| `auth.self` — `/auth/me`, `/auth/logout` | ✓ | ✓ | ✓ | |
+| `auth.self` — `/auth/me`, `/auth/logout`, one's own second step and password under `/account` | ✓ | ✓ | ✓ | |
 | `assets.read` — list, get, resolve | ✓ | ✓ | ✓ | |
 | `events.read` — list, stats (no payload) | ✓ | ✓ | ✓ | |
 | `alerts.read` — alerts, alert detail, the rule registry | ✓ | ✓ | ✓ | |
@@ -103,14 +129,23 @@ keys that look like credentials (`password`, `secret`, `token`, `api_key`, `auth
 `cookie`, `credential`) are dropped, control characters are stripped, values are capped
 at 512 characters, at most 32 keys and one level of nesting are kept.
 
-Actions written today: `auth.login_success`, `auth.login_failed`, `auth.refresh`,
-`auth.refresh_reuse_detected`, `auth.logout`, `rbac.denied`, `ingest.batch_created`,
+Actions written today: `auth.login_success`, `auth.login_failed`, `auth.mfa_challenged`,
+`auth.reauthentication_failed`, `auth.password_reset_refused`, `auth.refresh`,
+`auth.refresh_reuse_detected`, `auth.logout`, `user.mfa_setup_started`, `user.mfa_enabled`,
+`user.mfa_disabled`, `user.mfa_reset`, `user.password_changed`, `user.password_reset_issued`,
+`user.password_reset`, `user.unlocked`, `rbac.denied`, `ingest.batch_created`,
 `ingest.import_requested`, `ingest.refused`, `asset.created`, `asset.bulk_created`,
 `asset.updated`, `asset.deactivated`, `user.created`, `service_token.created`,
 `service_token.revoked`, `detection.sweep_requested`, `detection.baselines_requested`,
 `incident.status_changed`, `incident.status_change_refused`, `incident.note_added`,
 `brief.generated`, `report.exported`, `retention.pruned`.
 Admins read the trail at `GET /api/v1/audit` (newest first, filters, keyset cursors).
+
+Signing in with the second step writes which kind of code finished it, and
+`auth.mfa_challenged` on its own is worth reading: a right password that no code follows is what a
+stolen password looks like from here. An operator's three commands (`user.unlocked`,
+`user.mfa_reset`, `user.password_reset_issued`) write their entry in the same transaction as the
+change. No entry holds a code or a password.
 
 An incident transition writes `incident.status_changed` on success and
 `incident.status_change_refused` with `result: denied` when the workflow forbade the move or
@@ -158,6 +193,9 @@ which is the honest thing to say: the query asked for too much and a narrower on
 |---|---|---|---|
 | Login, per account | `RATE_LIMIT_LOGIN_PER_15MIN` (5) | account (hashed) | refuse (`429`) |
 | Login, per address | `RATE_LIMIT_LOGIN_IP_PER_15MIN` (5) | client address | refuse (`429`) |
+| The second step | the same two numbers, counted apart from the password step | client address, and the account once its challenge has been checked | refuse (`429`) |
+| Reset codes | `RATE_LIMIT_LOGIN_IP_PER_15MIN` (5) | client address | refuse (`429`) |
+| Changing how one signs in | `RATE_LIMIT_LOGIN_PER_15MIN` (5), one budget for each of the four changes | user | refuse (`429`) |
 | Ingest requests | 30 / min | token or user | refuse |
 | Ingest bytes | 200 MiB / hour | token or user | refuse |
 | Reads | 120 / min | principal | allow, log an error |
@@ -247,9 +285,10 @@ and §9 records what the first run found.
 - TLS and a reverse proxy; the API and web ports bind to `127.0.0.1` only. `COOKIE_SECURE`
   defaults to `true`, so a browser will not return the refresh cookie over plain HTTP; the
   quickstart sends credentials as headers and never relies on the cookie.
-- Password reset, multi-factor authentication, session listing, per-user token revocation
-  from the API, user administration over HTTP. **Exponential login backoff is no longer on
-  this list** — it arrived before v1.0.0 and is described above.
+- A way for an administrator to **require** two-step sign-in, hardware keys, a list of one's
+  sessions, revoking somebody else's from the API, user administration over HTTP. New recovery
+  codes need the second step turned off and on again. **Two-step sign-in, password resets and
+  exponential login backoff are no longer on this list**; all three are described above.
 - Image **digest** pinning. Base images are pinned by minor tag on purpose, with the image scan as
   the compensating control; `THREAT_MODEL.md` R-10 gives the reasoning and what the scan does not cover.
   Read-only container filesystems are **no longer** on this list either — every service has
@@ -259,7 +298,8 @@ and §9 records what the first run found.
 ## Verification
 
 `backend/tests/unit/test_auth_domain.py`, `test_auth_service.py`, `test_audit_service.py`,
-`test_redis_adapters.py` (fakeredis), `test_spool.py`, `test_cli_auth.py`;
+`test_redis_adapters.py` (fakeredis), `test_spool.py`, `test_cli_auth.py`, `test_totp.py` (the
+RFC's own vectors);
 `backend/tests/security/test_rbac.py` (route enumeration and the matrix);
 `backend/tests/integration/test_auth_routes.py`, `test_ingest_routes.py`,
 `test_asset_routes.py`, `test_event_routes.py`, `test_audit_routes.py`;

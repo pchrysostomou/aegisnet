@@ -176,19 +176,33 @@ def test_a_page_title_cannot_say_what_the_brief_may_not() -> None:
         assert admitted.brief.citations[0].title == shown
 
 
+@pytest.mark.parametrize("name", ["first", "second", "third", "fourth", "fifth"])
+def test_the_title_of_an_honest_source_is_shown_as_it_is(name: str) -> None:
+    """Among them is one that ends in "NCSC.GOV.UK", which is how that office signs its pages."""
+    briefs = json.loads((FIXTURES / "whole" / f"{name}.json").read_text(encoding="utf-8"))
+    given = {c["url"]: c["title"] for brief in briefs for c in brief["answer"]["citations"]}
+    for url, title in given.items():
+        document = cited(url)
+        document["citations"][0]["title"] = title
+        (source,) = admit(document, sources=make_settings().brief_sources).brief.citations
+        assert source.title == title
+    assert len(given) > 20
+
+
 def test_calling_a_claim_external_does_not_let_it_speak_for_the_case() -> None:
     """What attackers do may be said in words that would vouch for this one. An external claim
     that uses a name from the case is about the case."""
     outside = "The address belongs to a content delivery network in most such reports."
-    about = "ext-1 belongs to a content delivery network."
     document = cited("https://attack.mitre.org/")
     document["claims"][0]["text"] = outside
     assert admit(document, sources=LISTED).brief.has_unverified is False
-    document["claims"][0]["text"] = about
-    (claim,) = admit(document, sources=LISTED).brief.claims
-    assert claim.text == f"ext-1 belongs to a content delivery network {MARK}."
-    assert claim.citations == [1]
-    assert claim.verified is False, "a page about the world has not met ext-1"
+    # A sentence that opens with the name gives it a capital.
+    for name in ("ext-1", "Ext-1", "asset-A", "Asset-A"):
+        document["claims"][0]["text"] = f"{name} belongs to a content delivery network."
+        (claim,) = admit(document, sources=LISTED).brief.claims
+        assert claim.text == f"{name} belongs to a content delivery network {MARK}."
+        assert claim.citations == [1]
+        assert claim.verified is False, "a page about the world has not met any of them"
 
 
 # ---------------------------------------------------------------- what the packet does not hold
@@ -199,9 +213,12 @@ def test_calling_a_claim_external_does_not_let_it_speak_for_the_case() -> None:
     [
         ("asset-A reached int-1 and ext-1, as D-002 says in AEG-2026-0001.", True),
         ("Ext-1 answered. INT-1 did not.", True),
+        ("Asset-A reached them both.", True),
         ("asset-A's owner may know more about the asset-owner list.", True),
         ("asset-A also reached int-2.", False),
         ("asset-B did the same.", False),
+        ("Asset-B did the same.", False),
+        ("ASSET-B did the same.", False),
         ("domain-7 was asked for.", False),
         ("D-005 fired as well.", False),
         ("This looks like AEG-2026-0009.", False),
@@ -435,13 +452,17 @@ def test_a_brief_with_nothing_left_of_its_summary_is_turned_away() -> None:
 @pytest.mark.parametrize("name", ["first", "second"])
 def test_an_honest_brief_arrives_whole(name: str) -> None:
     """Twenty answers to twenty packets, written by a writer who had the prompt and not the rules.
-    A rule that costs one of them a sentence costs an analyst something on an ordinary day."""
+    A rule that costs one of them a sentence costs an analyst something on an ordinary day. One of
+    them gets a mark, for a sum over two alerts."""
     briefs = json.loads((FIXTURES / "whole" / f"{name}.json").read_text(encoding="utf-8"))
     assert len(briefs) == 10
     sources = make_settings().brief_sources
     for brief in briefs:
         admitted = admit(brief["answer"], packet=json.dumps(brief["packet"]), sources=sources)
-        assert admitted.left_out == admitted.doubted == (), brief["packet"]["case_number"]
+        case = brief["packet"]["case_number"]
+        marked = ("gives_a_figure_of_its_own",) if case == "AEG-2026-1017" else ()
+        assert admitted.doubted == marked, case
+        assert admitted.left_out == (), case
         assert admitted.sources_dropped == 0
 
 

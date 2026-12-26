@@ -156,7 +156,8 @@ class PerplexityClient:
             ) from error
         payload = self._request_body(packet_body)
         raw = await self._post(payload, key.get_secret_value(), digest)
-        brief = self._admit(raw, packet_body, digest)
+        # The longest answer takes most of a second to read, and the API has others to serve.
+        brief = await asyncio.to_thread(self._admit, raw, packet_body, digest)
         self._cache[digest] = brief
         return BriefResult(
             brief=brief,

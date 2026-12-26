@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,9 @@ from aegisnet.adapters.perplexity import (
     PerplexityClient,
     packet_hash,
 )
+from aegisnet.adapters.perplexity import client as client_module
 from aegisnet.config import Settings
+from aegisnet.domain.briefs import admit
 from aegisnet.logging import SecretScrubber
 from tests.conftest import make_settings
 
@@ -499,6 +502,20 @@ async def test_an_uncited_claim_is_stored_and_flagged_rather_than_refused() -> N
     result = await client(ok(fixture("uncited"))).brief(PACKET)
     assert result.brief.has_unverified is True
     assert "APT-99" in result.brief.unverified[0].text
+
+
+async def test_nobody_waits_while_an_answer_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The longest answer takes most of a second to read, and one process serves everybody."""
+    readers = []
+
+    def reading(*args: Any, **kwargs: Any) -> Any:
+        readers.append(threading.get_ident())
+        return admit(*args, **kwargs)
+
+    monkeypatch.setattr(client_module, "admit", reading)
+    await client(ok(fixture("good"))).brief(PACKET)
+    assert len(readers) == 1
+    assert readers[0] != threading.get_ident()
 
 
 async def test_a_good_brief_comes_back_whole_with_its_usage() -> None:

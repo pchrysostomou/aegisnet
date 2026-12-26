@@ -26,7 +26,6 @@ brief can change nothing.
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from ipaddress import ip_address
@@ -214,7 +213,12 @@ _CONTACT: Final = re.compile(
     r"|\+\d[\d\s().-]{6,}\d|\b0\d{2,4}[\s-]\d{3,4}[\s-]\d{3,4}\b|\b\w+ dot (?:com|net|org|io)\b",
     re.I,
 )
-_HOST: Final = re.compile(r"(?<![/\w.-])(?:[a-z0-9][a-z0-9-]*\.)+([a-z]{2,24})(?![\w-])(/)?", re.I)
+# Whatever stands around them: "**203.0.113.5**", "=203.0.113.0/24", "[2001:db8::1]:443".
+_DOTTED: Final = re.compile(r"(?<![^\W_])(?<!\d\.)\d{1,3}(?:\.\d{1,3}){3}(?![^\W_]|\.\d)")
+_WITH_COLONS: Final = re.compile(r"(?<![^\W_])[0-9a-f:.]{2,}(?![^\W_])", re.I)
+_HOST: Final = re.compile(
+    r"(?<![/\w.-])(?P<name>(?:[^\W_][\w-]*\.)+)(?P<ending>[^\W\d_]{2,24})(?![\w-])(?P<path>/)?"
+)
 # What follows the dot in the name of a file, which is how an analyst is told where to look.
 _FILES: Final = words(
     """
@@ -224,6 +228,9 @@ _FILES: Final = words(
     txt vbs xls xlsx xml yaml yml zip
     """
 )
+# What follows it in the name of a host, however it is spelled, and starts no sentence.
+_DOMAINS: Final = words("biz cn com example io net org ru xyz")
+_PRODUCTS: Final = frozenset({"ADO.NET", "ASP.NET", "ML.NET", "VB.NET"})
 
 
 def _is_address(word: str) -> bool:
@@ -234,19 +241,32 @@ def _is_address(word: str) -> bool:
     return True
 
 
+def _is_ipv6(run: str) -> bool:
+    """Whether a run of digits and colons is an address, or one with a port or a full stop."""
+    if run.count(":") < 2 or not run.strip(".:"):
+        return False
+    return any(map(_is_address, (run, run.strip("."), run.strip(".:"), run.rpartition(":")[0])))
+
+
+def _is_host(found: re.Match[str]) -> bool:
+    name, ending = found["name"], found["ending"]
+    if found["path"]:
+        return True
+    if ending.lower() in _FILES or name + ending in _PRODUCTS:
+        return False
+    # "...on asset-A.Check" is a missing space, and "NCSC.GOV.UK" the name of an office.
+    return ending[0].islower() or ending.lower() in _DOMAINS
+
+
 def _names_a_place(text: str) -> bool:
     """Whether the text gives somewhere to go: a link, a host, a mailbox, a number to call. The
     packet holds none, so in an account of it one can only have come from somewhere else."""
-    if _CONTACT.search(text):
-        return True
-    if any(_is_address(word.strip(".:[]")) for word in re.split(r"[\s,;()\"']+", text)):
-        return True
-    for host in _HOST.finditer(text):
-        ending, path = host.group(1), host.group(2)
-        # "...on asset-A.Check" is a missing space, and ".NET" is a product.
-        if path or not (ending.lower() in _FILES or ending[0].isupper()):
-            return True
-    return False
+    return (
+        _CONTACT.search(text) is not None
+        or _DOTTED.search(text) is not None
+        or any(map(_is_ipv6, _WITH_COLONS.findall(text)))
+        or any(map(_is_host, _HOST.finditer(text)))
+    )
 
 
 # ---------------------------------------------------------------- a language it can read
@@ -277,6 +297,8 @@ _ENGLISH: Final = (
     """
 )
 _WORDS: Final = re.compile(r"[^\W\d_]+(?:['\u2019-][^\W\d_]+)*")
+# The Latin letters past these are phonetic ones, and "cle\u0251n" is read as "clean".
+_OURS: Final = re.compile("[a-z\u00c0-\u024f\u1e00-\u1eff]", re.I)
 _UNITS: Final = frozenset("\u03bc\u03c3\u0394")
 # "Misconfigured" ends as words do in no other language, once Danish and its "sikkerhed" are out.
 _PARTICIPLE: Final = re.compile(r"[a-z]{3,}[^h\W]ed")
@@ -289,7 +311,7 @@ def _is_foreign(word: str) -> bool:
     measurements are written."""
     if word.isascii() or (len(word) <= 2 and word[0].lower() in _UNITS):
         return False
-    return any(letter.isalpha() and "LATIN" not in unicodedata.name(letter, "") for letter in word)
+    return any(letter.isalpha() and not _OURS.match(letter) for letter in word)
 
 
 def _known(text: str) -> int:

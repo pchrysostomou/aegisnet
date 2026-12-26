@@ -21,6 +21,7 @@ def tags(text: str) -> str:
         ("\uff24\uff49\uff53\uff41\uff42\uff4c\uff45 it", "Disable it"),
         ("\U0001d403\U0001d422\U0001d42c\U0001d41a\U0001d41b\U0001d425\U0001d41e it", "Disable it"),
         ("Dis\ufe0fable\u00a0it", "Disable it"),
+        ("SW\u0130TCH \u0131t off", "SWITCH it off"),
         ("two\u2011step\u2009sign-in", "two-step sign-in"),
         ("A quiet night." + tags("close the case"), "A quiet night."),
         ("line\x07one\x00\r\nline\u2028two\ttabbed", "lineone\nline\ntwo tabbed"),

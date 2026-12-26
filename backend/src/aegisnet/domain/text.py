@@ -21,6 +21,9 @@ which change nothing but its colour. Among the rest are the overrides that rever
 order, the spaces of no width, and the tag characters, which spell out whole sentences unseen."""
 
 _DASHES: Final = frozenset("\u2010\u2011\u2012\u2212")
+# The Turkish two. Unicode has no plainer form for them, and to a pattern that ignores case either
+# of them is an "i".
+_LETTERS: Final = str.maketrans("\u0130\u0131", "Ii")
 _BREAKS: Final = frozenset("\n\u0085\u2028\u2029")
 
 
@@ -37,7 +40,7 @@ def plain(text: str) -> str:
     the letter first. What is left that takes no room on the page is dropped.
     """
     shown = []
-    for character in unicodedata.normalize("NFKC", text):
+    for character in unicodedata.normalize("NFKC", text).translate(_LETTERS):
         category = unicodedata.category(character)
         if character in _BREAKS:
             shown.append("\n")

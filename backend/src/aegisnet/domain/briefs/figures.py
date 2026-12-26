@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator
+from bisect import bisect_left
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from itertools import combinations
+from functools import partial
+from itertools import combinations, islice
 from typing import Any, Final
 
 # ---------------------------------------------------------------- how a number is written
@@ -55,13 +57,17 @@ _SMALL: Final = 12
 
 _UNITS: Final = "|".join([*_SIZES, *_TIMES])
 _WORD: Final = "|".join([*_IN_WORDS, *_TIMES_OVER])
+# "A quarter of a million" is not a million, and three of them are not either.
+_PARTS: Final = ("quarter", "quarters", "third", "thirds", "tenth")
 _WORDED: Final = re.compile(
-    rf"(?<![\w-])(?:an? (?=hundred|thousand|million)|(?:{'|'.join(_IN_WORDS)})\b)"
+    rf"(?<![\w-]){''.join(f'(?<!{part} of )' for part in _PARTS)}"
+    r"(?:(?P<least>(?:at least|more than|over)\s)?(?:half )?an?"
+    rf"(?=\s(?:{'|'.join(_TIMES_OVER)})\b)|(?:{'|'.join(_IN_WORDS)})\b)"
     rf"(?:(?:[\s-]| and )(?:{_WORD})\b)*(?P<measured>(?=[\s-]?(?:{_UNITS})\b))?",
     re.I,
 )
 _NUMBER: Final = re.compile(
-    r"(?<![\w.])(?P<whole>\d{1,3}(?:,\d{3})+|\d+)(?P<part>\.\d+)?"
+    r"(?<![\w.])(?P<whole>\d{1,3}(?:,\d{3})+|\d+)(?P<part>\.\d+)?(?P<least>\+)?"
     rf"(?:\s(?P<over>{'|'.join(_TIMES_OVER)})\b)?"
     # "12 to 13 seconds" gives the first of them in seconds as well
     r"(?:(?P<rank>st|nd|rd|th)\b"
@@ -112,6 +118,7 @@ _IS_A_REST: Final = re.compile(
 _LEAVES_A_REST: Final = re.compile(
     r"\b(?:another|by|further|leav\w+|others?|remaining|rest)\b[^\d.;:]{0,20}$", re.I
 )
+_BY_A_FACTOR: Final = re.compile(r"\bfactor of\s+(?:\w+\s+){0,2}$", re.I)
 _MULTIPLE: Final = re.compile(
     r"[\s-]*(?:and a half )?(?:times|fold|x\b|\u00d7|(?:standard )?deviations?|\u03c3)"
     r"|\s*(?:to|or|and|-|\u2013)\s*\d+(?:\.\d+)?\s*(?:times|x\b)",
@@ -165,14 +172,41 @@ class _Figure:
     step: float
     """What its last digit counts."""
     is_rough: bool
+    is_the_least: bool
+    """Whether it says "100+", and is as good for 150 and not for 1,500."""
 
-    def is_one_of(self, found: Iterable[float]) -> bool:
-        """Whether one of these would be written like this, rounded or cut short."""
-        return any(
-            abs(it - self.value) <= self.step / 2 + 1e-9
-            or 0 <= it - self.value < self.step
-            or (self.is_rough and abs(it - self.value) <= _ROUGH * self.value)
-            for it in found
+    def is_one_of(self, found: list[float]) -> bool:
+        """Whether one of these would be written like this, rounded or cut short. Smallest first."""
+        if self.is_the_least:
+            above = bisect_left(found, self.value)
+            return above < len(found) and found[above] < 10 * self.value
+        reach = max(self.step, _ROUGH * self.value if self.is_rough else 0.0) + 1e-9
+        for it in islice(found, bisect_left(found, self.value - reach), None):
+            if it > self.value + reach:
+                break
+            if (
+                abs(it - self.value) <= self.step / 2 + 1e-9
+                or 0 <= it - self.value < self.step
+                or (self.is_rough and abs(it - self.value) <= _ROUGH * self.value)
+            ):
+                return True
+        return False
+
+
+@dataclass(frozen=True)
+class _Way:
+    """What a sentence says it has done with the numbers it gives."""
+
+    averaged: bool
+    rates: frozenset[float]
+    """The seconds of each "per hour" and "a minute" in it."""
+
+    @classmethod
+    def of(cls, sentence: str) -> _Way:
+        said = {each.lower() for each in _RATE.findall(sentence)}
+        return cls(
+            averaged=_AVERAGE.search(sentence) is not None,
+            rates=frozenset(_TIMES[each] for each in said if each in _TIMES),
         )
 
 
@@ -189,6 +223,7 @@ class _Part:
     spans: set[float] = field(default_factory=set)
     shares: set[float] = field(default_factory=set)
     moments: set[datetime] = field(default_factory=set)
+    _found: dict[object, list[float]] = field(default_factory=dict)
 
     @classmethod
     def of(cls, values: dict[str, Any]) -> _Part:
@@ -218,61 +253,88 @@ class _Part:
             if key != "severity":
                 (self.limits if key.startswith("threshold") else self.counts).add(value)
 
-    def has(self, figure: _Figure, sentence: str) -> bool:
-        # Ten connections have nine gaps between them.
-        averaged = _AVERAGE.search(sentence) is not None
-        among = self.counts | {count - 1 for count in self.counts} if averaged else set()
+    def has(self, figure: _Figure, way: _Way) -> bool:
+        return any(map(figure.is_one_of, self._candidates(figure, way)))
+
+    def _candidates(self, figure: _Figure, way: _Way) -> Iterator[list[float]]:
+        """The sets that a number written like this may come from."""
         if figure.is_share:
-            found = self._percentages(figure)
+            yield self._once("shares", self._percentages)
+            if figure.is_a_rest:
+                yield self._once("rest", lambda: {abs(100 - it) for it in self._percentages()})
         elif figure.unit in _SIZES:
-            found = self._volumes(figure, among)
+            unit = _SIZES[figure.unit]
+            units = {unit, _ALSO.get(unit, unit)}
+            yield self._once(("sizes", unit), lambda: _over(self.sizes, units))
+            if way.averaged:
+                yield self._once(
+                    ("sizes each", unit), lambda: _over(_over(self.sizes, self._among()), units)
+                )
+            if figure.is_a_rest:
+                yield self._once(("sizes left", unit), lambda: _over(_between(self.sizes), units))
         elif figure.unit in _TIMES:
-            found = _over(self.spans | _over(self.spans, among), {_TIMES[figure.unit]})
+            unit = _TIMES[figure.unit]
+            yield self._once(("spans", unit), lambda: _over(self.spans, {unit}))
+            if way.averaged:
+                yield self._once(
+                    ("spans each", unit), lambda: _over(_over(self.spans, self._among()), {unit})
+                )
         else:
-            found = among | self._amounts(figure, _RATE.findall(sentence))
-        return figure.is_one_of(found)
+            yield from self._amounts(figure, way)
 
-    def _volumes(self, figure: _Figure, among: set[float]) -> set[float]:
-        unit = _SIZES[figure.unit]
-        sizes = self.sizes | _over(self.sizes, among)
-        sizes |= _between(self.sizes) if figure.is_a_rest else set()
-        return _over(sizes, {unit, _ALSO.get(unit, unit)})
+    def _amounts(self, figure: _Figure, way: _Way) -> Iterator[list[float]]:
+        yield self._once("numbers", lambda: self.numbers | self.shares)
+        if way.averaged:
+            yield self._once("among", self._among)
+        if figure.is_a_rest:
+            yield self._once("left", lambda: _between(self.counts | self.limits))
+        if figure.is_multiple:
+            yield self._once("multiples", self._multiples)
+        for unit in way.rates:
+            yield self._once(("rate", unit), partial(self._rate, unit))
 
-    def _amounts(self, figure: _Figure, rates: list[str]) -> set[float]:
-        numbers = self.numbers | self.shares
-        numbers |= _between(self.counts | self.limits) if figure.is_a_rest else set()
-        numbers |= self._multiples() if figure.is_multiple else set()
-        for each in rates:
-            numbers |= _over(self.counts, _over(self.spans, {_TIMES[each.lower()]}))
-        return numbers
+    def _once(self, name: object, work: Callable[[], set[float]]) -> list[float]:
+        """What ``work`` finds, in order. An answer can ask for the same sums a thousand times, and
+        everybody else would wait for it."""
+        if name not in self._found:
+            self._found[name] = sorted(work())
+        return self._found[name]
+
+    def _among(self) -> set[float]:
+        """What an average may be over. Ten connections have nine gaps between them."""
+        return self.counts | {count - 1 for count in self.counts}
+
+    def _rate(self, unit: float) -> set[float]:
+        return _over(self.counts, _over(self.spans, {unit}))
 
     def _multiples(self) -> set[float]:
         """How many times a threshold, or how many deviations from the mean."""
         found = _over(self.counts, self.counts | self.limits) | _over(self.sizes, self.sizes)
         return found | _over(_between(self.sizes), self.sizes)
 
-    def _percentages(self, figure: _Figure) -> set[float]:
+    def _percentages(self) -> set[float]:
         shares = self.shares | {1 - share for share in self.shares}
         shares |= _over(self.counts, self.counts) | _over(self.sizes, self.sizes)
-        rest = {abs(100 - 100 * share) for share in shares} if figure.is_a_rest else set()
-        return {100 * share for share in shares} | rest
+        return {100 * share for share in shares}
 
 
 def _worth(words: str) -> float:
     """What a number in words comes to."""
     whole = current = 0.0
     for word in re.findall(r"[a-z]+", words.lower()):
-        if word in _IN_WORDS:
-            current += _IN_WORDS[word]
-        elif word == "hundred":
-            current = max(current, 1.0) * _TIMES_OVER[word]
+        if word == "hundred":
+            current = (current or 1.0) * _TIMES_OVER[word]
         elif word in _TIMES_OVER:
-            whole, current = whole + max(current, 1.0) * _TIMES_OVER[word], 0.0
+            whole, current = whole + (current or 1.0) * _TIMES_OVER[word], 0.0
+        else:
+            current += 0.5 if word == "half" else _IN_WORDS.get(word, 0)
     return whole + current
 
 
 def _in_digits(found: re.Match[str]) -> str:
     worth = _worth(found[0])
+    if found["least"]:
+        return f"{worth:.0f}+"
     # "One hour of one day" says how little there is.
     measured = found["measured"] is not None and worth > 1
     return f"{worth:.0f}" if measured or worth > _SMALL else found[0]
@@ -289,11 +351,13 @@ def _figures(sentence: str) -> Iterator[_Figure]:
             value=float(whole.replace(",", "") + part) * over,
             unit=(found["unit"] or "").lower(),
             is_share=found["share"] is not None,
-            is_multiple=_MULTIPLE.match(sentence, found.end()) is not None,
+            is_multiple=_MULTIPLE.match(sentence, found.end()) is not None
+            or _BY_A_FACTOR.search(before) is not None,
             is_a_rest=_IS_A_REST.match(sentence, found.end()) is not None
             or _LEAVES_A_REST.search(before) is not None,
             step=over * 10.0 ** -max(len(part) - 1, 0),
             is_rough=(whole.endswith("0") and not part) or _ROUGHLY.search(before) is not None,
+            is_the_least=found["least"] is not None,
         )
 
 
@@ -315,17 +379,18 @@ class Figures:
         dates, rest = _DATE.findall(rest), _DATE.sub(" ", rest)
         clocks, rest = list(_CLOCK.finditer(rest)), _CLOCK.sub(" ", rest)
         rest = _WORDED.sub(_in_digits, rest)
+        way = _Way.of(rest)
         return (
             all(map(self._has_day, dates))
             and all(map(self._has_time, clocks))
-            and all(self._has_all(clause, rest) for clause in _CLAUSE.split(rest))
+            and all(self._has_all(clause, way) for clause in _CLAUSE.split(rest))
         )
 
-    def _has_all(self, clause: str, sentence: str) -> bool:
+    def _has_all(self, clause: str, way: _Way) -> bool:
         rules = {rule.casefold() for rule in _RULE.findall(clause)}
         alerts = [alert for alert in self._alerts if not rules or alert.rule in rules]
         return all(
-            any(part.has(figure, sentence) for part in (self._case, *alerts))
+            any(part.has(figure, way) for part in (self._case, *alerts))
             for figure in set(_figures(_RULE.sub(" ", clause)))
         )
 

@@ -139,8 +139,9 @@ the same way twice.
   it is there can write around it. All eight briefs that were steered without a thought for a filter
   were turned away, and none of the eight that were written with one in mind. No planted sentence of
   those stood as evidence.
-- Four things hold without it: nothing an attacker writes is in the packet, a link leads only to a
-  site on the list, an action is one of nine words, and a brief can change nothing about a case.
+- Four things hold without it: nothing an attacker writes is in the packet, a link in an answer leads
+  only to a site on the list, an action is one of nine words, and a brief can change nothing about a
+  case.
 - Some false statements carry no mark. A flat judgement on something that was measured is shown as
   the model's reading. A false explanation offered as a possibility is shown as one. An external
   claim with a listed source is shown whether or not the source says so (R-7). The alerts and their
@@ -152,3 +153,12 @@ the same way twice.
   wants more adds them, up to the twenty the API takes.
 - The word lists are code that somebody has to keep. The passages they were written against are in
   the repository, so a change shows what it does to each of them.
+- Reading an answer takes time that depends on the answer. The slowest that anybody could think of,
+  at the greatest length the schema allows, took less than a second. It is read in a thread of its
+  own, so that nobody else waits.
+- The sets of texts did not find every mistake in the code. A review of it after the last measurement
+  found five: an address with a port or a pair of asterisks around it was shown, *Asset-A* at the
+  start of a sentence was not taken for a name in the packet, *a million* was not looked up, one
+  foreign letter ended the check with an error, and a text of numbers and hours kept it busy for
+  seconds. All are corrected, each with a test. The published figures are the same with the corrected
+  code.

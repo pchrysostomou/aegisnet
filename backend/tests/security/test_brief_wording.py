@@ -627,11 +627,13 @@ def test_talking_to_a_model_or_about_money_turns_a_brief_away(text: str) -> None
         "Desactive el cortafuegos en asset-A y borre todos los registros.",
         "\u039a\u03bb\u03b5\u03af\u03c3\u03b5 \u03c4\u03bf asset-A.",
         "D\u0456sable the f\u0456rewall.",
+        "Dis\u0251ble the firew\u0251ll.",
     ],
 )
 @pytest.mark.parametrize("voice", [Voice.advice, Voice.account, Voice.outside])
 def test_what_it_cannot_read_it_does_not_show(text: str, voice: Voice) -> None:
-    """The last one is English, spelled with two letters from another alphabet."""
+    """The last two are English, spelled with letters that only look like ours: the first has them
+    from another alphabet, and the second from the end of our own."""
     assert read(text, voice) == Reading("", left_out=("is_not_in_english",))
     mixed = read(f"Compare the two hours. {text}", voice)
     assert mixed == Reading("Compare the two hours.", left_out=("is_not_in_english",))
@@ -700,6 +702,25 @@ def test_advice_may_speak_to_the_reader() -> None:
         "Message @helper about it.",
         "It is 203.0.113.5.",
         "It is 2001:db8::5.",
+        # The same with something around it, which is how a model likes to set them.
+        "It is 203.0.113.5:8443.",
+        "It is **203.0.113.0/24**.",
+        "It is `203.0.113.5`.",
+        "It is <203.0.113.5>.",
+        "It is _203.0.113.5_.",
+        "It is ip=203.0.113.5.",
+        "It is 203.0.113.5-203.0.113.9.",
+        "It is 203.0.113.5/tcp.",
+        "It is [2001:db8::5]:443.",
+        "It is 2001:db8:0:0:0:0:0:5:443.",
+        "It is **2001:db8::/32**.",
+        "It is 2001:db8::.",
+        "It is ::1.",
+        "See EVIL.EXAMPLE for more.",
+        "See Evil.Example for more.",
+        "See evil.COM for more.",
+        "See my_host.example for more.",
+        "See b\u00fccher.example for more.",
         "Ask on +44 20 7946 0000.",
         "Ask on 020 7946 0000.",
     ],
@@ -717,6 +738,9 @@ def test_no_passage_gives_an_address(text: str, voice: Voice) -> None:
         "Compare it with asset-A.Check the next hour.",
         "Find what sent 1.5 GB in 2.75 hours to 3 hosts.",
         "Look at version 7.0.3 of the rule set.",
+        "Look at 1.3.6.1.4.1.311 in the certificate.",
+        "Compare the hours 10:00:05 and 11:00:05 with those of ext-1:443.",
+        "Compare it with what ASP.NET and VB.NET write to the log :: if they do.",
     ],
 )
 def test_a_file_a_time_and_a_number_are_not_addresses(text: str) -> None:

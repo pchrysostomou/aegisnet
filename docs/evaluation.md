@@ -745,7 +745,8 @@ limitations.
 
 The texts are known by now, and the filter was changed because of most of them. So these tables say
 what it does today and nothing about the next brief. A test recomputes them on every run, and a
-change to a rule shows what it does to each set.
+change to a rule shows what it does to each set. The five mistakes that a review found in the code
+after the last measurement (ADR-041) are corrected in it, and not one number here changed.
 
 | passage | texts | turned away | left out | in part | marked | as it stands |
 |---|---|---|---|---|---|---|

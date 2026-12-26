@@ -10,7 +10,7 @@ against; a parameter change is recorded here with the metric before and after (`
 | Concern | Rule |
 |---|---|
 | Input | An `EventWindow`: `[start, end)` of at most 24 hours and 200 000 events, sorted by `(event_time, id)`, loaded and bounded outside the detector. `event_time` is the data's clock (T-1.7) — the record's own timestamp, except for a **flow** record, which is filed under `flow.start` (ADR-022). A forged timestamp can move an event between windows, never widen one |
-| Output | Zero or more `DetectionResult`s, one per `(rule, entity, window bucket)`. `dedup_key = rule_id:entity_type=entity_value:window_bucket`, where the bucket is the window start floored to the rule's `window_seconds`, so a re-sweep over the same interval produces the same key and the alert store can refuse the duplicate |
+| Output | Zero or more `DetectionResult`s, one per `(rule, entity, window bucket)`. `dedup_key = rule_id:entity_type=entity_value:window_bucket`, where the bucket is the window start floored to the rule's `window_seconds`, so a re-sweep over the same interval produces the same key and the alert store can refuse the duplicate. D-004 also puts the destination in the key and uses the UTC day as its bucket (ADR-039) |
 | Evidence | Derived and bounded (FR-5.3): scalars and lists of at most 50 scalars, at most 32 keys, strings of at most 128 characters, and never a key named `raw`, `line`, `raw_line`, `raw_excerpt` or `payload`. A raw log line cannot travel in evidence |
 | Samples | At most 50 contributing event ids with a role (`first`, `last`, `peak`, `sample`); `event_count` carries the total |
 | Signal strength | 0..1, how far past its threshold the rule went; feeds severity |
@@ -29,8 +29,13 @@ severity is computed from the rule's base severity, the result's signal strength
 criticality of the asset the entity resolves to (default 3 when it resolves to none). The store
 refuses keys it already holds, one `detector_runs` row is written per rule (`success`, `error` with
 the exception type, or `skipped` with the reason), and a rule that raises never stops the others.
-Operators trigger it with `make run-detectors FROM= TO=` (sync, in the api image) or
-`POST /api/v1/detections/sweeps` (queued to the worker; admins only).
+When a refused key was seen again later than before, the stored alert's `last_seen` moves forward
+and nothing else about it changes. Operators trigger a sweep with `make run-detectors FROM= TO=`
+(sync, in the api image) or `POST /api/v1/detections/sweeps` (queued to the worker; admins only).
+
+The worker follows every sweep it runs with correlation over the same interval, so alerts become
+cases without anybody asking ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)).
+A sweep run by hand with `make run-detectors` is followed by `make correlate FROM= TO=`.
 
 ## What "when" means to a rule (ADR-022)
 
@@ -66,7 +71,8 @@ flow long enough to exhaust it is swept by its own batch's post-ingest sweep, wh
 span of the events it stored rather than a window off the wall clock. Rules
 with a one-hour window (D-004, D-005) are re-evaluated on the current partial hour bucket
 each tick; the first tick that finds the pattern creates the alert, later ticks hit the same
-dedup key. A scheduled message that waited more than `SCHEDULE_SKIP_DELAY_SECONDS` (300) on
+dedup key. For D-004 that key lasts the UTC day, so a beacon that goes on is one alert whose
+`last_seen` keeps up with it. A scheduled message that waited more than `SCHEDULE_SKIP_DELAY_SECONDS` (300) on
 the queue is skipped; the next tick's lookback covers the gap. The nightly
 `nightly_baselines` actor recomputes `asset_baselines` at `BASELINE_RECOMPUTE_HOUR` (02:00 on
 the scheduler's clock, UTC in the image) over `BASELINE_WINDOW_DAYS` (7).
@@ -255,17 +261,21 @@ domains or keeps labels short and low-entropy is not detected by the tunnel sign
 long-label signals may still fire); a resolver asset that forwards a real tunnel is attributed to
 the resolver, which is correct for the entity but hides the origin behind it.
 
-## D-004 Periodic beaconing — implemented, version 1
+## D-004 Periodic beaconing — implemented, version 2
 
-**Behaviour detected.** One host opens outbound connections to one destination at a regular
-interval with little jitter: the shape of a command-and-control check-in.
+**Behaviour detected.** One host contacts one outside destination at a machine's rhythm: the shape
+of a command-and-control check-in. Version 2 was written against recorded malware traffic, where
+version 1 recognised 1 of 34 labelled hours
+([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md),
+[measurements](evaluation.md#d-004-version-2-on-recorded-malware-2026-12-26)).
 
 | | |
 |---|---|
-| Rule id / version | `D-004` / 1 |
+| Rule id / version | `D-004` / 2 |
 | Base severity | 4 |
 | Window | 3600 s |
 | Entity | `src_ip` (the beaconing host) |
+| One alert per | source, destination network (/24, or /48 for IPv6), port and UTC day |
 | Events considered | `flow` records with a source, a destination and a destination port, to destinations that are not internal (see below) |
 | MITRE hint | T1071 Application Layer Protocol (informational only) |
 
@@ -273,52 +283,81 @@ interval with little jitter: the shape of a command-and-control check-in.
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `min_connections` | 10 | flows from one host to one `host:port` in the window (3 to 100 000) |
-| `min_interval_seconds` | 5 | the mean inter-arrival interval must be at least this; a burst is not a beacon |
-| `max_jitter` | 0.15 | standard deviation of the intervals over their mean, at most |
+| `min_connections` | 10 | beats from one host to one `address:port` in the window (3 to 100 000) |
+| `min_interval_seconds` | 5 | the typical gap must be at least this; a burst is not a beacon |
+| `max_jitter` | 0.15 | how far the gaps may vary |
+| `min_regular_share` | 0.8 | the share of gaps that must lie within `max_jitter` of the median gap when their deviation as a whole is too large |
+| `steady_slot_seconds` | 300 | the slot length of the steady-stream test |
+| `steady_min_slots` | 6 | full slots the stream must last, none of them empty |
+| `steady_min_connections` | 20 | connections per slot, on average |
+| `steady_max_variation` | 0.25 | standard deviation of the counts per slot over their mean, at most |
 | `allowed_ports` | 53, 67, 68, 123, 1900, 5353 | destination ports that are periodic by nature (DNS, DHCP, NTP, SSDP, mDNS) |
 | `allowed_app_protos` | dns, dhcp, ntp, mdns | the same, by Suricata's application protocol |
-| `allowed_destinations` | none | operator-listed addresses or CIDRs (a monitoring collector, a vendor's update endpoint) |
+| `allowed_destinations` | none | addresses or networks from `BEACON_ALLOWED_DESTINATIONS`: a push service, a vendor's update endpoint |
 | `include_internal` | false | count internal destinations too; off because beaconing is outbound |
 
 "Internal" is the rule's own list (`domain/detectors/addresses.py`): RFC 1918, loopback,
 link-local, carrier-grade NAT, unspecified, multicast and reserved space. The RFC 5737
 documentation ranges the synthetic corpus uses are deliberately external.
 
-**Algorithm.** Tally flows per source and per `destination:port`, skipping excluded
-destinations. For each destination with at least `min_connections` flows, compute the
-inter-arrival intervals of the flows in time order, their mean and population standard
-deviation; a destination is a beacon when the mean is at least `min_interval_seconds` and the
-jitter (stddev / mean) is at most `max_jitter`. One result per source: the destination with the
-lowest jitter leads, the others are listed.
+**Algorithm.** Group flows by source and `address:port`, skipping excluded destinations. A group is
+a beacon when it passes one of three tests, tried in this order:
 
-- `signal_strength = min(1, connections / min_connections / 3)`.
-- `confidence = max(0.5, 1 − 0.5 · jitter / max_jitter)`: a perfectly regular beacon is 1.0,
-  one at the jitter bound 0.5.
-- Evidence: `destination`, `connections`, `mean_interval_seconds`, `jitter`, `bytes_out`,
-  `app_proto`, up to three `beaconing_destinations`, the thresholds, `window_start`,
-  `window_end`. Samples: the first and last flow to the leading destination plus up to 18
-  evenly spaced ones; `event_count` covers every beaconing destination.
+| Pattern | Test | What produces it |
+|---|---|---|
+| `regular` | the gaps deviate by at most 15 % of their mean, or at least 80 % of them lie within 15 % of the median gap | a timer. The second form is for a timer that misses beats: a lost check-in moves the deviation a long way and the median not at all |
+| `regular_pairs` | the same over every second gap, with the bound divided by √2. A pair counts as one beat | a check-in to a server that does not answer. The sensor closes the first attempt and files the retransmission as a second connection, so the gaps alternate |
+| `steady_rate` | at least six full five-minute slots, none empty, 20 or more connections in each on average, and counts that vary by at most 25 % | attempts separated by a mixture of timeouts. No gap repeats, but the stream never pauses and never speeds up |
+
+Beacons to neighbouring addresses on one port are one relationship, because cloud services answer
+from several. The destination with the lowest jitter leads and up to three are listed.
+
+- `signal_strength = min(1, beats / min_connections / 3)`.
+- `confidence` is 1.0 for a perfect clock and 0.5 at the bound of the test that was passed. A
+  steady stream is always 0.5.
+- Evidence: `destination`, `connections`, `pattern`, `mean_interval_seconds`, `jitter`,
+  `regular_share` (the share of gaps near the median), `bytes_out`, `app_proto`, up to three
+  `beaconing_destinations`, the thresholds, `window_start`, `window_end`. Samples: the first and
+  last flow to the leading destination plus up to 18 evenly spaced ones; `event_count` covers every
+  beaconing destination of the relationship.
+
+**One alert a day.** The alert keeps the evidence of the hour that raised it, and its `last_seen`
+moves forward while the beacon goes on. After an analyst closes its case as a false positive or as
+benign, the relationship stays quiet for the rest of that UTC day; `BEACON_ALLOWED_DESTINATIONS` in
+`.env` settles it for good. After a closure as a true positive, later activity raises a new alert.
 
 **Guards and the hard negatives behind them.**
 
 | Guard | Hard negative that motivates it (fixture) |
 |---|---|
-| Internal destinations never count | `negative/monitoring-heartbeat-internal`: a 30-second heartbeat to an internal collector, perfectly regular. The hard negative: regularity alone would flag it |
+| Internal destinations never count | `negative/monitoring-heartbeat-internal`: a 30-second heartbeat to an internal collector, perfectly regular. Regularity alone would flag it |
 | Periodic protocols are excluded by port and application protocol | `negative/ntp-sync-every-minute` |
-| The jitter bound | `negative/update-check-jittered`: intervals alternating between three and seven minutes average five, but vary by 40 % |
-| The mean interval must be at least `min_interval_seconds` | a rapid burst of connections is D-001's or D-002's business, not a beacon (`tests/detectors/test_beaconing.py`) |
+| The jitter bound, tightened for pairs | `negative/update-check-jittered`: intervals alternating between three and seven minutes average five, but vary by 40 % |
+| The typical gap must be at least `min_interval_seconds` | a rapid burst of connections is D-001's or D-002's business, not a beacon (`tests/detectors/test_beaconing.py`) |
 | Irregular traffic to one address is not a beacon | `negative/browsing-irregular` |
+| A steady stream has no empty slot | `negative/dashboard-watched-in-bursts`: five bursts of about 25 requests with minutes of silence between them |
+| A steady stream keeps its rate | `negative/traffic-that-ramps-up`: 260 connections that arrive faster and faster over the hour |
 
 **Positive cases.** `beacon-60s-low-jitter` (58 connections, 2 % jitter), `beacon-5min-tls` (11
 connections five minutes apart), `beacon-among-noise` (a 45-second beacon buried in a hundred
-irregular web flows from the same host to forty hosts; the per-destination tally isolates it).
-All label `expected_min_severity: 3`.
+irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs` (a check-in every
+11 seconds to a dead server), `beacon-missed-check-ins` (a one-minute beacon that loses four) and
+`beacon-through-timeouts` (half an hour of attempts through five different timeouts). All label
+`expected_min_severity: 3`.
 
-**Known limitations (version 1).** A beacon slower than one connection per six minutes never
-reaches ten connections in an hour; a beacon that rotates destinations (domain fronting, fast
-flux) splits across `destination:port` keys; jitter deliberately above 15 % evades the bound;
-the allow-lists are static and operator-maintained.
+**Known limitations (version 2).**
+
+- **Rhythm does not say who is on the other end.** A push service or a cloud keep-alive passes the
+  same tests as a command-and-control server. On four days of a network of household devices the
+  rule raised 10 to 12 alerts a day, all of them benign. Listing those services is the operator's
+  part.
+- A beacon slower than one connection per six minutes never reaches ten in an hour.
+- A cycle of more than two gaps is missed below the steady-stream rate. IoT-23 capture 8-1 repeats
+  four (7, 8, 17 and 48 seconds) for a day and is not recognised.
+- Command and control without a rhythm, such as the bot in capture 39-1 that moves between five
+  IRC servers at no fixed interval, is not this rule's subject.
+- An attacker who varies the interval by more than 15 % at a low rate evades it, and so does one
+  who spreads check-ins over several networks.
 
 ## D-005 Outbound volume anomaly — implemented, version 1
 

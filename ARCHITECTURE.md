@@ -180,6 +180,7 @@ with the finished batch. Ingesting the same lines twice stores nothing the secon
 reports every line as a duplicate. An admin's `POST /api/v1/detections/sweeps` queues
 `run_detectors` the same way an upload queues `import_upload`: the worker loads the interval once,
 runs every rule, and writes alerts under a unique dedup key and one `detector_runs` row per rule.
+It then correlates the same interval, so the alerts are filed into cases before the message is done.
 
 ### How a request is handled
 

@@ -42,3 +42,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-036](ADR-036-two-bounds-that-live-inside-the-application.md) | Two bounds that live inside the application |
 | [ADR-037](ADR-037-the-last-three-rows-are-about-the-deployment.md) | The last three rows are about the deployment |
 | [ADR-038](ADR-038-the-security-tab-said-two-things-and-both-were-wrong.md) | The Security tab said two things and both were wrong |
+| [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) | Real command and control does not keep perfect time |

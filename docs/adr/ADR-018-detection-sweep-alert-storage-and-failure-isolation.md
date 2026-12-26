@@ -25,7 +25,9 @@ M2, ARCHITECTURE §7).
 3. **Dedup is a UNIQUE constraint, not application logic.** `alerts.dedup_key` is unique and
    `SqlAlertStore.create_many` inserts with `ON CONFLICT DO NOTHING`, returning only what was
    created; the sampled `alert_events` and `alert_assets` are written for created rows only. The
-   original alert and its links are never touched by a re-sweep.
+   original alert and its links are never touched by a re-sweep. *(Amended by
+   [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md): `last_seen` may move
+   forward, and nothing else.)*
 4. **Severity is computed in the service, with the inventory.** A `src_ip`/`dest_ip` entity is
    resolved through the asset inventory; the asset's criticality feeds `severity.score` and the
    asset is linked with the matching role. Unresolved addresses get the default criticality and the

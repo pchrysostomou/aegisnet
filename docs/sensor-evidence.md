@@ -6,7 +6,9 @@ Open an incident and select its rule ID in **Alerts in this case**. Each group o
 
 In **Alerts in this case**, D-004 alerts with the same source IP and recorded primary destination IP and port share one expandable row. The summary shows how many alerts occurred, the highest individual alert severity and the time range across those alerts. Open the row to see every member’s event count and times, then select a rule link to inspect its sensor samples.
 
-The alert detail shows the primary destination, connection count and mean interval. It lists additional recorded destinations separately. A secondary destination can qualify in the same alert. Grouping it under the primary destination keeps each alert in one row. A different port, a different case or a missing primary endpoint keeps the alerts separate.
+D-004 raises one alert per source, destination network and port each UTC day, and moves its *last seen* time forward while the connections go on. Several alerts for one destination therefore mean several days, or alerts stored by version 1 of the rule, which raised one an hour.
+
+The alert detail shows the primary destination, connection count, mean interval, the rhythm that was recognised, the hour it was measured over and the last contact. It lists additional recorded destinations separately. A secondary destination can qualify in the same alert. Grouping it under the primary destination keeps each alert in one row. A different port, a different case or a missing primary endpoint keeps the alerts separate.
 
 ## Import native logs
 

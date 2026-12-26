@@ -61,27 +61,31 @@ All nine conditions were met. The evidence for each one is in the
   baseline ([evaluation](evaluation.md) §9).
 - **Independent benign traffic.** The database path and the offline evaluator measured the same
   126,661 training and 63,917 held-out EVE events. D-005 judged 180 client-hours, abstained on
-  four and raised no false alerts; D-004 raised 50. A separate two-sensor lab capture matched all
-  60 flows and 12 DNS requests ([sensor evidence](sensor-evidence.md)).
+  four and raised no false alerts; version 1 of D-004 raised 50. A separate two-sensor lab capture
+  matched all 60 flows and 12 DNS requests ([sensor evidence](sensor-evidence.md)).
+- **D-004 on real malware.** Version 1 recognised 1 of 34 labelled hours of command-and-control
+  contact in three public captures. Version 2 was designed on those and judged on fourteen others it
+  had never seen: 55 of 212 hours, where version 1 recognised none. On two further days of benign
+  traffic its alerts fell from 160 to 21, because it raises one per relationship and day; counted
+  alike it is no more selective
+  ([evaluation](evaluation.md#d-004-version-2-on-recorded-malware-2026-12-26)).
 - **The analyst view.** A viewer opened all 11 cases and all 51 evidence pages from the held-out
   capture, and six groups condensed 43 alerts into expandable rows
   ([evaluation](evaluation.md#reviewing-repeated-alerts-in-v21)).
-- **A stricter D-004 threshold** was compared with the shipped one and not adopted
-  ([evaluation](evaluation.md#independent-d-004-threshold-comparison)).
 - **Rate limits** were measured under concurrency, including the fixed-window edge at exactly
   twice the limit ([evaluation](evaluation.md) §10). A workflow re-runs the seven load tests
   against a fresh stack every week and after any change to the suite.
 
 ## What was not measured, and other limits
 
-- **Real-attack recall and cross-network accuracy.** Every positive case is synthetic or scripted
-  in the lab, and recall on real attacks needs independently labelled positives. Nor can the
-  benign holdout show whether a change to D-004 would cut false alerts without losing detections.
+- **Real attacks, for every rule but D-004.** The other four have only met synthetic cases and
+  traffic scripted in the lab. D-004 has met one kind of real attack, Internet-of-Things malware
+  calling home, and misses about three hours out of four. No rule has run on a live network.
 - **Synthetic data shows that a rule matches its specification**, not that the specification
   matches a sensor. Only the lab can show that, and it has to be re-run for every new rule.
-- **Beaconing on legitimate periodic traffic.** D-004 suppresses well-known periodic services,
-  internal destinations and ranges the operator lists. Whether those defaults suit a real network
-  is unmeasured.
+- **Beaconing on legitimate periodic traffic.** A push service keeps time as well as malware does.
+  On a network of household devices D-004 raises 10 to 12 benign alerts a day until the operator
+  lists those services in `BEACON_ALLOWED_DESTINATIONS`.
 - **Indirect prompt injection** through log content is contained, not eliminated
   ([`THREAT_MODEL.md`](../THREAT_MODEL.md) R-3).
 - **A requested brief still sends metadata**, redacted but not zero. Briefs are opt-in per
@@ -98,6 +102,10 @@ All nine conditions were met. The evidence for each one is in the
 
 ## Maintenance after release
 
+- **2026-12-26.** D-004 was rebuilt against recorded malware
+  ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)), alerts are filed
+  into cases after every sweep instead of on request, and a case that grows no longer loses its
+  severity.
 - **2026-11-29.** An audited `unlock-user` command recovers a locked account, and the Load tests
   workflow builds a fresh stack with fresh credentials every week. The image pinning review and
   the decision to accept upstream findings in the datastore images are recorded in R-10.

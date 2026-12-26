@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ACCESS_COOKIE, CHALLENGE_COOKIE, SESSION_COOKIE } from "@/lib/session";
+
+const jar = vi.hoisted(() => {
+  const held = new Map<string, string>();
+  return {
+    held,
+    get: (name: string) => (held.has(name) ? { value: held.get(name) } : undefined),
+    set: (name: string, value: string) => held.set(name, value),
+    delete: (name: string) => held.delete(name),
+  };
+});
+vi.mock("next/headers", () => ({ cookies: () => Promise.resolve(jar) }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
+}));
+
+import { start } from "./state";
+
+const { signIn } = await import("./actions");
+
+const CREDENTIALS = { step: "password", email: "ana@example.test", password: "correct horse" };
+const TOKENS = { access_token: "access", token_type: "bearer", expires_in: 900 };
+
+function form(fields: Record<string, string>): FormData {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  return data;
+}
+
+/** The API's next answer, as it would arrive. */
+function answer(status: number, body: unknown, cookie?: string) {
+  const headers = new Headers({ "content-type": "application/json" });
+  if (cookie) headers.append("set-cookie", cookie);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify(body), { status, headers }));
+}
+const refuse = (status: number, code: string) =>
+  answer(status, { error: { code, message: "", correlation_id: null, details: [] } });
+const sent = () => JSON.parse(vi.mocked(fetch).mock.lastCall?.[1]?.body as string) as unknown;
+
+beforeEach(() => {
+  jar.held.clear();
+  vi.stubGlobal("fetch", vi.fn());
+});
+
+describe("signing in with a password alone", () => {
+  it("writes the session and goes where the analyst was heading, if this app has such a place", async () => {
+    for (const [next, to] of [
+      ["/assets", "/assets"],
+      ["//evil.test", "/incidents"],
+    ]) {
+      answer(200, TOKENS, "aegisnet_refresh=refresh; HttpOnly");
+      await expect(signIn(start, form({ ...CREDENTIALS, next }))).rejects.toThrow(`redirect ${to}`);
+      expect(Object.fromEntries(jar.held)).toEqual({
+        [ACCESS_COOKIE]: "access",
+        [SESSION_COOKIE]: "refresh",
+      });
+    }
+  });
+
+  it("says the same for a wrong password, an unknown account and a locked one (T-2.1)", async () => {
+    refuse(401, "invalid_credentials");
+    const state = await signIn(start, form(CREDENTIALS));
+    expect(state).toEqual({ step: "password", error: "Those credentials were not accepted." });
+    refuse(429, "rate_limited");
+    expect((await signIn(start, form(CREDENTIALS))).error).toContain("Too many attempts");
+    expect(jar.held.size).toBe(0);
+  });
+});
+
+describe("signing in with a second step", () => {
+  const code = (value: string) => form({ step: "code", code: value, next: "/audit" });
+
+  async function givePassword() {
+    answer(200, { mfa_required: true, challenge: "signed.challenge", expires_in: 300 });
+    return signIn(start, form(CREDENTIALS));
+  }
+
+  it("keeps the challenge in a cookie and signs nobody in yet", async () => {
+    expect(await givePassword()).toEqual({ step: "code", error: null });
+    expect([...jar.held.keys()]).toEqual([CHALLENGE_COOKIE]);
+  });
+
+  it("trades the challenge and a code for a session", async () => {
+    const state = await givePassword();
+    answer(200, TOKENS, "aegisnet_refresh=refresh; HttpOnly");
+    await expect(signIn(state, code(" 123456 "))).rejects.toThrow("redirect /audit");
+    expect(sent()).toEqual({ challenge: "signed.challenge", code: "123456" });
+    expect([...jar.held.keys()]).toEqual([ACCESS_COOKIE, SESSION_COOKIE]);
+  });
+
+  it("lets somebody try the next code after a wrong one", async () => {
+    const state = await givePassword();
+    refuse(401, "invalid_credentials");
+    const after = await signIn(state, code("000000"));
+    expect(after.step).toBe("code");
+    expect(after.error).toContain("works once");
+    expect(jar.held.has(CHALLENGE_COOKIE)).toBe(true);
+  });
+
+  it("goes back to the password when the challenge is no longer good", async () => {
+    const state = await givePassword();
+    refuse(401, "challenge_expired");
+    expect((await signIn(state, code("123456"))).step).toBe("password");
+    expect(jar.held.size).toBe(0);
+
+    vi.mocked(fetch).mockClear();
+    expect((await signIn(state, code("123456"))).step).toBe("password");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+it("an unreachable API is not reported as a wrong password", async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError("fetch failed"));
+  expect((await signIn(start, form(CREDENTIALS))).error).toContain("could not be reached");
+});

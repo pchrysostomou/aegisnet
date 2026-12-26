@@ -13,7 +13,7 @@
 export const QUEUE = "/incidents";
 
 /** The other pages a sign-in may land on. Fixed strings, compared exactly. */
-const SECTIONS = ["/incidents", "/assets", "/audit"] as const;
+const SECTIONS = ["/incidents", "/assets", "/audit", "/account"] as const;
 
 const CASE_PATH =
   /^\/incidents\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;

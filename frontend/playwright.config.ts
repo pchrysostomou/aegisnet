@@ -27,7 +27,7 @@ export default defineConfig({
     {
       name: "analyst",
       testMatch: /\.(spec)\.ts/,
-      testIgnore: /(viewer\.spec|screenshots\.spec|\.setup)\./,
+      testIgnore: /(viewer\.spec|account\.spec|screenshots\.spec|\.setup)\./,
       dependencies: ["setup:analyst"],
       use: {
         ...devices["Desktop Chrome"],
@@ -39,6 +39,12 @@ export default defineConfig({
       testMatch: /screenshots\.spec\.ts/,
       dependencies: ["setup:analyst"],
       use: { ...devices["Desktop Chrome"], storageState: "playwright/.auth/analyst.json" },
+    },
+    {
+      // Signs in by itself, as an account of its own: it changes the password it signs in with.
+      name: "account",
+      testMatch: /account\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "viewer",

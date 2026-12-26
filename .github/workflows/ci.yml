@@ -379,8 +379,12 @@ jobs:
       - name: Enable the pnpm version pinned in package.json
         run: corepack enable
 
-      - name: Generate a throwaway .env
-        run: python3 infra/scripts/bootstrap_env.py
+      # Every browser here reaches the API through the web container, so all of the suite's
+      # sign-ins draw on one per-address budget (R-9). The per-account budget keeps its default.
+      - name: Generate a throwaway .env, with room for the suite's sign-ins
+        run: |
+          python3 infra/scripts/bootstrap_env.py
+          sed -i 's/^RATE_LIMIT_LOGIN_IP_PER_15MIN=.*/RATE_LIMIT_LOGIN_IP_PER_15MIN=50/' .env
 
       - name: Build and start every service
         env:
@@ -393,7 +397,7 @@ jobs:
       - name: Load the multi-stage scenario so there are cases to look at
         run: make demo-scenario
 
-      - name: Create the two accounts the suite signs in as
+      - name: Create the three accounts the suite signs in as
         run: |
           set -euo pipefail
           analyst=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
@@ -406,6 +410,14 @@ jobs:
             python -m aegisnet.cli create-user e2e-viewer@example.test --role viewer --password-stdin > /dev/null
           echo "AEGISNET_E2E_ANALYST_PASSWORD=$analyst" >> "$GITHUB_ENV"
           echo "AEGISNET_E2E_VIEWER_PASSWORD=$viewer" >> "$GITHUB_ENV"
+          # Nobody learns this one's password: it begins with a reset code (ADR-040).
+          python3 -c 'import secrets; print(secrets.token_urlsafe(24))' | docker compose run --rm -T api \
+            python -m aegisnet.cli create-user e2e-mfa@example.test --role viewer --password-stdin > /dev/null
+          code=$(docker compose run --rm -T api \
+            python -m aegisnet.cli reset-password e2e-mfa@example.test \
+            | tail -n 1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["reset_code"])')
+          echo "::add-mask::$code"
+          echo "AEGISNET_E2E_MFA_RESET_CODE=$code" >> "$GITHUB_ENV"
 
       - name: Install the locked dependency set
         working-directory: frontend
@@ -420,6 +432,7 @@ jobs:
         env:
           AEGISNET_E2E_ANALYST: e2e-analyst@example.test
           AEGISNET_E2E_VIEWER: e2e-viewer@example.test
+          AEGISNET_E2E_MFA: e2e-mfa@example.test
         run: pnpm e2e
 
       - name: Show the stack's logs when something failed

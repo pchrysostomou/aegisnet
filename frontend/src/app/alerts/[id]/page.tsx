@@ -5,6 +5,7 @@ import { BeaconEvidence } from "@/components/beacon-evidence";
 import { VolumeEvidence } from "@/components/volume-evidence";
 import { ApiError } from "@/lib/api/client";
 import { getAlert } from "@/lib/api/incidents";
+import { signInAgainIfEnded } from "@/lib/session-ended";
 import { visible } from "@/lib/visible";
 
 const sensorNames = { suricata_eve: "Suricata EVE", zeek_conn: "Zeek conn.log", zeek_dns: "Zeek dns.log" };
@@ -21,6 +22,7 @@ export default async function AlertPage({ params }: Readonly<{ params: Promise<{
   try {
     alert = await getAlert(id);
   } catch (error) {
+    signInAgainIfEnded(error);
     if (error instanceof ApiError && (error.isNotFound || error.status === 422)) notFound();
     throw error;
   }

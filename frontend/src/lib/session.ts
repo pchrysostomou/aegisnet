@@ -13,11 +13,20 @@
  */
 import { cookies } from "next/headers";
 
-import { apiRequest, refreshCookieFrom } from "./api/client";
-import { currentUser, tokenResponse, type CurrentUser } from "./api/schemas";
+import { apiRequest, refreshCookieFrom, type ApiResponse } from "./api/client";
+import {
+  currentUser,
+  loginAnswer,
+  tokenResponse,
+  type CurrentUser,
+  type TokenResponse,
+} from "./api/schemas";
 
 export const ACCESS_COOKIE = "aegisnet_access";
 export const SESSION_COOKIE = "aegisnet_session";
+/** Between the two steps of signing in: proof that the password was right. It opens nothing on
+ * its own, and like the other two it stays out of reach of script. */
+export const CHALLENGE_COOKIE = "aegisnet_challenge";
 
 /** Long enough to outlive a shift, short enough that a forgotten tab does not stay live for
  * ever. The API's own refresh token is the real authority; this only bounds the cookie. */
@@ -66,25 +75,65 @@ export async function readSessionToken(): Promise<string | null> {
   return (await cookies()).get(SESSION_COOKIE)?.value ?? null;
 }
 
-/** Exchange a password for a session. Returns the cookies the caller must write. */
-export async function login(email: string, password: string): Promise<SessionCookie[]> {
+export class NotAuthenticated extends Error {
+  constructor() {
+    super("no session");
+    this.name = "NotAuthenticated";
+  }
+}
+
+/** The token for a call that makes no sense without one. */
+export async function requireAccessToken(): Promise<string> {
+  const accessToken = await readAccessToken();
+  if (!accessToken) throw new NotAuthenticated();
+  return accessToken;
+}
+
+function fromTokens({ data, setCookie }: ApiResponse<TokenResponse>): SessionCookie[] {
+  return sessionCookies(data.access_token, data.expires_in, refreshCookieFrom(setCookie));
+}
+
+/** What a right password earns: a session, or for an account with two-step sign-in the
+ * challenge that a code has to follow. The caller writes the cookies either way. */
+export interface PasswordStep {
+  signedIn: boolean;
+  cookies: SessionCookie[];
+}
+
+export async function login(email: string, password: string): Promise<PasswordStep> {
   const { data, setCookie } = await apiRequest("/api/v1/auth/login", {
-    schema: tokenResponse,
+    schema: loginAnswer,
     method: "POST",
     body: { email, password },
   });
-  return sessionCookies(data.access_token, data.expires_in, refreshCookieFrom(setCookie));
+  if ("access_token" in data) {
+    return { signedIn: true, cookies: fromTokens({ data, setCookie }) };
+  }
+  const challenge = { name: CHALLENGE_COOKIE, value: data.challenge, maxAge: data.expires_in };
+  return { signedIn: false, cookies: [challenge] };
+}
+
+/** The second step: a code from the phone, or a recovery code. */
+export async function finishLogin(challenge: string, code: string): Promise<SessionCookie[]> {
+  return fromTokens(
+    await apiRequest("/api/v1/auth/login/mfa", {
+      schema: tokenResponse,
+      method: "POST",
+      body: { challenge, code },
+    }),
+  );
 }
 
 /** Rotate the pair. The API revokes the whole chain if a refresh token is ever replayed, so
  * the new cookie must replace the old one even when the caller then fails. */
 export async function refresh(sessionToken: string): Promise<SessionCookie[]> {
-  const { data, setCookie } = await apiRequest("/api/v1/auth/refresh", {
-    schema: tokenResponse,
-    method: "POST",
-    refreshCookie: sessionToken,
-  });
-  return sessionCookies(data.access_token, data.expires_in, refreshCookieFrom(setCookie));
+  return fromTokens(
+    await apiRequest("/api/v1/auth/refresh", {
+      schema: tokenResponse,
+      method: "POST",
+      refreshCookie: sessionToken,
+    }),
+  );
 }
 
 /** Ask the API to revoke the chain. Best effort: the cookies are cleared either way, because a

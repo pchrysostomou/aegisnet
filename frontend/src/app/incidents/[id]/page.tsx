@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api/client";
 import { getIncident, listBriefs, listNotes } from "@/lib/api/incidents";
 import type { TimelineEntry } from "@/lib/api/schemas";
 import { canWrite, currentUserOrNull } from "@/lib/session";
+import { signInAgainIfEnded } from "@/lib/session-ended";
 
 import { BriefForm } from "./brief-form";
 import { NoteForm } from "./note-form";
@@ -45,6 +46,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
   try {
     [incident, notes, briefs] = await Promise.all([getIncident(id), listNotes(id), listBriefs(id)]);
   } catch (error) {
+    signInAgainIfEnded(error, `/incidents/${id}`);
     if (error instanceof ApiError && (error.isNotFound || error.status === 422)) notFound();
     if (error instanceof ApiError && error.isForbidden) {
       return (

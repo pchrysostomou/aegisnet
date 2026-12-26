@@ -6,16 +6,10 @@
  * `audit.read` is an admin one, so the audit page is drawn only for an admin and the API
  * refuses anybody else regardless.
  */
-import { readAccessToken } from "@/lib/session";
+import { requireAccessToken } from "@/lib/session";
 
 import { apiRequest } from "./client";
 import { assetPage, auditPage, type AssetPage, type AuditPage } from "./schemas";
-
-async function token(): Promise<string> {
-  const accessToken = await readAccessToken();
-  if (!accessToken) throw new Error("no session");
-  return accessToken;
-}
 
 export async function listAssets(options: {
   q?: string;
@@ -25,7 +19,7 @@ export async function listAssets(options: {
 }): Promise<AssetPage> {
   const { data } = await apiRequest("/api/v1/assets", {
     schema: assetPage,
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
     query: {
       q: options.q,
       environment: options.environment,
@@ -44,7 +38,7 @@ export async function listAudit(options: {
 }): Promise<AuditPage> {
   const { data } = await apiRequest("/api/v1/audit", {
     schema: auditPage,
-    accessToken: await token(),
+    accessToken: await requireAccessToken(),
     query: {
       action: options.action,
       result: options.result,

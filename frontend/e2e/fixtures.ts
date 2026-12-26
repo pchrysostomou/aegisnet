@@ -18,6 +18,13 @@ export const VIEWER = {
   password: process.env.AEGISNET_E2E_VIEWER_PASSWORD ?? "",
 };
 
+/** The password step, on the sign-in page the browser is already on. */
+export async function givePassword(page: Page, who: { email: string; password: string }) {
+  await page.getByLabel("Email").fill(who.email);
+  await page.getByLabel("Password").fill(who.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
 export async function signIn(page: Page, who: { email: string; password: string }) {
   if (!who.email || !who.password) {
     throw new Error(
@@ -25,9 +32,7 @@ export async function signIn(page: Page, who: { email: string; password: string 
     );
   }
   await page.goto("/login");
-  await page.getByLabel("Email").fill(who.email);
-  await page.getByLabel("Password").fill(who.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await givePassword(page, who);
   await page.waitForURL(/\/incidents/);
 }
 

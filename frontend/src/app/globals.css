@@ -153,6 +153,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, var(--surface)
 .login .field { margin-bottom: 1rem; }
 .login .field input, .login button { width: 100%; }
 .login button { margin-top: 0.45rem; }
+.login-aside { margin: 1.1rem 0 0; font-size: 0.88rem; }
 .login-photo { min-height: 29rem; background: #263c32 url("./patch-panel.jpg") center / cover; }
 .skip-link { position: absolute; left: -9999px; top: 0; background: var(--surface); padding: 0.5rem 0.75rem; }
 .skip-link:focus { left: 0.5rem; top: 0.5rem; z-index: 10; }
@@ -249,6 +250,24 @@ section h3, main > h3 { font: 500 1.75rem/1.2 var(--display); margin: 0 0 0.9rem
   resize: vertical;
 }
 
+/* ---- your account ---- */
+.measure { max-width: 60ch; }
+.settings-form { display: grid; gap: 1rem; justify-items: start; max-width: 32rem; }
+.settings-form .field, .settings-form .field input { width: 100%; }
+.settings-form p { margin: 0; }
+/* Dark on light in both themes: a scanner needs it that way round. */
+.qr { width: 13rem; background: #ffffff; border: 1px solid var(--border); }
+.qr path { fill: #000000; }
+.secret { display: inline-block; font-family: var(--mono); font-size: 0.95em; }
+.secret span { margin-right: 0.5em; }
+.recovery-codes {
+  list-style: none; margin: 1.25rem 0 1.75rem; padding: 1rem 1.25rem; width: fit-content;
+  columns: 2; column-gap: 2.5rem; font: 1rem/2 var(--mono);
+  background: var(--surface); border: 1px solid var(--border);
+}
+/* A code broken over two lines looks like two codes. */
+.recovery-codes li { white-space: nowrap; }
+
 tr.inactive td { color: var(--muted-text); font-style: italic; }
 .result-denied { color: var(--sev-5); }
 .result-error { color: var(--sev-4); }
@@ -325,6 +344,7 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
   .queue-table td { padding: 0; border: 0; }
   .queue-table .case-cell, .queue-table td:last-child { width: auto; grid-column: 1 / -1; }
   .queue-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }
+  .recovery-codes { columns: 1; }
   .login-spread { grid-template-columns: 1fr; }
   .login-photo { order: -1; min-height: 7.5rem; background-position: 50% 38%; }
   .facts { gap: 0.7rem 1rem; }

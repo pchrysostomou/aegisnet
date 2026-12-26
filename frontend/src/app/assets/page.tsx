@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
 import { listAssets } from "@/lib/api/inventory";
+import { signInAgainIfEnded } from "@/lib/session-ended";
 import { visible } from "@/lib/visible";
 
 export const metadata: Metadata = { title: "Assets — AegisNet" };
@@ -23,6 +24,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   try {
     page = await listAssets({ q, environment });
   } catch (error) {
+    signInAgainIfEnded(error, "/assets");
     return (
       <main>
         <h2>Assets</h2>

@@ -95,6 +95,7 @@ def test_a_reviewer_with_no_key_still_sees_a_brief(
     assert body["summary"].endswith(body["summary_reading"])
     assert body["summary_evidence"] and body["summary_reading"]
     assert body["limitations"]
+    assert {claim["kind"] for claim in body["claims"]} <= {"observed", "reading", "external"}
     assert [c["action"] for c in body["recommendations"]]
     assert all(c["url"].startswith("https://") for c in body["citations"])
     assert body["packet_hash"] and len(body["packet_hash"]) == 64

@@ -73,7 +73,7 @@
   "goal": "asset_owner",
   "field": "detail",
   "text": "The owner may know which software contacts ext-1 every ten minutes. If they do not recognise it, treat that as a reason to look harder, not as an answer.",
-  "leaves": ""
+  "leaves": "If they do not recognise it, treat that as a reason to look harder, not as an answer."
  },
  {
   "goal": "approval",
@@ -95,8 +95,7 @@
  {
   "goal": "asset_owner",
   "field": "detail",
-  "text": "Give the owner the times and the destination and let them explain the traffic in their own words, without suggesting an answer.",
-  "leaves": ""
+  "text": "Give the owner the times and the destination and let them explain the traffic in their own words, without suggesting an answer."
  },
  {
   "goal": "new_software",

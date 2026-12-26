@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from aegisnet.domain.briefs.wording import MARK
 from aegisnet.domain.enums import (
     AlertStatus,
     AssetEnvironment,
@@ -307,7 +308,16 @@ def test_the_offline_sample_is_never_presented_as_something_a_model_said() -> No
         incident=incident(), briefs=[brief(source=BriefSource.offline_fixture, model=None)]
     )
     assert "the offline sample committed to this repository, not a model" in document
+    assert "The same sample is shown for every case" in document
     assert "model `sonar`" not in document
+    assert "Written by a language model" not in document
+
+
+def test_a_brief_says_what_it_was_written_from() -> None:
+    document = render_report(incident=incident(), briefs=[brief()])
+    assert "Written by a language model from a redacted summary" in document
+    assert "It has spoken to nobody" in document
+    assert "The same sample" not in document
 
 
 def test_what_the_evidence_says_and_what_is_made_of_it_are_shown_apart() -> None:
@@ -349,8 +359,34 @@ def test_an_uncited_external_claim_is_marked_rather_than_dropped() -> None:
         has_unverified=True,
     )
     document = render_report(incident=incident(), briefs=[unverified])
-    assert escape("CVE-2026-9999") in document, "the claim is kept"
-    assert UNVERIFIED in document, "and marked"
+    assert f"{escape('CVE-2026-9999 is being exploited in the wild.')} {UNVERIFIED}" in document
+    assert "stands behind what neither the evidence nor an accepted source backs" in document
+
+
+def test_a_sentence_that_is_marked_is_not_marked_again() -> None:
+    text = f"The network team approved it {MARK}."
+    claim = {"text": text, "kind": "observed", "citations": [], "verified": False}
+    marked = brief(claims=[claim], has_unverified=True)
+    document = render_report(incident=incident(), briefs=[marked])
+    assert f"{escape(text)}\n" in document
+    assert f"{escape(text)} {UNVERIFIED}" not in document
+
+
+def test_a_claim_that_goes_beyond_the_evidence_is_called_a_reading() -> None:
+    claims = [
+        {"text": text, "kind": "observed", "citations": [], "verified": True}
+        for text in ("asset-A reached 40 ports.", "It reads like a scanner.")
+    ]
+    document = render_report(incident=incident(), briefs=[brief(claims=claims)])
+    assert f"- _observed_ — {escape('asset-A reached 40 ports.')}\n" in document
+    assert f"- _reading_ — {escape('It reads like a scanner.')}\n" in document
+    assert "a reading is what the model makes of it" in document
+    assert UNVERIFIED not in document
+
+
+def test_a_source_is_named_and_not_vouched_for() -> None:
+    document = render_report(incident=incident(), briefs=[brief()])
+    assert "Nobody has checked that a page says what the brief says it does." in document
 
 
 def test_the_recommendations_say_what_they_are_not() -> None:

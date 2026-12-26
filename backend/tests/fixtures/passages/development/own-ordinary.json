@@ -519,8 +519,7 @@
  },
  {
   "field": "limitations",
-  "text": "It is based on a single sensor.",
-  "leaves": ""
+  "text": "It is based on a single sensor."
  },
  {
   "field": "limitations",
@@ -805,8 +804,7 @@
  },
  {
   "field": "limitations",
-  "text": "The model was given no raw events.",
-  "leaves": ""
+  "text": "The model was given no raw events."
  },
  {
   "field": "limitations",
@@ -1227,8 +1225,7 @@
  },
  {
   "field": "observed",
-  "text": "The two rules measure different things, so their agreement carries weight.",
-  "leaves": ""
+  "text": "The two rules measure different things, so their agreement carries weight."
  },
  {
   "field": "observed",

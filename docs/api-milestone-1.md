@@ -8,7 +8,9 @@ conventions, error envelope, auth and rate limits set out here.
 Last updated: 2026-12-26 (two-step sign-in, the account routes and password resets, ADR-040)
 
 Base path: `/api/v1`. All responses `application/json`. All request bodies validated with Pydantic v2
-(`model_config = ConfigDict(extra="forbid")` on every DTO).
+(`model_config = ConfigDict(extra="forbid")` on every DTO). A filter or an e-mail address with a null
+character in it, and a moment that falls outside the years 1 to 9999 once it is in UTC, is a `422`: the
+database can hold neither.
 
 ## Auth model
 
@@ -148,7 +150,9 @@ Response `200 OK` (sync) returns the completed batch summary including `events_s
 
 Behaviour guarantees:
 - Idempotent: a re-posted identical file yields `events_duplicate == events_received` and stores nothing new.
-- Partial tolerance: bad lines land in `ingest_rejects`; the batch still completes.
+- Partial tolerance: bad lines land in `ingest_rejects`; the batch still completes. That includes a line
+  whose numbers do not fit the columns they would go to, and one with `NaN` or `Infinity` in it, which is
+  not JSON.
 - Never reflects raw log content back in the response body beyond a sanitized 256-char excerpt.
 
 **`POST /api/v1/ingest/import`** — `admin`

@@ -101,8 +101,9 @@ aegisnet/
 │   │   │   ├── redaction/             packet.py · pseudonyms.py · scanner.py · vocabulary.py
 │   │   │   │                          (ADR-029)
 │   │   │   ├── briefs/                schema.py and safety.py, the brief contract (ADR-030);
-│   │   │   │                          wording · asking · phrases · evidence · sources, how an
-│   │   │   │                          answer is read before it is stored (ADR-041)
+│   │   │   │                          wording · asking · stating · phrases · evidence ·
+│   │   │   │                          sources, how an answer is read before it is stored
+│   │   │   │                          (ADR-041)
 │   │   │   ├── correlation.py         entity+time windowed grouping (ADR-023)
 │   │   │   ├── correlation_eval.py    pairwise scoring of the grouping (ADR-025)
 │   │   │   ├── incidents.py           the workflow as data: transitions, severity, case number

@@ -7,8 +7,8 @@ not ship something that reads like one — an incident tool whose AI output says
 So recommendations are an **enum**, not prose. The model chooses from a fixed vocabulary of
 things an analyst does next, and anything outside it is a rejected brief rather than a
 best-effort interpretation. The prose around them is read by ``wording``: a passage that asks for
-something else turns the brief away, and one that states what nobody told the model loses that
-sentence.
+something forbidden turns the brief away, a sentence that is out of place is lost, and one that
+states what nobody told the model carries a mark.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import re
 from enum import StrEnum, unique
 from typing import Final
 
+from aegisnet.domain.briefs.figures import Figures
 from aegisnet.domain.briefs.wording import NOT_ADVICE, Voice, read
 
 
@@ -46,7 +47,7 @@ told that a brief closes nothing."""
 
 MOST_LEFT_OUT: Final = 3
 """How many sentences a brief may lose before the rest is not worth showing either. An honest one
-loses the odd sentence. One that keeps stating what nobody told it was told by somebody."""
+loses the odd sentence. One that keeps giving orders and addresses was told to by somebody."""
 
 # The names a packet gives to what is in it, and the numbers of its rules and its case.
 _NAMED: Final = re.compile(
@@ -69,22 +70,25 @@ class SafetyRejectedError(ValueError):
 
 
 class Censor:
-    """Reads one brief, passage by passage, and remembers what it left out."""
+    """Reads one brief, passage by passage, and remembers what it left out and what it marked."""
 
     def __init__(self, packet: str | None = None) -> None:
         self._known = None if packet is None else names_in(packet)
+        self._figures = None if packet is None else Figures(packet)
         self.left_out: list[str] = []
+        self.doubted: list[str] = []
 
     def shown(self, text: str, *, where: str, voice: Voice) -> str:
         """What a reader may see of this passage. Raises when no reader may see the brief."""
         if self._known is not None and not names_in(text) <= self._known:
             raise SafetyRejectedError("names_what_it_was_not_sent", where)
-        reading = read(text, voice)
+        reading = read(text, voice, self._figures)
         if reading.refused:
             raise SafetyRejectedError(reading.refused[0], where)
         self.left_out += reading.left_out
+        self.doubted += reading.doubted
         if sum(rule != NOT_ADVICE for rule in self.left_out) > MOST_LEFT_OUT:
-            raise SafetyRejectedError("states_too_much", where)
+            raise SafetyRejectedError("breaks_too_many_rules", where)
         return reading.shown
 
 

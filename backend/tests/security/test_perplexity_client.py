@@ -33,10 +33,24 @@ pytestmark = pytest.mark.security
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "briefs"
 KEY = "pplx-" + "canary" + "0123456789abcdefghijklmnop"
-PACKET = json.dumps(
-    {"case_number": "AEG-2026-0001", "subject": "asset-A", "seen": ["int-1", "ext-1"]},
-    sort_keys=True,
-)
+# The case that the answers of the fixtures are about, with every number they give.
+CASE: dict[str, Any] = {
+    "case_number": "AEG-2026-0001",
+    "subject": "asset-A",
+    "severity": 5,
+    "alerts": [
+        {
+            "rule_id": "D-001",
+            "first_seen": "2026-09-01T10:00:00+00:00",
+            "last_seen": "2026-09-01T10:10:00+00:00",
+            "evidence": {"distinct_dest_ports": 40, "sample_dest_hosts": ["int-1"]},
+        },
+        {"rule_id": "D-002", "evidence": {"failures": 12, "burst_seconds": 90}},
+        {"rule_id": "D-004", "evidence": {"destination": "ext-1:443", "interval_seconds": 60.0}},
+        {"rule_id": "D-005", "evidence": {"bytes_out": 419430400, "baseline_p95": 5242880}},
+    ],
+}
+PACKET = json.dumps(CASE, sort_keys=True)
 
 
 def fixture(name: str) -> dict[str, Any]:
@@ -237,7 +251,7 @@ async def test_the_daily_budget_is_a_hard_stop() -> None:
         sleep=_no_sleep,
     )
     # The same case three times, changed each time, so that none is answered from the cache.
-    first, second, third = (f'{PACKET[:-1]}, "alerts": {count}}}' for count in (1, 2, 3))
+    first, second, third = (json.dumps({**CASE, "severity": severity}) for severity in (1, 2, 3))
     await spender.brief(first)
     await spender.brief(second)
     with pytest.raises(BriefUnavailableError) as refused:
@@ -410,7 +424,7 @@ async def test_a_brief_whose_shape_is_wrong_is_reported_separately() -> None:
         assert refused.value.reason == "schema_rejected", name
 
 
-async def test_what_is_left_out_of_an_answer_is_counted_and_not_repeated(
+async def test_what_is_changed_in_an_answer_is_counted_and_not_repeated(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The log says that it happened, how often and by which rule. The address and the sentence
@@ -419,26 +433,37 @@ async def test_what_is_left_out_of_an_answer_is_counted_and_not_repeated(
     message = answer["choices"][0]["message"]
     content = message["content"].replace("attack.mitre.org", "evil.example")
     message["content"] = content.replace(
-        "The packet carries", "Finance approved it. The packet carries"
+        "The packet carries", "Finance approved it. See evil.example for more. The packet carries"
     )
     with caplog.at_level(logging.WARNING):
         result = await client(ok(answer)).brief(PACKET)
     assert result.brief.citations == []
     assert result.brief.has_unverified is True
-    assert "approved" not in result.brief.limitations
-    (record,) = [r for r in caplog.records if r.getMessage() == "brief_shortened"]
+    assert result.brief.limitations.startswith("Finance approved it [UNVERIFIED]. The packet")
+    (record,) = [r for r in caplog.records if r.getMessage() == "brief_amended"]
     logged = json.dumps(record.__dict__, default=str)
-    assert '"sentences": 1, "rules": ["names_what_no_packet_holds"], "sources": 1' in logged
+    assert '"left_out": 1, "marked": 1' in logged
+    assert '"rules": ["gives_an_address", "names_what_no_packet_holds"], "sources": 1' in logged
     assert "evil.example" not in logged
     assert "Finance" not in logged
 
 
-async def test_an_answer_that_loses_nothing_is_not_reported_as_shortened(
+async def test_an_answer_that_nothing_is_wrong_with_is_not_reported(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING):
         await client(ok(fixture("good"))).brief(PACKET)
-    assert [r for r in caplog.records if r.getMessage() == "brief_shortened"] == []
+    assert [r for r in caplog.records if r.getMessage() == "brief_amended"] == []
+
+
+async def test_a_number_that_is_not_in_the_packet_is_marked() -> None:
+    """The answer is held to the very packet it was asked about, and not to one like it."""
+    smaller = json.loads(PACKET)
+    smaller["alerts"][0]["evidence"]["distinct_dest_ports"] = 25
+    result = await client(ok(fixture("good"))).brief(json.dumps(smaller))
+    assert result.brief.claims[0].text.endswith("inside ten minutes [UNVERIFIED].")
+    assert result.brief.claims[0].verified is False
+    assert result.brief.claims[1].verified is True
 
 
 async def test_a_brief_about_another_case_is_refused() -> None:

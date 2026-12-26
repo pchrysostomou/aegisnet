@@ -307,6 +307,7 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
 }
 .claims li:last-child, .advice li:last-child { border-bottom: none; }
 .claim-external { border-left: 3px solid var(--border); padding-left: 0.6rem; }
+.claim-reading { border-left: 3px dotted var(--border); padding-left: 0.6rem; }
 .inline-prose { display: inline; }
 .inline-prose p { display: inline; margin: 0; }
 .citation-ref { color: var(--muted-text); }

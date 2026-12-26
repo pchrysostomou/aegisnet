@@ -156,12 +156,13 @@ export type BriefCitation = z.infer<typeof briefCitation>;
 
 export const briefClaim = z.object({
   text: z.string(),
-  /** `observed` or `external`, but typed as the API types it. A narrower enum here would turn a
-   * value the domain adds later into a contract error that blanks the whole case page. */
+  /** `observed`, `reading` or `external`, but typed as the API types it. A narrower enum here
+   * would turn a value the domain adds later into a contract error that blanks the whole case
+   * page. */
   kind: z.string(),
   citations: z.array(z.number().int()),
-  /** False means that neither the evidence nor an accepted source backs the claim as it is
-   * worded. Shown as `UNVERIFIED`; never dropped (ADR-030, ADR-041). */
+  /** False means that the claim needs a source and has none that is accepted, or states what
+   * nobody could have told the model. Shown as `UNVERIFIED`; never dropped (ADR-030, ADR-041). */
   verified: z.boolean(),
 });
 export type BriefClaim = z.infer<typeof briefClaim>;

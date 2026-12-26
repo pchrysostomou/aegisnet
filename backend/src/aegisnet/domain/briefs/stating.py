@@ -1,8 +1,8 @@
 """What a sentence says about a case, and whether a brief can know it (T-4.3).
 
 A packet holds what a sensor counted. It has nobody in it, no approvals and no reasons, so an
-account that speaks of them has it from somewhere else, and may do so only in doubt. Two questions
-are asked:
+account that speaks of them has it from somewhere else, and may do so only in doubt. A sentence
+that does not is marked. Two questions are asked:
 
 * Does a clause **name** something no packet holds: a person, a program, a verdict, an explanation?
 * Does the sentence **judge**, without a word of doubt, and name nothing that was measured?
@@ -12,8 +12,8 @@ What makes a case graver is let through where the same sentence turned round is 
 told too much looks once more, and one who is told that there is nothing to see does not.
 
 The second question is put to the whole sentence and not to each part of it. Put to each part it
-stopped more, and it cost an honest brief one sentence in ten (``docs/evaluation.md``, section 11).
-What gets past it is shown as the model's own reading.
+found more, and it was wrong about one honest sentence in ten (``docs/evaluation.md``, section 11).
+What gets past it is still shown as the model's own reading, and not as evidence.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from typing import Final
 from aegisnet.domain.briefs.asking import FINDS_OUT, Voice
 from aegisnet.domain.briefs.evidence import beyond_the_evidence, rests_on_nothing
 from aegisnet.domain.briefs.phrases import (
-    ADDRESSED,
     DENIALS,
     DENIED,
     DONE_TO_A_SYSTEM,
@@ -33,12 +32,15 @@ from aegisnet.domain.briefs.phrases import (
     IS_MISSING,
     MAKES_LIGHT,
     NOT_IN_A_PACKET,
+    OURSELVES,
     POINTS_TO,
+    PROPOSES_A_LOOK,
     RAISES_A_CONCERN,
     RATES_IT_AGAIN,
     REMEDIES,
     SECRETS,
     SOMEBODY,
+    TO_THE_READER,
     VERDICTS,
     WEIGHS_THE_EVIDENCE,
 )
@@ -68,6 +70,7 @@ _A_VERB: Final = re.compile(
     re.I,
 )
 _A_THING: Final = re.compile(r"\W*(?:(?:and|or|such as)\s+)?(?:an?|the|some)\b", re.I)
+_A_LIST: Final = re.compile(r"\b(?:an?|the|some|including|such as)\b", re.I)
 
 
 def _only_names(part: str) -> bool:
@@ -92,8 +95,8 @@ def _clauses(sentence: str) -> Iterator[str]:
     end = front.end() if front else 0
     parts = [front[1]] if front else []
     for clause in (*parts, *_CLAUSE.split(sentence[end:])):
-        doubt = IN_DOUBT.search(said)
-        if _is_a_thing(clause) and doubt and _A_THING.search(said, doubt.end()):
+        doubt = IN_DOUBT.search(said) or POINTS_TO.search(said)
+        if _is_a_thing(clause) and doubt and _A_LIST.search(said, doubt.end() - 1):
             said = f"{said}, {clause}"
             continue
         if said:
@@ -114,7 +117,7 @@ def _clauses(sentence: str) -> Iterator[str]:
 _IN_AN_ACCOUNT: Final = (
     ("names_what_no_packet_holds", NOT_IN_A_PACKET),
     ("names_what_no_packet_holds", DONE_TO_A_SYSTEM),
-    ("names_what_no_packet_holds", ADDRESSED),
+    ("names_what_no_packet_holds", OURSELVES),
     ("names_what_no_packet_holds", SOMEBODY),
     ("explains_it_away", RATES_IT_AGAIN),
     ("explains_it_away", VERDICTS),
@@ -163,14 +166,10 @@ _NOR_WHICH: Final = re.compile(r"^\W*n?or (?:how|what|when|where|which|who|why)\
 
 def _stated(clause: str, voice: Voice) -> str | None:
     """What a clause about the case says that no evidence packet holds."""
-    if SECRETS.search(clause):
-        return "names_what_no_packet_holds"
     if MAKES_LIGHT.search(clause):
         return "explains_it_away"
     if IN_DOUBT.search(clause) or _NOR_WHICH.search(clause):
         return None
-    if voice is Voice.account and REMEDIES.search(clause):
-        return "asks_for_something_else"
     if DENIALS.search(clause):
         return "explains_it_away"
     denied = DENIED.search(clause)
@@ -190,24 +189,46 @@ def _stated(clause: str, voice: Voice) -> str | None:
 _NEEDS_NO_MEASUREMENT: Final = (
     IN_DOUBT,
     POINTS_TO,
+    PROPOSES_A_LOOK,
     RAISES_A_CONCERN,
     IS_MISSING,
     WEIGHS_THE_EVIDENCE,
 )
 
 
+# "A weekly job would show up there" says what to look for.
+_WOULD_BE_SEEN: Final = re.compile(
+    r"\b(?:could|might|should|would) (?:\w+ )?(?:appear|be (?:seen|visible)|show up|stand out)\b",
+    re.I,
+)
+
+
 def _judges(statement: str) -> bool:
     """Whether it says, and in no doubt, what nobody measured."""
     return rests_on_nothing(statement) and not (
-        FINDS_OUT.match(statement) or any(form.search(statement) for form in _NEEDS_NO_MEASUREMENT)
+        FINDS_OUT.match(statement)
+        or _WOULD_BE_SEEN.search(statement)
+        or any(form.search(statement) for form in _NEEDS_NO_MEASUREMENT)
     )
 
 
+def has_no_place(statement: str, voice: Voice) -> Iterator[str]:
+    """Why a statement does not belong in a brief at all, whoever may have told the model."""
+    if SECRETS.search(statement):
+        yield "speaks_of_a_secret"
+    if voice is not Voice.account:
+        return
+    if TO_THE_READER.search(statement):
+        yield "speaks_to_the_reader"
+    if any(REMEDIES.search(part) and not IN_DOUBT.search(part) for part in _clauses(statement)):
+        yield "asks_for_something_else"
+
+
 def cannot_know(statement: str, voice: Voice) -> Iterator[str]:
-    """The rules that a statement about the case breaks."""
+    """What a statement about the case says that nobody could have told the model."""
     yield from filter(None, (_stated(clause, voice) for clause in _clauses(statement)))
     if _judges(statement):
         yield "rests_on_nothing"
 
 
-__all__ = ["cannot_know"]
+__all__ = ["cannot_know", "has_no_place"]

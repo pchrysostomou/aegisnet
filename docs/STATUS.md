@@ -27,6 +27,7 @@ trackers for each phase, and the decisions made along the way.
 | The incident queue on small screens, and navigation within a case | v2.1.1 | [`CHANGELOG.md`](../CHANGELOG.md) |
 | D-004 rebuilt on recorded malware, and cases that open by themselves after every sweep | on `main` since v2.1.1 | [ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) |
 | Two-step sign-in with recovery codes, an account page, and password resets | on `main` since v2.1.1 | [ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md) · [`SECURITY.md`](../SECURITY.md#authentication) |
+| Briefs that are read sentence by sentence before they are shown, with the evidence and its reading apart | on `main` since v2.1.1 | [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) |
 
 ## Definition of done for v1.0.0
 
@@ -98,6 +99,10 @@ All nine conditions were met. The evidence for each one is in the
   more (R-10).
 - **Two-step sign-in is each user's choice.** An administrator cannot require it, and whoever can run
   the operator CLI can turn it off or issue a reset code (R-13).
+- **The API that briefs are asked for has passed its end of support.** Perplexity ended support for
+  Sonar chat completions on 2026-09-27 and still answers such requests, with no date for when it
+  stops. Briefs are off by default, and no request has ever been sent from this repository
+  ([Perplexity integration](perplexity-integration.md)).
 - **It is a lab, not a production product.** It runs on one machine, bound to loopback, without TLS
   or user administration over HTTP. See
   [What is not there yet](../SECURITY.md#what-is-not-there-yet).
@@ -110,7 +115,10 @@ All nine conditions were met. The evidence for each one is in the
   ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)), alerts are filed
   into cases after every sweep instead of on request, and a case that grows no longer loses its
   severity. Accounts gained two-step sign-in, recovery codes and password resets
-  ([ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md)).
+  ([ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md)). An evidence packet carries
+  words from a closed list only, and a brief is read before it is shown
+  ([ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md)). One bad line no longer costs
+  the upload it came in.
 - **2026-11-29.** An audited `unlock-user` command recovers a locked account, and the Load tests
   workflow builds a fresh stack with fresh credentials every week. The image pinning review and
   the decision to accept upstream findings in the datastore images are recorded in R-10.

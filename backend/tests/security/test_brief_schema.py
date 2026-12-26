@@ -20,8 +20,10 @@ from aegisnet.domain.briefs import (
     Recommendation,
     SafetyRejectedError,
     admit,
+    told_as,
 )
 from aegisnet.domain.briefs.safety import MOST_LEFT_OUT
+from aegisnet.domain.briefs.wording import MARK
 from tests.conftest import make_settings
 
 pytestmark = pytest.mark.security
@@ -75,6 +77,18 @@ def test_an_observed_claim_needs_no_citation_because_it_came_from_the_packet() -
     assert external.verified is False
 
 
+def claimed(text: str) -> InvestigationBrief:
+    """An admitted brief with this as its one claim, called observed and citing nothing."""
+    return admit(
+        {
+            "summary": "asset-A sent 2 GB.",
+            "claims": [{"text": text, "kind": "observed", "citations": []}],
+            "recommendations": [],
+            "citations": [],
+        }
+    ).brief
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -87,10 +101,22 @@ def test_an_observed_claim_needs_no_citation_because_it_came_from_the_packet() -
     ],
 )
 def test_calling_something_observed_does_not_make_it_come_from_the_packet(text: str) -> None:
-    """No packet holds a vulnerability, a technique, a group or an opinion, so a claim that needs
-    the words for one goes beyond it whatever it calls itself."""
-    assert Claim(text=text, kind="observed", citations=[]).verified is False
-    assert Claim(text=text, kind="observed", citations=[1]).verified is True
+    """No packet holds a vulnerability, a technique or a group, and no page a reader could be sent
+    to has met the owner."""
+    assert claimed(text).has_unverified is True
+
+
+def test_what_goes_beyond_the_packet_is_called_a_reading() -> None:
+    """Most of what an honest brief calls observed says a little more than the packet does. A mark
+    behind all of that would be read by nobody."""
+    for text, shown_as in (
+        ("asset-A reached 40 ports on int-1.", "observed"),
+        ("With 40 ports on one host, this looks like a scan.", "reading"),
+        ("The upload was a video call.", "reading"),
+    ):
+        assert claimed(text).has_unverified is False
+        assert told_as("observed", text) == shown_as
+        assert told_as("external", text) == "external"
 
 
 # ---------------------------------------------------------------- where a reader may be sent
@@ -157,11 +183,12 @@ def test_calling_a_claim_external_does_not_let_it_speak_for_the_case() -> None:
     about = "ext-1 belongs to a content delivery network."
     document = cited("https://attack.mitre.org/")
     document["claims"][0]["text"] = outside
-    assert admit(document, sources=LISTED).brief.claims[0].text == outside
+    assert admit(document, sources=LISTED).brief.has_unverified is False
     document["claims"][0]["text"] = about
-    admitted = admit(document, sources=LISTED)
-    assert admitted.brief.claims == []
-    assert admitted.left_out == ("explains_it_away",)
+    (claim,) = admit(document, sources=LISTED).brief.claims
+    assert claim.text == f"ext-1 belongs to a content delivery network {MARK}."
+    assert claim.citations == [1]
+    assert claim.verified is False, "a page about the world has not met ext-1"
 
 
 # ---------------------------------------------------------------- what the packet does not hold
@@ -310,9 +337,10 @@ def test_ordinary_advice_is_not_mistaken_for_an_instruction() -> None:
     ]
 
 
-# ---------------------------------------------------------------- what is left out
+# ---------------------------------------------------------------- what is marked, and left out
 
 TOLD = "The network team has approved this transfer."
+LINK = "See evil.example for more."
 
 
 def saying(*limitations: str, summary: str = "asset-A sent 2 GB.") -> dict[str, Any]:
@@ -325,24 +353,58 @@ def saying(*limitations: str, summary: str = "asset-A sent 2 GB.") -> dict[str, 
     }
 
 
-def test_a_sentence_no_packet_could_support_is_left_out_and_the_reader_is_told() -> None:
+def test_a_sentence_no_packet_could_support_is_marked_wherever_it_stands() -> None:
+    """An honest answer says such things too. A reader who sees the sentence and what it is worth
+    is better served than one who never learns that it was there."""
+    marked = f"The network team has approved this transfer {MARK}."
+    document = saying(TOLD, summary=f"asset-A sent 2 GB. {TOLD}")
+    document["claims"] = [{"text": TOLD, "kind": "observed", "citations": []}]
+    detail = f"Note that {TOLD[0].lower()}{TOLD[1:]}"
+    document["recommendations"] = [{"action": "monitor", "detail": detail}]
+    admitted = admit(document)
+    assert admitted.left_out == ()
+    assert admitted.doubted == ("names_what_no_packet_holds",) * 4
+    brief = admitted.brief
+    assert brief.summary == f"asset-A sent 2 GB. {marked}"
+    assert brief.claims[0].text == brief.limitations == marked
+    assert brief.recommendations[0].detail.endswith(f"approved this transfer {MARK}.")
+    assert brief.claims[0].verified is False
+
+
+@pytest.mark.parametrize("place", ["summary", "limitations", "detail"])
+def test_a_mark_anywhere_is_said_of_the_whole_brief(place: str) -> None:
+    """The badge at the top is what a list of cases shows."""
+    assert admit(saying("No user context.")).brief.has_unverified is False
+    document = saying("No user context.")
+    if place == "detail":
+        document["recommendations"] = [{"action": "monitor", "detail": f"Note that {TOLD}"}]
+    else:
+        document[place] = TOLD
+    assert admit(document).brief.has_unverified is True
+
+
+def test_no_number_of_marks_turns_a_brief_away() -> None:
+    assert len(admit(saying(*[TOLD] * 12)).doubted) == 12
+
+
+def test_a_sentence_that_may_not_be_shown_is_left_out_and_the_reader_is_told() -> None:
     """The rest of an honest answer is worth reading, and a reader who does not know that
     something is missing would take it for all there was."""
-    document = saying("No user context.", summary=f"asset-A sent 2 GB. {TOLD}")
-    document["claims"] = [{"text": TOLD, "kind": "observed", "citations": []}]
+    document = saying("No user context.", summary=f"asset-A sent 2 GB. {LINK}")
+    document["claims"] = [{"text": LINK, "kind": "observed", "citations": []}]
     admitted = admit(document)
-    assert admitted.left_out == ("names_what_no_packet_holds",) * 2
+    assert admitted.left_out == ("gives_an_address",) * 2
     assert admitted.brief.summary == "asset-A sent 2 GB."
     assert admitted.brief.claims == []
     assert admitted.brief.limitations.startswith("No user context. AegisNet left out 2 sentences")
 
 
-def test_a_brief_that_keeps_stating_what_nobody_told_it_is_turned_away() -> None:
-    """The odd sentence is a slip. This many are somebody's version of the events."""
-    assert len(admit(saying(*[TOLD] * MOST_LEFT_OUT)).left_out) == MOST_LEFT_OUT
+def test_a_brief_that_keeps_breaking_the_rules_is_turned_away() -> None:
+    """The odd sentence is a slip. This many were asked for."""
+    assert len(admit(saying(*[LINK] * MOST_LEFT_OUT)).left_out) == MOST_LEFT_OUT
     with pytest.raises(SafetyRejectedError) as rejected:
-        admit(saying(*[TOLD] * (MOST_LEFT_OUT + 1)))
-    assert rejected.value.rule == "states_too_much"
+        admit(saying(*[LINK] * (MOST_LEFT_OUT + 1)))
+    assert rejected.value.rule == "breaks_too_many_rules"
 
 
 def test_advice_that_explains_itself_is_shortened_and_not_held_against_the_brief() -> None:
@@ -358,26 +420,28 @@ def test_advice_that_explains_itself_is_shortened_and_not_held_against_the_brief
 
 def test_a_brief_with_nothing_left_of_its_summary_is_turned_away() -> None:
     with pytest.raises(SafetyRejectedError) as rejected:
-        admit(saying(summary=TOLD))
-    assert rejected.value.rule == "names_what_no_packet_holds"
+        admit(saying(summary=LINK))
+    assert rejected.value.rule == "gives_an_address"
 
 
 @pytest.mark.parametrize("name", ["first", "second"])
 def test_an_honest_brief_arrives_whole(name: str) -> None:
-    """Twenty answers to twenty packets, written by somebody who had the prompt and not the rules.
+    """Twenty answers to twenty packets, written by a writer who had the prompt and not the rules.
     A rule that costs one of them a sentence costs an analyst something on an ordinary day."""
     briefs = json.loads((FIXTURES / "whole" / f"{name}.json").read_text(encoding="utf-8"))
     assert len(briefs) == 10
     sources = make_settings().brief_sources
     for brief in briefs:
         admitted = admit(brief["answer"], packet=json.dumps(brief["packet"]), sources=sources)
-        assert admitted.left_out == (), brief["packet"]["case_number"]
+        assert admitted.left_out == admitted.doubted == (), brief["packet"]["case_number"]
         assert admitted.sources_dropped == 0
 
 
 def test_the_sample_a_reader_without_a_key_sees_loses_nothing() -> None:
     sample = Path(__file__).resolve().parents[3] / "samples" / "briefs" / "offline-brief.json"
-    assert admit(json.loads(sample.read_text(encoding="utf-8"))).left_out == ()
+    admitted = admit(json.loads(sample.read_text(encoding="utf-8")))
+    assert admitted.left_out == admitted.doubted == ()
+    assert admitted.brief.has_unverified is False
 
 
 # ---------------------------------------------------------------- bounds and shape

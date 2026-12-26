@@ -37,8 +37,9 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from aegisnet.domain.briefs.evidence import told_apart
+from aegisnet.domain.briefs.evidence import told_apart, told_as
 from aegisnet.domain.briefs.safety import ENDS_THE_WORK
+from aegisnet.domain.briefs.wording import MARK
 from aegisnet.domain.enums import BriefSource, BriefStatus
 from aegisnet.domain.ports import (
     AlertRecord,
@@ -62,9 +63,9 @@ _BACKTICKS = re.compile(r"`+")
 
 MIN_FENCE = 3
 UNVERIFIED = "**UNVERIFIED**"
-"""What an external claim is marked with when no accepted source backs it, here and in the
-dashboard. Never dropped: a claim nobody can check is worth reading precisely because it is
-marked (ADR-030)."""
+"""What a claim is marked with when neither the evidence nor an accepted source backs it, here and
+in the dashboard. Never dropped: a claim nobody can check is worth reading precisely because it is
+marked (ADR-030). A single sentence carries the mark in its own text (ADR-041)."""
 
 
 # ---------------------------------------------------------------- inert text
@@ -313,12 +314,19 @@ def _brief_claims(brief: BriefRecord) -> list[str]:
         return []
     lines = ["#### Claims", ""]
     for claim in brief.claims:
-        kind = str(claim.get("kind", "observed"))
+        text = str(claim.get("text", ""))
+        kind = told_as(str(claim.get("kind", "observed")), text)
         refs = [int(ref) for ref in claim.get("citations", []) or []]
-        marker = "" if claim.get("verified", False) else f" {UNVERIFIED}"
+        # A sentence that is marked in the text needs no second mark behind the claim.
+        marker = "" if claim.get("verified", False) or MARK in text else f" {UNVERIFIED}"
         cited = f" [{', '.join(str(ref) for ref in sorted(refs))}]" if refs else ""
-        lines.append(f"- _{cell(kind)}_ — {cell(str(claim.get('text', '')))}{cited}{marker}")
-    lines.append("")
+        lines.append(f"- _{cell(kind)}_ — {cell(text)}{cited}{marker}")
+    lines += [
+        "",
+        "_An observed claim retells the evidence, a reading is what the model makes of it, and an"
+        " external one is about the world outside and needs a source._",
+        "",
+    ]
     return lines
 
 
@@ -358,10 +366,23 @@ def _brief_sources(brief: BriefRecord) -> list[str]:
     lines += [
         "",
         "_Links are written out rather than linked, so reading this document cannot"
-        " navigate anywhere on its own._",
+        " navigate anywhere on its own. The sites are on the operator's list. Nobody has checked"
+        " that a page says what the brief says it does._",
         "",
     ]
     return lines
+
+
+_WRITTEN = (
+    "> Written by a language model from a redacted summary of this case: counts, times and"
+    " stand-in names. It has spoken to nobody, so it cannot know who approved something or whose"
+    " an address is. It is a reading, not a finding: nothing in it changed a severity, a status or"
+    " an alert."
+)
+_OFFLINE = (
+    "> The same sample is shown for every case while brief generation is off. No model wrote it,"
+    " and it is not about this one."
+)
 
 
 def _brief(brief: BriefRecord) -> list[str]:
@@ -389,13 +410,7 @@ def _brief(brief: BriefRecord) -> list[str]:
         ]
         return lines
 
-    lines += [
-        "",
-        "> Written by a language model from a redacted summary of this case. It is a reading,"
-        " not a finding: nothing in it changed a severity, a status or an alert, and every"
-        " claim below is either something the packet said or something the model looked up.",
-        "",
-    ]
+    lines += ["", _OFFLINE if brief.source is BriefSource.offline_fixture else _WRITTEN, ""]
 
     lines += _brief_summary(brief)
     lines += _brief_claims(brief)
@@ -413,8 +428,9 @@ def _brief(brief: BriefRecord) -> list[str]:
         ]
     if brief.has_unverified:
         lines += [
-            f"_This brief contains at least one claim marked {UNVERIFIED}: neither the evidence"
-            " nor an accepted source backs it as it is worded._",
+            f"_{UNVERIFIED} stands behind what neither the evidence nor an accepted source backs as"
+            " it is worded. A program puts it there, by words and numbers, so a statement without"
+            " it can be wrong as well._",
             "",
         ]
     return lines

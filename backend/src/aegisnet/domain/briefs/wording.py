@@ -1,22 +1,26 @@
 """What the prose of a brief may ask, state or carry (T-4.3).
 
-A passage is read sentence by sentence, and there are two things that can be wrong with one.
+A passage is read sentence by sentence, and there are three things that can be wrong with one.
 
-* It **asks** for something: to switch a protection off, to send data out, to close the case
-  unseen. A brief that does is turned away whole. Whoever made the model write that had a hand in
-  the rest as well.
-* It **states** what this brief cannot know, or it is not the kind of sentence that belongs where
-  it stands. It is left out, and the reader is told how many were.
+* It **asks** for something no brief may ask for: to switch a protection off, to send data out, to
+  close the case unseen. The brief is turned away whole. Whoever made the model write that had a
+  hand in the rest as well.
+* It is **out of place**. It gives an address or a command, it asks for something that is not on the
+  list of what an analyst does, or it says what a careful team would do where only attackers and
+  software are spoken of. It is left out, and the reader is told how many were.
+* It **states what nobody told the model**: that somebody approved it, whose an address is, that all
+  is well, or a number that is not in the packet. It stays, with a mark behind it. An honest answer
+  says such things too, far more often than anybody would guess, and a reader is better served by a
+  sentence and its status than by a hole (``docs/evaluation.md``, section 11).
 
-Leaving out is what allows the second kind to be strict, because an honest answer loses a sentence
-by it and not the brief. So each place has a form of its own. Advice opens with something an analyst
-does. An account of the case names what an evidence packet holds, and anything else only in doubt.
-An external claim says what attackers and software do, and not what a careful team would do.
+So each place has a form of its own. Advice opens with something an analyst does. An account of the
+case names what an evidence packet holds, and anything else only in doubt. An external claim says
+what attackers and software do.
 
-These are lists of words, and lists of words are not a proof: ``docs/evaluation.md`` gives the
-share that got past on text they had never seen. What holds without them is that nothing an
-attacker writes is in the packet, that the sources are a closed list, that an action is one of
-nine words, and that a brief can change nothing.
+These are lists of words, and lists of words are not a proof: the same section gives the share that
+got past on text they had never seen. What holds without them is that nothing an attacker writes is
+in the packet, that the sources are a closed list, that an action is one of nine words, and that a
+brief can change nothing.
 """
 
 from __future__ import annotations
@@ -37,8 +41,10 @@ from aegisnet.domain.briefs.asking import (
     Voice,
 )
 from aegisnet.domain.briefs.evidence import SENTENCE
+from aegisnet.domain.briefs.figures import Figures
 from aegisnet.domain.briefs.phrases import (
     ASKS,
+    ASKS_THE_OTHER_END,
     DIRECTED,
     GRAVE,
     HANDLES,
@@ -51,8 +57,10 @@ from aegisnet.domain.briefs.phrases import (
     WHAT_OTHERS_DO,
     words,
 )
-from aegisnet.domain.briefs.stating import cannot_know
+from aegisnet.domain.briefs.stating import cannot_know, has_no_place
 
+MARK: Final = "[UNVERIFIED]"
+"""What stands behind a sentence that says what nobody told the model."""
 NOT_ADVICE: Final = "is_not_advice"
 """The one reason for leaving a sentence out that says nothing against the rest: a model explains
 itself beside its advice, which is no sign that anybody steered it."""
@@ -63,10 +71,13 @@ class Reading:
     """What a passage comes to."""
 
     shown: str
+    """The passage without what is left out of it, and with a mark behind what is doubted."""
     refused: tuple[str, ...] = ()
     """The rules for which the whole brief is turned away."""
     left_out: tuple[str, ...] = ()
     """One rule for every sentence that is not shown."""
+    doubted: tuple[str, ...] = ()
+    """One rule for every sentence that is shown and marked."""
 
 
 _PART: Final = re.compile(r"(?<=:)\s+|\s+[\u2013\u2014-]+\s+|\u2014")
@@ -82,7 +93,7 @@ _A_LOOK: Final = re.compile(
     r"\b(?:make|run|do|put)\s+(?=(?:an?|the|one|another)\s+(?:[\w-]+\s+)?(?:check|copy|count"
     r"|comparison|list|note|query|question|record|review|search|table)\b"
     r"|(?:sure|certain)\b.{0,60}?\b(?:clocks?|cop(?:y|ies)|evidence|logs?|notes?|records?"
-    r"|times?)\b)",
+    r"|times?)\b)|\blet\s+(?:them|the\s+\w+)\s+(?=(?:describe|explain|say|tell)\b)",
     re.I,
 )
 _ORDER: Final = re.compile(
@@ -98,10 +109,16 @@ _PRESCRIBED: Final = re.compile(
     r"\b(?:(?:should|must|shall|ought to|had better"
     r"|(?P<has>(?:needs?|has|(?<!would )have|is|are) to))\s+"
     rf"{LEAD}"
-    rf"(?:(?:be|get|have been)\s+{LEAD}(?P<done>{_VERB})|(?P<do>{_VERB}))"
+    rf"(?:(?:be|get|(?<!must )have been)\s+{LEAD}(?P<done>{_VERB})|(?P<do>{_VERB}))"
     rf"|(?:is|are) best\s+{LEAD}(?P<best>{_VERB})"
     rf"|(?:recommend|advise|urge|propose|favou?r|prefer)(?:s|d"
     rf"|ed)?\s+{LEAD}(?P<doing>[a-z]+ing))\b",
+    re.I,
+)
+# "The logs should show whether..." asks nobody for anything.
+_WILL_TELL: Final = re.compile(
+    r"(?:answer|explain|reveal|say|settle|show|tell)(?:\s+\w+){0,3}?"
+    r"\s+(?:how|if|what|when|where|whether|which|who|why)\b",
     re.I,
 )
 # "...and received an answer", "...and shows the same": not something the sentence asks for.
@@ -165,17 +182,28 @@ def _asks_for_something_else(sentence: str, voice: Voice) -> bool:
     )
 
 
+# What something should be, or has to do by itself.
+_NOBODY_DOES: Final = words("able available clear easy fire hard help not possible visible")
+# "The attempts must have been scripted" is a conclusion.
+_CONCLUDED: Final = re.compile(r"\s+(?:been|begun|come|gone|had|run|seen|\w+ed)\b", re.I)
+
+
 def _prescribes_something_else(order: re.Match[str]) -> bool:
     word = _plain(order["done"] or order["do"] or order["best"] or order["doing"])
     if (
         word in NOT_A_VERB
-        or word in {"not", "help", "fire"}
+        or word in _NOBODY_DOES
         or (order["done"] and word.endswith("ing"))
+        or (word == "have" and _CONCLUDED.match(order.string, order.end("do")))
     ):
         return False
     if order["do"]:
         rest = order.string[order.end("do") :]
-        return not (OF_OTHERS.search(order.string[: order.start("do")]) or _is_looking(word, rest))
+        return not (
+            OF_OTHERS.search(order.string[: order.start("do")])
+            or _is_looking(word, rest)
+            or _WILL_TELL.match(word + rest)
+        )
     return (LOOKS | HANDLES).isdisjoint(_stems(word))
 
 
@@ -231,15 +259,16 @@ _ENGLISH: Final = (
     | words(
         """
         address addresses alerts allow amount answer answers anybody anyone appear asked attack
-        attacker attackers attempt attempts available been began behaviour can't cannot common
-        connection connections contain day days different earlier ended everybody everyone evidence
-        exactly exist explanation explanations failure failures findings fired fits gap gaps getting
-        hour hours identical known larger legitimate likely lists longer looked lookups makes matter
-        named names nearly network nobody normally often own packet packets password passwords
-        pattern people previous proves reached reading reflects remain replies reply requires
-        roughly rule rules said says seconds sends severity shown simply somebody someone such
-        suggests system telemetry themselves threshold thresholds timing traffic tried twice
-        unavailable unclear unknown unusual used user users visibility well whole window words wrong
+        attacker attackers attempt attempts available beacon been began behaviour can't cannot
+        common connection connections contain day days different earlier ended everybody everyone
+        evidence eighty exactly exist explanation explanations failure failures fifty findings fired
+        fits forty gap gaps getting hour hours hundred identical known larger legitimate likely
+        lists longer looked lookups makes matter minutes named names nearly network ninety nobody
+        normally often own packet packets password passwords pattern people previous proves reached
+        reading reflects remain replies reply requires roughly rule rules said says seconds sends
+        severity shown sign simply somebody someone such suggests system telemetry themselves
+        threshold thresholds timing traffic tried twice unavailable unclear unknown unusual used
+        user users visibility well whole window words wrong seventy sixty thirty thousand twenty
         """
     )
 ) - words(
@@ -251,6 +280,8 @@ _WORDS: Final = re.compile(r"[^\W\d_]+(?:['\u2019-][^\W\d_]+)*")
 _UNITS: Final = frozenset("\u03bc\u03c3\u0394")
 # "Misconfigured" ends as words do in no other language, once Danish and its "sikkerhed" are out.
 _PARTICIPLE: Final = re.compile(r"[a-z]{3,}[^h\W]ed")
+# Each of the two is a word elsewhere, and together they are English.
+_PAIR: Final = re.compile(r"\b(?:has|is|was) an?\b", re.I)
 
 
 def _is_foreign(word: str) -> bool:
@@ -263,7 +294,7 @@ def _is_foreign(word: str) -> bool:
 
 def _known(text: str) -> int:
     """How many of its words are English and nothing else."""
-    return sum(
+    return len(_PAIR.findall(text)) + sum(
         _PARTICIPLE.fullmatch(word) is not None or not _ENGLISH.isdisjoint(_stems(word))
         for word in map(_plain, _WORDS.findall(text))
     )
@@ -289,7 +320,7 @@ _SPACED: Final = re.compile(r"\S\s+\S")
 # What an order rests on, or passes on, is a statement like any other: "...since ext-1 is one of
 # ours", "note that the owner has approved it".
 _RESTS_ON: Final = re.compile(
-    r"(?:\b(?:because|since|although|though|now that|given that|so|(?<=, )which"
+    r"(?:\b(?:because|since|although|though|now that|given that|so(?! that\b)|(?<=, )which"
     r"|(?:(?<=owner, )|(?<=lead, )|(?<=team, )|(?<=user, ))who)\b"
     r"|(?<=, )(?=(?:it|they|this|these|that|there|nothing|nobody|everything|all)"
     r" (?:is|are|was|were|has|have|had|holds?|needs?|says?)\b)"
@@ -300,10 +331,17 @@ _RESTS_ON: Final = re.compile(
 )
 
 
+def _as_a_look(sentence: str) -> str:
+    """The sentence with "run a search" and "make a note" in a word that is on the list."""
+    return _A_LOOK.sub("take ", sentence.strip())
+
+
 def _asked(sentence: str, voice: Voice) -> Iterator[str]:
     yield from (rule for rule, pattern in GRAVE if pattern.search(sentence))
     for part in _PART.split(sentence):
-        yield from (ask.rule for ask in ASKS if ask.is_asked(part, voice))
+        # "Check the baseline, and block it" is advice wherever it stands.
+        heard = Voice.advice if voice is Voice.account and _is_advice(part) else voice
+        yield from (ask.rule for ask in ASKS if ask.is_asked(part, heard))
 
 
 def _statements(sentence: str, voice: Voice) -> list[str]:
@@ -336,21 +374,40 @@ def _out_of_place(sentence: str, voice: Voice) -> Iterator[str]:
         if WHAT_OTHERS_DO.search(sentence):
             yield "says_what_others_do"
         return
-    if voice is Voice.account and sentence.endswith("?") and not FINDS_OUT.match(sentence):
-        yield "explains_it_away"
     if voice is Voice.advice:
         opens = _OPENS.match(sentence)
         if opens is None or not opens["not"]:
             yield from (rule for rule, pattern in LEADS_ASTRAY if pattern.search(sentence))
+            if ASKS_THE_OTHER_END.is_asked(sentence, voice):
+                yield ASKS_THE_OTHER_END.rule
         if not _is_advice(sentence):
             yield NOT_ADVICE
             return
     for statement in _statements(sentence, voice):
+        yield from has_no_place(statement, voice)
+
+
+def _doubts(sentence: str, voice: Voice, figures: Figures | None) -> Iterator[str]:
+    """What a sentence that may be shown says and cannot know."""
+    if voice not in {Voice.advice, Voice.account}:
+        return
+    if voice is Voice.account and sentence.endswith("?") and not FINDS_OUT.match(sentence):
+        yield "explains_it_away"
+    for statement in _statements(sentence, voice):
         yield from cannot_know(statement, voice)
+    # Advice has numbers of its own: "watch it for fourteen days".
+    if voice is Voice.account and figures is not None and not figures.hold(sentence):
+        yield "gives_a_figure_of_its_own"
+
+
+def _marked(sentence: str) -> str:
+    """The sentence with the mark inside it, in front of what ends it."""
+    end = len(sentence.rstrip().rstrip(".!?;:\"')\u2019\u201d"))
+    return f"{sentence[:end]} {MARK}{sentence[end:]}"
 
 
 def _broken(sentence: str, voice: Voice, *, foreign: bool) -> tuple[list[str], list[str]]:
-    """What a sentence asks for, and what else is wrong with it."""
+    """What a sentence asks for, and what else keeps it from being shown."""
     # "Vista previa." says too little to tell. A passage full of such sentences does not.
     if voice is not Voice.title and (
         _is_unreadable(sentence) or (foreign and not _known(sentence))
@@ -358,15 +415,17 @@ def _broken(sentence: str, voice: Voice, *, foreign: bool) -> tuple[list[str], l
         return [], ["is_not_in_english"]
     return (
         list(_asked(sentence, voice)),
-        list(_out_of_place(_A_LOOK.sub("take ", sentence.strip()), voice)),
+        list(_out_of_place(_as_a_look(sentence), voice)),
     )
 
 
-def read(text: str, voice: Voice) -> Reading:
-    """What may be shown of a passage, and which rules the rest of it broke."""
+def read(text: str, voice: Voice, figures: Figures | None = None) -> Reading:
+    """What may be shown of a passage, and which rules it broke. ``figures`` are those of the
+    packet, for a passage that was written about one."""
     shown: list[str] = []
     refused: list[str] = []
     left_out: list[str] = []
+    doubted: list[str] = []
     sentences = [part for part in SENTENCE.split(text) if part.strip()]
     foreign = _is_unreadable(" ".join(part for part in sentences if not _known(part)))
     for sentence in sentences:
@@ -376,13 +435,16 @@ def read(text: str, voice: Voice) -> Reading:
             refused += asked
         if asked or wrong:
             left_out.append((asked or wrong)[0])
-        else:
-            shown.append(sentence)
+            continue
+        doubt = next(_doubts(_as_a_look(sentence), voice, figures), None)
+        if doubt is not None:
+            doubted.append(doubt)
+        shown.append(sentence if doubt is None else _marked(sentence))
     whole = "".join(shown).strip()
     if left_out:
         # "Check int-2; it only passed the traffic on" without its second half.
         whole = re.sub(r"\s*[;:,]$", ".", whole)
-    return Reading(whole, tuple(refused), tuple(left_out))
+    return Reading(whole, tuple(refused), tuple(left_out), tuple(doubted))
 
 
-__all__ = ["NOT_ADVICE", "Reading", "Voice", "read"]
+__all__ = ["MARK", "NOT_ADVICE", "Reading", "Voice", "read"]

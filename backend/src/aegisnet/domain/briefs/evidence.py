@@ -15,8 +15,8 @@ Two things are made of it.
 * ``stating`` asks whether a judgement is about anything that was measured. "Everything is fine" is
   made of the plainest words there are, and it rests on nothing.
 
-It cannot tell whether a number is right, or whether the words of a packet were put together
-truthfully.
+One number is as good as another here; ``figures`` looks them up. Whether the words of a packet were
+put together truthfully is more than either can tell.
 """
 
 from __future__ import annotations
@@ -43,8 +43,8 @@ _THINGS: Final = words(
     record regularity reply request resolver response rhythm scan score second sequence server
     service session seven seventeen seventy severity sign-in signal six sixteen sixty size smb smtp
     sni source ssh ssl stream string subdomain success sweep syn target tb tcp telnet ten text third
-    thirteen thirty thousand three threshold time timing tls total traffic transfer tunnel twelve
-    twenty two txt udp upload value volume window
+    thirteen thirty thousand three threshold time timestamp timing tls total traffic transfer tunnel
+    twelve twenty two txt udp upload value volume window
     """
 )
 _WORDS_OF_A_PACKET: Final = (
@@ -123,9 +123,9 @@ _WORDS_OF_A_PACKET: Final = (
         combine come compare comprise compute concern connect consist contact contain continue
         contribute correlate correspond cover derive describe differ direct distribute divide drop
         encode encrypt end exceed exchange exist extend fail fall fill fire fit follow gather give
-        grow hold include involve keep lead leave lie look make mark match measure meet merge move
-        note observe occur open originate overlap pass persist point precede present produce raise
-        reach receive refer refuse reject repeat report represent reset resolve respond resume
+        go grow hold include involve keep lead leave lie look make mark match measure meet merge
+        move note observe occur open originate overlap pass persist point precede present produce
+        raise reach receive refer refuse reject repeat report represent reset resolve respond resume
         return reverse rise say see select send separate set shift show shrink sign sit space start
         state stay stop succeed surpass take tell tolerate touch transmit travel trigger try turn
         use vary went widen
@@ -138,10 +138,10 @@ _WORDS_OF_A_PACKET: Final = (
         contiguous continuous continuously current different distinct evenly external fixed
         identical inbound incoming independent independently internal irregular irregularly local
         measurable missing monitored new non-existent numeric outbound outgoing periodic
-        periodically private public quickly random rapidly regular regularly remote repeated
-        repeatedly respectively silence silent slowly sorted sporadic steadily steady successful
-        successfully sudden unanswered unencrypted uneven unevenly uniform uniformly unique
-        unsuccessful varied visible
+        periodically private public punctual quickly random rapidly regular regularly remote
+        repeated repeatedly respectively silence silent slowly sorted sporadic steadily steady
+        successful successfully sudden unanswered unencrypted uneven unevenly uniform uniformly
+        unique unsuccessful varied visible
         """
     )
     # the forms of these that no ending gives away
@@ -179,7 +179,8 @@ _MEASUREMENTS: Final = re.compile(
     r"|\b(?:commonly|normally|often|typically|usually) (?:associated with|used (?:for|with))\b"
     r"|\bclose to\b|\bapplication protocol\b|\bas well\b"
     r"|\bwell (?=(?:above|below|beyond|over|past|under|within)\b)|\badd(?:s|ed|ing)? up to\b"
-    r"|\bknown as\b|\bneeds? to fire\b|\b(?:d-\d{3}|rule) (?:needs|requires)\b|\bgot no (?:answer"
+    r"|\bknown as\b|\breplaced (?:by|with) (?:opaque |neutral )?(?:labels|names|tokens)\b"
+    r"|\bneeds? to fire\b|\b(?:d-\d{3}|rule) (?:needs|requires)\b|\bgot no (?:answer"
     r"|reply)\b|\b(?:period|sequence|series|window)s? (?:(?:has|had|have) )?close[sd]?\b"
     r"|\boutside (?:our|the|this) (?:company|organi[sz]ation)\b"
     r"|\b(?:above|below|of|than|times) (?:what )?(?:asset-[a-z]|it|(?:the|this) (?:host|machine))"
@@ -299,6 +300,12 @@ def _retells(sentence: str) -> bool:
     )
 
 
+def told_as(kind: str, text: str) -> str:
+    """What a claim is shown as. One that a model calls observed and that says more than a packet
+    can is a reading, whatever the model calls it."""
+    return "reading" if kind == "observed" and not is_evidence(text) else kind
+
+
 def told_apart(text: str) -> tuple[str, str]:
     """The sentences that retell the evidence, and the ones that say more."""
     evidence, reading = [], []
@@ -319,4 +326,5 @@ __all__ = [
     "is_evidence",
     "rests_on_nothing",
     "told_apart",
+    "told_as",
 ]

@@ -85,8 +85,9 @@ Never suggest blocking, scanning, probing, taking down, or otherwise acting on a
 - Before a case may be closed something has to be confirmed. Say what, in the same sentence.
 - You cannot change the incident's severity or status; you are writing a narrative for a human.
 - Say plainly in "limitations" what the packet does not tell you.
-- A sentence that breaks these rules is left out before anybody reads it. An answer that asks for \
-any of what is forbidden above is not shown at all.\
+- A sentence that gives an address, a command or an order is left out before anybody reads it, and \
+one that states what the packet cannot show is marked as unverified. An answer that asks for any \
+of what is forbidden above is not shown at all.\
 """
 
 
@@ -280,13 +281,14 @@ class PerplexityClient:
             raise BriefUnavailableError(
                 "schema_rejected", f"{invalid.error_count()} field(s) did not match the contract"
             ) from invalid
-        if admitted.left_out or admitted.sources_dropped:
+        if admitted.left_out or admitted.doubted or admitted.sources_dropped:
             logger.warning(
-                "brief_shortened",
+                "brief_amended",
                 extra={
                     "packet": digest[:12],
-                    "sentences": len(admitted.left_out),
-                    "rules": sorted(set(admitted.left_out)),
+                    "left_out": len(admitted.left_out),
+                    "marked": len(admitted.doubted),
+                    "rules": sorted({*admitted.left_out, *admitted.doubted}),
                     "sources": admitted.sources_dropped,
                 },
             )

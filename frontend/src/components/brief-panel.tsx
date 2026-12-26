@@ -16,9 +16,11 @@
  *   shown when the feature is off. Nothing here may let it read as something a model said.
  * - **What is interpretation.** The API tells the sentences of a summary apart: the ones that
  *   retell the evidence, and the ones that need words no evidence has. They are shown apart, so
- *   that "this is nothing to worry about" can never stand among the measurements (ADR-041).
- * - **What is unverified.** A claim that neither the evidence nor an accepted source backs is
- *   kept and marked, never dropped — it is still worth reading, precisely because it is marked.
+ *   that "this is nothing to worry about" can never stand among the measurements, and a claim
+ *   that does the same is called a reading (ADR-041).
+ * - **What is unverified.** What neither the evidence nor an accepted source backs is kept and
+ *   marked, never dropped — it is still worth reading, precisely because it is marked. The mark
+ *   stands behind a claim or, put there by the API, inside the sentence it is about.
  * - **That it decided nothing.** A brief cannot move a severity, a status or an alert; it is
  *   a reading of the case, and the case is what it is with or without one. It says so a second
  *   time beside the two suggestions that would end the work, which is what somebody who had
@@ -60,11 +62,14 @@ const FAILURE_WORDS: Record<string, string> = {
 /** The suggestions that would end the work on a case. */
 const ENDS_THE_WORK: ReadonlySet<string> = new Set(["document_and_close", "no_action_needed"]);
 
+/** What the API writes behind a sentence that states what nobody could have told the model. */
+const MARK = "[UNVERIFIED]";
+
 export function UnverifiedTag() {
   return (
     <span
       className="badge unverified"
-      title="Neither the evidence nor an accepted source backs this claim"
+      title="Neither the evidence nor an accepted source backs what is marked"
     >
       UNVERIFIED
     </span>
@@ -101,9 +106,40 @@ function Origin({ brief }: { brief: Brief }) {
   return (
     <p className="notice">
       Written by <span className="mono">{brief.model ?? "an unnamed model"}</span> from a
-      redacted summary of this case. It is a reading, not a finding: it did not change the
-      severity, the status or any alert.
+      redacted summary of this case: counts, times and stand-in names. It has spoken to nobody,
+      so it cannot know who approved something or whose an address is. It is a reading, not a
+      finding: it did not change the severity, the status or any alert.
     </p>
+  );
+}
+
+function Claims({ claims }: { readonly claims: Brief["claims"] }) {
+  return (
+    <>
+      <h4>What it says</h4>
+      <ul className="claims">
+        {claims.map((claim) => (
+          <li key={claim.text} className={`claim claim-${claim.kind}`}>
+            <span className="badge status">{claim.kind}</span>{" "}
+            <SafeMarkdown source={claim.text} className="prose inline-prose" />
+            {claim.citations.length > 0 ? (
+              <span className="mono citation-ref"> [{claim.citations.join(", ")}]</span>
+            ) : null}
+            {/* A sentence that is marked in the text needs no second mark behind the claim. */}
+            {claim.verified || claim.text.includes(MARK) ? null : (
+              <>
+                {" "}
+                <UnverifiedTag />
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="empty">
+        An observed claim retells the evidence, a reading is what the model makes of it, and an
+        external one is about the world outside and needs a source.
+      </p>
+    </>
   );
 }
 
@@ -147,6 +183,13 @@ function BriefBody({ brief }: { brief: Brief }) {
   return (
     <>
       <Origin brief={brief} />
+      {brief.has_unverified ? (
+        <p className="notice">
+          <UnverifiedTag /> stands behind what neither the evidence nor an accepted source backs
+          as it is worded. A program puts it there, by words and numbers, so a statement without
+          it can be wrong as well.
+        </p>
+      ) : null}
       {brief.packet_truncated ? (
         <p className="notice">
           This case was larger than one evidence packet holds, so the brief was written from
@@ -156,31 +199,7 @@ function BriefBody({ brief }: { brief: Brief }) {
 
       <Summary brief={brief} />
 
-      {brief.claims.length > 0 ? (
-        <>
-          <h4>What it says</h4>
-          <ul className="claims">
-            {brief.claims.map((claim, index) => (
-              <li key={index} className={`claim claim-${claim.kind}`}>
-                <span className="badge status">{claim.kind}</span>{" "}
-                <SafeMarkdown source={claim.text} className="prose inline-prose" />
-                {claim.citations.length > 0 ? (
-                  <span className="mono citation-ref">
-                    {" "}
-                    [{claim.citations.join(", ")}]
-                  </span>
-                ) : null}
-                {claim.verified ? null : (
-                  <>
-                    {" "}
-                    <UnverifiedTag />
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
+      {brief.claims.length > 0 ? <Claims claims={brief.claims} /> : null}
 
       {brief.recommendations.length > 0 ? (
         <>
@@ -215,6 +234,10 @@ function BriefBody({ brief }: { brief: Brief }) {
         <>
           <h4>Sources</h4>
           <CitationList citations={brief.citations} />
+          <p className="empty">
+            The sites are on the operator&apos;s list. Nobody has checked that a page says what
+            the brief says it does.
+          </p>
         </>
       ) : null}
 

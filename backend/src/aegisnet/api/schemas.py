@@ -15,7 +15,7 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from aegisnet.domain.assets import MAX_BULK, AssetSpec
-from aegisnet.domain.briefs import told_apart
+from aegisnet.domain.briefs import told_apart, told_as
 from aegisnet.domain.enums import (
     AlertAssetRole,
     AlertStatus,
@@ -765,10 +765,13 @@ class BriefCitationOut(BaseModel):
 class BriefClaimOut(BaseModel):
     text: str
     kind: str
+    """`observed` retells the evidence, `reading` is what the writer makes of it, and `external`
+    is about the world outside. A writer has only the first and the last word for its claims; the
+    second is AegisNet's, for one that says more than the evidence does (ADR-041)."""
     citations: list[int]
     verified: bool
-    """False means that neither the evidence nor an accepted source backs the claim as it is
-    worded. Rendered `UNVERIFIED`; never silently dropped (ADR-030, ADR-041)."""
+    """False means that the claim needs a source and has none that is accepted, or states what
+    nobody could have told the writer. Rendered `UNVERIFIED`; never silently dropped (ADR-030)."""
 
 
 class BriefRecommendationOut(BaseModel):
@@ -789,12 +792,14 @@ class BriefOut(BaseModel):
     summary_evidence: str
     """The sentences of the summary that keep to the words evidence can be told in."""
     summary_reading: str
-    """The ones that say more: what the writer makes of it (ADR-041)."""
+    """The ones that say more: what the writer makes of it. In any text of a brief, `[UNVERIFIED]`
+    stands behind a sentence that states what nobody could have told the writer (ADR-041)."""
     limitations: str | None
     claims: list[BriefClaimOut]
     recommendations: list[BriefRecommendationOut]
     citations: list[BriefCitationOut]
     has_unverified: bool
+    """Whether anything in it is marked: a claim, or a sentence of any other text."""
     failure_reason: str | None
     created_at: datetime
 
@@ -817,7 +822,7 @@ class BriefOut(BaseModel):
             claims=[
                 BriefClaimOut(
                     text=str(claim.get("text", "")),
-                    kind=str(claim.get("kind", "observed")),
+                    kind=told_as(str(claim.get("kind", "observed")), str(claim.get("text", ""))),
                     citations=[int(c) for c in claim.get("citations", [])],
                     verified=bool(claim.get("verified", False)),
                 )

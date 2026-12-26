@@ -5,14 +5,16 @@ may have been steered by something an attacker planted, or may simply have inven
 reads plausibly. So the response is not "parsed" so much as *admitted* — it must arrive in this
 schema, every field is bounded, and three rules decide whether it is fit to store:
 
-* **A claim needs the packet or a citation** (T-4.2). What the model calls observed has to keep to
-  what a packet can say (`evidence.py`), and anything else — a threat actor, a CVE, a campaign —
-  must point at a source on the operator's list (`sources.py`). Claims with neither are kept and
-  marked `UNVERIFIED` rather than dropped, because a reader deciding what to trust is better
-  served by seeing the claim and its status than by a silent deletion.
+* **A claim needs the packet or a citation** (T-4.2). Anything about the world outside — a threat
+  actor, a CVE, a campaign — must point at a source on the operator's list (`sources.py`), whatever
+  the model calls the claim. One without is kept and marked `UNVERIFIED` rather than dropped,
+  because a reader deciding what to trust is better served by seeing the claim and its status than
+  by a silent deletion. So is any sentence that states what nobody could have told the model, or
+  gives a number the packet does not hold (`wording.py`). What is called observed and only says
+  what the model makes of the packet is shown as its reading (`evidence.py`).
 * **A recommendation is advice, from a fixed vocabulary** (T-4.3, `safety.py`). A passage that
-  asks for anything else turns the whole brief away, and a sentence that states what no packet
-  holds is left out, with a count for the reader (`wording.py`).
+  asks for something no brief may ask for turns the whole brief away, and a sentence that gives an
+  address, a command or any other order is left out, with a count for the reader.
 * **It speaks about the case it was sent.** A machine, a rule or a case number that the packet
   does not contain came from somewhere else.
 
@@ -30,10 +32,9 @@ from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from aegisnet.domain.briefs.evidence import is_evidence
 from aegisnet.domain.briefs.safety import Censor, Recommendation, SafetyRejectedError, names_in
 from aegisnet.domain.briefs.sources import listed
-from aegisnet.domain.briefs.wording import Voice, read
+from aegisnet.domain.briefs.wording import MARK, Voice, read
 from aegisnet.domain.text import plain
 
 MAX_SUMMARY = 1200
@@ -45,6 +46,10 @@ MAX_RECOMMENDATIONS = 8
 
 # https only, and no credentials in the URL. A citation is something a reader will click.
 _HTTPS_URL: Final = re.compile(r"^https://[^\s/@]+(?:/[^\s]*)?$")
+# A vulnerability, a technique, a group: names that somebody outside gave, and no packet holds.
+_NAMED_OUTSIDE: Final = re.compile(
+    r"\b(?:CVE-\d{4}-\d+|TA?\d{4}(?:\.\d{3})?|(?:APT|FIN|TA|UNC)[ -]?\d+)\b", re.I
+)
 
 
 def _clean(value: str, limit: int) -> str:
@@ -95,9 +100,13 @@ class Claim(Strict):
 
     @property
     def verified(self) -> bool:
-        """An observed claim stands on the packet, as long as it says nothing that takes more
-        than a packet to say. Everything else is only as good as its citation."""
-        return bool(self.citations) or (self.kind == "observed" and is_evidence(self.text))
+        """An observed claim stands on the packet, unless it names what only somebody outside has
+        a name for. Everything else is only as good as its citation, and no page knows who
+        approved something in this case."""
+        if MARK in self.text:
+            return False
+        observed = self.kind == "observed" and _NAMED_OUTSIDE.search(self.text) is None
+        return observed or bool(self.citations)
 
 
 class Advice(Strict):
@@ -142,7 +151,9 @@ class InvestigationBrief(Strict):
 
     @property
     def has_unverified(self) -> bool:
-        return bool(self.unverified)
+        """Whether anything in it is marked, a claim or a sentence anywhere else."""
+        prose = (self.summary, self.limitations, *(item.detail for item in self.recommendations))
+        return bool(self.unverified) or any(MARK in text for text in prose)
 
 
 @dataclass(frozen=True)
@@ -152,11 +163,14 @@ class Admitted:
     brief: InvestigationBrief
     left_out: tuple[str, ...]
     """The rule behind every sentence that is not in it."""
+    doubted: tuple[str, ...]
+    """The rule behind every sentence that carries a mark."""
     sources_dropped: int
 
 
 def _as_shown(brief: InvestigationBrief, censor: Censor) -> InvestigationBrief:
-    """The brief without the sentences that may not stand in it.
+    """The brief without the sentences that may not stand in it, and with a mark behind those that
+    say what nobody told the model.
 
     Deliberately *not* a pydantic validator. Pydantic converts any `ValueError` raised inside
     one into a `ValidationError`, which would make "the model recommended attacking something"
@@ -195,8 +209,8 @@ def _as_shown(brief: InvestigationBrief, censor: Censor) -> InvestigationBrief:
 def _note(count: int) -> str:
     """What the reader is told, in the one passage that is about what is missing."""
     return (
-        f"AegisNet left out {count} {'sentence' if count == 1 else 'sentences'} of this answer, "
-        "for saying what the evidence cannot show or for not being advice."
+        f"AegisNet left out {count} {'sentence' if count == 1 else 'sentences'} of this answer. A "
+        "brief carries no address, link or command, and advises only on what to look at."
     )
 
 
@@ -236,6 +250,7 @@ def admit(
     return Admitted(
         brief=brief,
         left_out=tuple(censor.left_out),
+        doubted=tuple(censor.doubted),
         sources_dropped=len(answer.citations) - len(brief.citations),
     )
 

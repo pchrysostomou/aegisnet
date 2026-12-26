@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from ipaddress import IPv4Address, IPv6Address
 from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
@@ -14,10 +13,10 @@ from aegisnet.domain.eve.hashing import event_hash
 from aegisnet.domain.eve.limits import ParseLimits, encoded_size
 from aegisnet.domain.eve.normalizer import TimestampWindow, parse_object
 from aegisnet.domain.eve.sanitize import clean_record
+from aegisnet.domain.eve.schema import Address, Counter
 from aegisnet.domain.models import NormalizedEvent, Reject
 
 Port = Annotated[int, Field(ge=0, le=65535)]
-Counter = Annotated[int, Field(ge=0, le=2**63 - 1)]
 
 
 def _tsv_scalar(value: str, empty_field: str) -> str:
@@ -33,8 +32,8 @@ def _tsv_scalar(value: str, empty_field: str) -> str:
 class _Observation(BaseModel):
     ts: float = Field(allow_inf_nan=False)
     uid: str = Field(min_length=1, max_length=128)
-    origin: IPv4Address | IPv6Address = Field(alias="id.orig_h")
-    responder: IPv4Address | IPv6Address = Field(alias="id.resp_h")
+    origin: Address = Field(alias="id.orig_h")
+    responder: Address = Field(alias="id.resp_h")
     origin_port: Port = Field(alias="id.orig_p")
     responder_port: Port = Field(alias="id.resp_p")
     proto: str = Field(min_length=1, max_length=32)

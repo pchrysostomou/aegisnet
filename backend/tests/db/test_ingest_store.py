@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import dramatiq
@@ -28,6 +29,7 @@ from aegisnet.domain.enums import IngestMethod, IngestStatus, RejectReason, Sour
 from aegisnet.domain.ports import BatchCounts, BatchProvenance
 from aegisnet.services.ingest_service import IngestService, limits_from_settings, provenance_for
 from tests.conftest import REPO_ROOT
+from tests.hostile import ZEEK_CONN, ZEEK_DNS, hostile_lines
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
 
@@ -135,6 +137,32 @@ async def test_rejects_are_persisted_with_line_numbers_and_reasons(
     assert rows[7].reason_code == RejectReason.json_parse.value
     assert all(len(r.detail) <= 512 and len(r.raw_excerpt) <= 256 for r in rows)
     assert all("\x1b" not in r.raw_excerpt for r in rows)
+
+
+@pytest.mark.parametrize("source", list(SourceType))
+async def test_a_line_the_table_cannot_hold_costs_that_line_and_not_the_upload(
+    service: IngestService, app_engine: AsyncEngine, source: SourceType
+) -> None:
+    """PostgreSQL refuses a statement, and a chunk of an upload is one statement. One number
+    past its column used to lose every good line sent with it, and record none of them."""
+    if source is SourceType.suricata_eve:
+        good = (FIXTURES / "benign.ndjson").read_text(encoding="utf-8").splitlines()
+    else:
+        good = [json.dumps(ZEEK_CONN if source is SourceType.zeek_conn else ZEEK_DNS)]
+    hostile = [line for text_ in good for line in hostile_lines(json.loads(text_))]
+
+    summary = await service.ingest([*hostile, *good], replace(PROVENANCE, source_type=source))
+
+    assert summary.status is IngestStatus.complete
+    counts = summary.counts
+    assert counts.received == len(hostile) + len(good)
+    assert counts.stored + counts.duplicate + counts.rejected == counts.received
+    assert counts.stored >= len(good) and counts.rejected > 100
+    assert await _count(app_engine, "events") == counts.stored
+    assert await _count(app_engine, "ingest_rejects") == counts.rejected
+    # Sent again on their own, every good line is one the table already has.
+    again = await service.ingest(good, replace(PROVENANCE, source_type=source))
+    assert again.counts == BatchCounts(received=len(good), stored=0, duplicate=len(good))
 
 
 async def test_promoted_columns_match_the_normaliser(

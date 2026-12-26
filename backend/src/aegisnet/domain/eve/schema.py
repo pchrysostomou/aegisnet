@@ -10,20 +10,49 @@ record reaches this schema, and the structural limits have already been enforced
 
 Two fields are required: ``timestamp`` and ``event_type``. Everything else is optional and
 validated only when present.
+
+A number that is promoted to a column is bounded by what that column holds. Without the bound
+the line passed here and was refused by PostgreSQL instead, which refuses the whole statement:
+one line of nonsense cost every good line sent with it.
 """
 
 from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from typing import Any, Final
+from ipaddress import IPv4Address, IPv6Address
+from typing import Annotated, Any, Final
 
-from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    IPvAnyAddress,
+    field_validator,
+)
 
 _TZ_WITHOUT_COLON: Final = re.compile(r"([+-]\d{2})(\d{2})$")
 
 MAX_EVENT_TYPE_CHARS: Final = 64
 MAX_PORT: Final = 65535
+
+Counter = Annotated[int, Field(ge=0, le=2**63 - 1)]
+"""A number stored in a ``bigint`` column."""
+SmallCounter = Annotated[int, Field(ge=0, le=2**31 - 1)]
+"""A number stored in an ``integer`` column."""
+
+
+def without_zone(address: IPv4Address | IPv6Address) -> IPv4Address | IPv6Address:
+    """``fe80::1%eth0`` as ``fe80::1``. A zone names an interface of the machine that wrote it,
+    and the database has never kept one. Python accepts any text at all after the percent sign,
+    which makes it a place to hide a sentence in something that is an address by type."""
+    if isinstance(address, IPv6Address) and address.scope_id is not None:
+        return IPv6Address(int(address))
+    return address
+
+
+Address = Annotated[IPvAnyAddress, AfterValidator(without_zone)]
 
 
 class _SubObject(BaseModel):
@@ -35,11 +64,11 @@ class AlertInfo(_SubObject):
 
     action: str | None = None
     gid: int | None = Field(default=None, ge=0)
-    signature_id: int | None = Field(default=None, ge=0)
+    signature_id: SmallCounter | None = None
     rev: int | None = Field(default=None, ge=0)
     signature: str | None = None
     category: str | None = None
-    severity: int | None = Field(default=None, ge=0)
+    severity: SmallCounter | None = None
 
 
 class DnsQuery(_SubObject):
@@ -71,10 +100,10 @@ class HttpInfo(_SubObject):
 
 
 class FlowInfo(_SubObject):
-    pkts_toserver: int | None = Field(default=None, ge=0)
-    pkts_toclient: int | None = Field(default=None, ge=0)
-    bytes_toserver: int | None = Field(default=None, ge=0)
-    bytes_toclient: int | None = Field(default=None, ge=0)
+    pkts_toserver: Counter | None = None
+    pkts_toclient: Counter | None = None
+    bytes_toserver: Counter | None = None
+    bytes_toclient: Counter | None = None
     # Kept as text and parsed separately (``parse_suricata_time`` below) rather than typed as
     # a datetime: a malformed ``start`` must not turn an otherwise good flow record into a
     # reject, and the normaliser falls back to the record's own timestamp when it cannot read
@@ -121,11 +150,11 @@ class EveRecord(BaseModel):
 
     timestamp: datetime
     event_type: str = Field(min_length=1, max_length=MAX_EVENT_TYPE_CHARS)
-    flow_id: int | None = Field(default=None, ge=0)
+    flow_id: Counter | None = None
     in_iface: str | None = None
-    src_ip: IPvAnyAddress | None = None
+    src_ip: Address | None = None
     src_port: int | None = Field(default=None, ge=0, le=MAX_PORT)
-    dest_ip: IPvAnyAddress | None = None
+    dest_ip: Address | None = None
     dest_port: int | None = Field(default=None, ge=0, le=MAX_PORT)
     proto: str | None = None
     app_proto: str | None = None

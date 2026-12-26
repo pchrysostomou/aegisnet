@@ -388,6 +388,26 @@ async def test_a_model_that_answers_in_prose_is_refused() -> None:
     assert refused.value.reason == "malformed_brief"
 
 
+async def test_an_answer_nested_without_end_is_a_failed_brief_and_not_a_crash() -> None:
+    """Python gives up on such JSON with an error that is not about JSON."""
+    nested = "[" * 100_000
+    body = httpx.Response(200, text=nested)
+    content = ok({"choices": [{"message": {"content": nested}}]})
+    for response, reason in ((body, "malformed_json"), (content, "malformed_brief")):
+        with pytest.raises(BriefUnavailableError) as refused:
+            await client(response).brief(PACKET)
+        assert refused.value.reason == reason
+
+
+@pytest.mark.parametrize("count", [-1, 2**31, True, 12.5, "12", None])
+async def test_a_token_count_that_is_no_count_costs_nobody_the_brief(count: object) -> None:
+    good = fixture("good")
+    good["usage"] = {"prompt_tokens": count, "completion_tokens": 7}
+    result = await client(ok(good)).brief(PACKET)
+    assert result.prompt_tokens is None
+    assert result.completion_tokens == 7
+
+
 async def test_every_failure_names_a_reason_worth_storing() -> None:
     """Chunk 23 records these on a failed brief, so each has to be a short stable string."""
     reasons = set()

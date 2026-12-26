@@ -418,6 +418,14 @@ def test_advice_that_explains_itself_is_shortened_and_not_held_against_the_brief
     }
 
 
+def test_a_summary_that_nobody_could_see_is_no_summary() -> None:
+    for unseen in ("\u200b\u2060", " \n ", "\x00"):
+        answer = document("good")
+        answer["summary"] = unseen
+        with pytest.raises(ValidationError, match="a brief needs a summary"):
+            admit(answer)
+
+
 def test_a_brief_with_nothing_left_of_its_summary_is_turned_away() -> None:
     with pytest.raises(SafetyRejectedError) as rejected:
         admit(saying(summary=LINK))

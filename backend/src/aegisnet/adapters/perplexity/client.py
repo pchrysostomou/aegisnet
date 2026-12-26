@@ -248,7 +248,7 @@ class PerplexityClient:
             raise BriefUnavailableError("response_too_large", f"the API returned {len(body)} bytes")
         try:
             parsed = json.loads(body)
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             raise BriefUnavailableError(
                 "malformed_json", "the API's answer was not JSON"
             ) from error
@@ -263,7 +263,7 @@ class PerplexityClient:
             raise BriefUnavailableError("no_content", "the API's answer had no message content")
         try:
             document = json.loads(content)
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             raise BriefUnavailableError(
                 "malformed_brief", "the model did not answer with JSON"
             ) from error
@@ -305,9 +305,10 @@ def _content(raw: dict[str, Any]) -> str | None:
 
 
 def _usage(raw: dict[str, Any], key: str) -> int | None:
+    """What a call cost, or nothing where the answer has a value there that no column can hold."""
     usage = raw.get("usage")
     value = usage.get(key) if isinstance(usage, dict) else None
-    return value if isinstance(value, int) else None
+    return value if type(value) is int and 0 <= value < 2**31 else None
 
 
 __all__ = [

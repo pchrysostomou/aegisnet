@@ -104,6 +104,9 @@ All notable changes to AegisNet are recorded here. The format follows
   with it and recorded nothing as rejected. The reader now rejects such a line by itself.
 - `%00` in a search box answered 500. A null character, or a moment that has no place in UTC, is now
   a `422` on sign-in and on the five list routes where it was reported as a fault of the server.
+- Three odd answers from the model ended in a 500 with nothing recorded, and are failed briefs or
+  harmless now: a summary of characters that nobody sees, JSON nested without end, and a token count
+  that no column can hold.
 - The exported report said that a language model had written the brief when the brief was the sample
   that is committed in this repository. It now says what the dashboard says.
 - In the title of a case a line could end in the middle of a rule's number, at the hyphen of `D-004`,

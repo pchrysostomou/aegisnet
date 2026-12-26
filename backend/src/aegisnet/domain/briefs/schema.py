@@ -128,9 +128,17 @@ class InvestigationBrief(Strict):
     citations: Annotated[list[Citation], Field(default_factory=list, max_length=MAX_CITATIONS)]
     limitations: Annotated[str, Field(default="", max_length=MAX_SUMMARY)]
 
-    @field_validator("summary", "limitations")
+    @field_validator("summary")
     @classmethod
-    def _clean_prose(cls, value: str) -> str:
+    def _clean_summary(cls, value: str) -> str:
+        cleaned = _clean(value, MAX_SUMMARY)
+        if not cleaned:
+            raise ValueError("a brief needs a summary")
+        return cleaned
+
+    @field_validator("limitations")
+    @classmethod
+    def _clean_limitations(cls, value: str) -> str:
         return _clean(value, MAX_SUMMARY)
 
     @model_validator(mode="after")

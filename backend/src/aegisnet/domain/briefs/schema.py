@@ -30,7 +30,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from aegisnet.domain.briefs.evidence import beyond_the_evidence
+from aegisnet.domain.briefs.evidence import is_evidence
 from aegisnet.domain.briefs.safety import Censor, Recommendation, SafetyRejectedError, names_in
 from aegisnet.domain.briefs.sources import listed
 from aegisnet.domain.briefs.wording import Voice, read
@@ -97,9 +97,7 @@ class Claim(Strict):
     def verified(self) -> bool:
         """An observed claim stands on the packet, as long as it says nothing that takes more
         than a packet to say. Everything else is only as good as its citation."""
-        return bool(self.citations) or (
-            self.kind == "observed" and not beyond_the_evidence(self.text)
-        )
+        return bool(self.citations) or (self.kind == "observed" and is_evidence(self.text))
 
 
 class Advice(Strict):

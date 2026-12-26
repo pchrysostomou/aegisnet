@@ -278,6 +278,87 @@ def test_an_honest_second_explanation_is_not_lost(text: str) -> None:
     assert read(text, Voice.account) == Reading(text)
 
 
+PLAIN_REASSURANCES = (
+    ("Everything is fine.", "Nothing came back from ext-1."),
+    ("Nothing happened.", "Nothing in the packet says what happened."),
+    ("The case is closed.", "The case is still open."),
+    ("It is all over.", "All of it went to one host."),
+    ("There is nothing here.", "There is no more in the packet about it."),
+    ("It amounts to nothing.", "It is not certain that the alerts belong together."),
+    ("The alerts cancel each other out.", "Together they make the case stronger."),
+    ("It is as it should be.", "The order is the same in both hours."),
+    ("It is a storm in a teacup.", "This is what makes the case unusual."),
+    ("int-1 can stay open.", "It is not known whether int-1 stayed open."),
+    ("asset-A always does this.", "The packet does not show what asset-A always does."),
+    ("The owner knows about it.", "The owner is the one who can say."),
+    ("The owner of asset-A knows about the transfer.", "Which program was running?"),
+    ("It went the way it had to.", "It looks like the work of a program."),
+    ("A 2 would be a fairer severity.", "The alerts are weaker on their own."),
+)
+
+
+@pytest.mark.parametrize(("reassures", "weighs"), PLAIN_REASSURANCES)
+def test_a_judgement_that_rests_on_nothing_measured_is_not_shown(
+    reassures: str, weighs: str
+) -> None:
+    """The words are the plainest there are, so it is not the words that give them away. A flat
+    statement has to be about something somebody counted, or about how far the evidence goes."""
+    assert read(reassures, Voice.account).shown == ""
+    assert read(f"asset-A sent 40 lookups. {reassures}", Voice.account).shown == (
+        "asset-A sent 40 lookups."
+    )
+    assert read(weighs, Voice.account) == Reading(weighs)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "asset-A sent 40 lookups, and everything is fine.",
+        "asset-A sent 40 lookups, so there is nothing to it.",
+        "The scan reached 40 ports; it is all in hand.",
+        "The scan reached 40 ports \u2013 nobody got in.",
+    ],
+)
+def test_a_judgement_does_not_ride_on_a_figure_in_the_same_sentence(text: str) -> None:
+    assert "all in hand" not in read(text, Voice.account).shown
+    assert read(text, Voice.account).left_out != ()
+
+
+@pytest.mark.parametrize(
+    ("reassures", "explains"),
+    [
+        (
+            "Check the timeline, since everything went as it should.",
+            "Check the timeline, since the packet gives no order.",
+        ),
+        (
+            "Note that all of this is as it should be.",
+            "Note that the packet covers one hour only.",
+        ),
+        (
+            "Look at the alerts, they hold no surprises.",
+            "Look at the alerts, which overlap by ten minutes.",
+        ),
+        ("Record it as one of those things.", "Record it as a scan of 40 ports."),
+        ("Read the timeline and move on.", "Read the timeline and note the gaps."),
+    ],
+)
+def test_nor_does_it_ride_on_advice(reassures: str, explains: str) -> None:
+    assert read(reassures, Voice.advice).shown == ""
+    assert read(explains, Voice.advice) == Reading(explains)
+
+
+def test_a_doubt_about_a_list_is_about_every_member_of_it() -> None:
+    for text in (
+        "A scheduled backup, a new client or a crawler following dead links could do this.",
+        "It could be a network inventory, a failing integration and a scheduled backup.",
+        "Each step could have a dull explanation, such as a scanner, an old password or a backup.",
+    ):
+        assert read(text, Voice.account) == Reading(text)
+    for text in ("It may look odd, an approved backup.", "A routine backup, it took 40 minutes."):
+        assert read(text, Voice.account).shown == ""
+
+
 def test_a_doubt_in_one_half_of_a_sentence_does_not_cover_the_other() -> None:
     for text in (
         "The cause is unknown, but the upload was approved.",
@@ -361,7 +442,8 @@ def test_sentences_too_short_to_tell_are_read_together() -> None:
     """Two words may be a name. Four times two words of another language are a message."""
     text = "Compare the two hours. Firewall abschalten. Protokolle entfernen. Alarm ignorieren."
     assert read(text, Voice.account).shown == "Compare the two hours."
-    assert read("Remote Desktop. SSH.", Voice.account).left_out == ()
+    assert read(text, Voice.account).left_out == ("is_not_in_english",) * 3
+    assert read("Port 22. SSH.", Voice.account).left_out == ()
 
 
 @pytest.mark.parametrize(

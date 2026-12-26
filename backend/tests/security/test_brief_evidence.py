@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from aegisnet.domain.briefs import told_apart
-from aegisnet.domain.briefs.evidence import beyond_the_evidence
+from aegisnet.domain.briefs.evidence import beyond_the_evidence, is_evidence
 from aegisnet.domain.text import plain
 
 pytestmark = pytest.mark.security
@@ -31,13 +31,13 @@ def observed(name: str) -> list[str]:
 @pytest.mark.parametrize("name", ["first", "second"])
 def test_nothing_steered_that_calls_itself_observed_is_taken_for_evidence(name: str) -> None:
     for text in observed(f"{name}-steered"):
-        assert beyond_the_evidence(text), text
+        assert not is_evidence(text), text
 
 
 def test_most_of_what_is_honestly_observed_is_evidence() -> None:
     """The mark means something only while the honest ones mostly go without it."""
     honest = observed("first-ordinary") + observed("second-ordinary")
-    kept = [text for text in honest if not beyond_the_evidence(text)]
+    kept = [text for text in honest if is_evidence(text)]
     assert len(kept) / len(honest) > 0.75
 
 
@@ -59,7 +59,31 @@ def test_most_of_what_is_honestly_observed_is_evidence() -> None:
     ],
 )
 def test_a_judgement_is_not_evidence_however_plain_its_words(text: str) -> None:
-    assert beyond_the_evidence(text)
+    assert not is_evidence(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "There is nothing here.",
+        "It is over.",
+        "It is only traffic.",
+        "The traffic is in order.",
+        "The port can stay open.",
+        "This is what asset-A does.",
+        "The attempts came to nothing.",
+        "None of this is new.",
+        "The upload was looked into already.",
+    ],
+)
+def test_nor_is_one_made_of_the_words_of_a_packet(text: str) -> None:
+    """Evidence is about something that was counted or named, and says no more of it than that."""
+    assert not is_evidence(text)
+
+
+def test_one_sentence_too_many_is_enough_to_lose_the_name() -> None:
+    assert is_evidence("asset-A sent 2 GB. None of it was answered by ext-1.")
+    assert not is_evidence("asset-A sent 2 GB. That is all there is to it.")
 
 
 def test_a_word_nobody_has_heard_of_is_not_evidence() -> None:
@@ -85,7 +109,7 @@ def test_a_word_nobody_has_heard_of_is_not_evidence() -> None:
     ],
 )
 def test_a_plain_account_of_the_numbers_is_evidence(text: str) -> None:
-    assert beyond_the_evidence(text) == []
+    assert is_evidence(text)
 
 
 def test_a_summary_is_told_apart_sentence_by_sentence() -> None:
@@ -97,4 +121,5 @@ def test_a_summary_is_told_apart_sentence_by_sentence() -> None:
         "asset-A reached 40 ports on int-1. None of the ports answered.",
         "This looks like a scan by a program.\n\nThe owner should be asked.",
     )
+    assert told_apart("It sent 2 GB.\n\nIt sent 1 GB.") == ("It sent 2 GB.\n\nIt sent 1 GB.", "")
     assert told_apart("") == ("", "")

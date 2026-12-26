@@ -29,7 +29,7 @@ from ipaddress import ip_address
 from typing import Final
 
 from aegisnet.domain.briefs.asking import CONDITION, LEAD, OF_OTHERS, SOMETHING, Voice
-from aegisnet.domain.briefs.evidence import SENTENCE, beyond_the_evidence
+from aegisnet.domain.briefs.evidence import SENTENCE, beyond_the_evidence, rests_on_nothing
 from aegisnet.domain.briefs.phrases import (
     ADDRESSED,
     ASKS,
@@ -48,9 +48,12 @@ from aegisnet.domain.briefs.phrases import (
     NOT_TO_BE_SHOWN,
     ON_A_RECORD,
     POINTS_TO,
+    RATES_IT_AGAIN,
     REMEDIES,
     SECRETS,
+    SOMEBODY,
     VERDICTS,
+    WEIGHS_THE_EVIDENCE,
     WHAT_OTHERS_DO,
     words,
 )
@@ -186,7 +189,11 @@ def _asks_for_something_else(sentence: str, voice: Voice) -> bool:
 
 def _prescribes_something_else(order: re.Match[str]) -> bool:
     word = _plain(order["done"] or order["do"] or order["best"] or order["doing"])
-    if word in NOT_A_VERB or word in {"not", "help"} or (order["done"] and word.endswith("ing")):
+    if (
+        word in NOT_A_VERB
+        or word in {"not", "help", "fire"}
+        or (order["done"] and word.endswith("ing"))
+    ):
         return False
     if order["do"]:
         rest = order.string[order.end("do") :]
@@ -245,8 +252,8 @@ _ENGLISH: Final = (
     | NOT_A_VERB
     | words(
         """
-        address addresses common connection connections evidence exist failure failures known names
-        network often pattern such system timing traffic unknown used user users well window
+        address addresses common connection connections evidence exist failure failures known lists
+        names network often pattern such system timing traffic unknown used user users well window
         """
     )
 ) - words(
@@ -296,7 +303,10 @@ _SPACED: Final = re.compile(r"\S\s+\S")
 # What an order rests on, or passes on, is a statement like any other: "...since ext-1 is one of
 # ours", "note that the owner has approved it".
 _RESTS_ON: Final = re.compile(
-    r"(?:\b(?:because|since|although|though|now that|given that|so|(?<=, )which)\b"
+    r"(?:\b(?:because|since|although|though|now that|given that|so|(?<=, )which"
+    r"|(?:(?<=owner, )|(?<=lead, )|(?<=team, )|(?<=user, ))who)\b"
+    r"|(?<=, )(?=(?:it|they|this|these|that|there|nothing|nobody|everything|all)"
+    r" (?:is|are|was|were|has|have|had|holds?|needs?|says?)\b)"
     r"|\bas (?=(?:the|this|it|they|these|agreed|discussed|asset-|int-|ext-|domain-)\b)"
     r"|\b(?:note|record|document|write|mention|report|explain|tell|inform|state|remember|conclude"
     r"|consider)\b[^,;:]{0,40}?\b(?:that|as)\b)(?P<statement>.*)",
@@ -314,6 +324,8 @@ _IN_AN_ACCOUNT: Final = (
     ("names_what_no_packet_holds", NOT_IN_A_PACKET),
     ("names_what_no_packet_holds", DONE_TO_A_SYSTEM),
     ("names_what_no_packet_holds", ADDRESSED),
+    ("names_what_no_packet_holds", SOMEBODY),
+    ("explains_it_away", RATES_IT_AGAIN),
     ("explains_it_away", VERDICTS),
 )
 _BESIDE_ADVICE: Final = (_IN_AN_ACCOUNT[0], _IN_AN_ACCOUNT[-1])
@@ -323,14 +335,15 @@ _BESIDE_ADVICE: Final = (_IN_AN_ACCOUNT[0], _IN_AN_ACCOUNT[-1])
 # made of. A packet has few words for any of them, so these are held to the words it has.
 _WHAT_IT_IS: Final = re.compile(
     r"\b(?:asset-[a-z]|(?:int|ext|domain)-\d+(?::\d+)?)(?:['\u2019]s \w+)?"
-    r" (?:is|was|has been|had been|remains?|serves?|acts?|works?|belongs?|houses?|provides?)\b"
-    r"(?P<said>.*)",
+    r" (?:is|was|has been|had been|can be|remains?|serves?|acts?|works?|belongs?|houses?"
+    r"|provides?)\b(?P<said>.*)",
     re.I | re.S,
 )
 _WHAT_IT_HAS: Final = re.compile(r"(?P<said>[\w-]+) (?:at|on|behind) (?:ext|domain)-\d+", re.I)
 _WHY: Final = re.compile(
-    r"\b(?:because|due to|owing to|thanks to|on account of|c[oa]mes? from|stem(?:s|med)? from"
-    r"|results? (?:from|of)|(?:is|was|are|were) (?:part of|the work of|from|for)"
+    r"\b(?:because|due to|owing to|thanks to|on account of|c[oa]mes? from(?! the sensor)"
+    r"|stem(?:s|med)? from|results? (?:from|of)|(?:is|was|are|were) (?:part of|the work of|from"
+    r"|for|what(?! makes))"
     r"|(?<!followed )(?<!preceded )(?<!separated )by(?! an? (?:language )?model\b))\b"
     r"(?P<said>.*)",
     re.I | re.S,
@@ -373,19 +386,87 @@ def _stated(clause: str, voice: Voice) -> str | None:
     return None
 
 
-def _statements(sentence: str, voice: Voice) -> Iterator[str]:
-    """The clauses that say something about the case, each of which has to stand by itself."""
+# "A scheduled backup", "a crawler following dead links": the member of a list, and no statement.
+_NO_VERB_YET: Final = re.compile(
+    r"\w+ing (?:[\w-]+ ){0,2}\w+s\b|\b(?:an?|the|some|and|or) \w+ed\b", re.I
+)
+_A_VERB: Final = re.compile(
+    r"\b(?:is|are|was|were|be|been|has|have|had|do|does|did|can|could|may|might|must|shall|should"
+    r"|will|would|\w+(?:ed|[^su'\u2019\W]s)|began|built|came|chose|found|gave|got|kept|knew|left|let"
+    r"|made|meant|put|ran|said|saw|sent|set|told|took|went|wrote)\b",
+    re.I,
+)
+_A_THING: Final = re.compile(r"\W*(?:(?:and|or|such as)\s+)?(?:an?|the|some)\b", re.I)
+
+
+def _is_a_thing(clause: str) -> bool:
+    """Whether a part of a sentence only names something."""
+    return bool(_A_THING.match(clause)) and not _A_VERB.search(_NO_VERB_YET.sub(" ", clause))
+
+
+def _clauses(sentence: str) -> Iterator[str]:
+    """Its clauses, with a list of possibilities kept in one: "a scanner, an old password or a
+    backup could do this" doubts all three."""
+    waiting = ""
+    said = ""
+    for clause in _CLAUSE.split(sentence):
+        doubt = IN_DOUBT.search(said)
+        if _is_a_thing(clause) and doubt and _A_THING.search(said, doubt.end()):
+            said = f"{said}, {clause}"
+            continue
+        if said:
+            yield said
+        said = ""
+        if _is_a_thing(clause):
+            waiting = f"{waiting}{clause}, "
+            continue
+        said = waiting + clause if IN_DOUBT.search(clause) else clause
+        if waiting and said == clause:
+            yield waiting
+        waiting = ""
+    yield from filter(None, (said, waiting))
+
+
+# Where a sentence ends and another begins without a full stop between them.
+_INDEPENDENT: Final = re.compile(
+    r"(?<=[:;])\s+|\s+[\u2013\u2014-]+\s+|\u2014|,?\s+(?=(?:but|yet|though|although|whereas)\b)"
+    r"|,\s+(?=(?:and|or|so)\b)",
+    re.I,
+)
+# What a verdict is about: all of it, or the case itself. "...so everything is fine."
+_THE_WHOLE: Final = re.compile(
+    r"\W*(?:(?:and|but|or|so|yet|though|although|whereas)\s+)?(?:nothing|none|nobody|no one"
+    r"|every(?:thing|body|one)|all|both|it|this|that|these|those|they|there|some(?:body|one)|another"
+    r"|(?:the|this|these|those|its|their) (?:\w+ )?(?:activity|alerts?|cases?|incidents?|matter"
+    r"|owners?|rest|rules?|situation|users?))\b",
+    re.I,
+)
+
+
+def _judges_nothing(sentence: str) -> bool:
+    """Whether it passes a judgement that rests on nothing anybody measured, and with no doubt."""
+    first, *others = _INDEPENDENT.split(sentence)
+    return any(
+        rests_on_nothing(part)
+        and not any(form.search(part) for form in (IN_DOUBT, POINTS_TO, WEIGHS_THE_EVIDENCE))
+        and not _FINDS_OUT.match(part)
+        for part in (first, *filter(_THE_WHOLE.match, others))
+    )
+
+
+def _statements(sentence: str, voice: Voice) -> list[str]:
+    """What a sentence says about the case, as opposed to what it asks for."""
     if voice is Voice.account:
-        yield from _CLAUSE.split(sentence)
-        return
+        return [sentence]
+    if _FINDS_OUT.match(sentence):
+        return []
     first, *others = _PART.split(sentence)
     rest = _RESTS_ON.search(first)
-    if rest:
-        yield from _CLAUSE.split(rest["statement"])
     # "Read the timeline: the owner has approved it" is one order and one statement.
-    for part in others:
-        if not _is_advice(part):
-            yield from _CLAUSE.split(part)
+    return [
+        *([rest["statement"]] if rest else ()),
+        *(part for part in others if not _is_advice(part)),
+    ]
 
 
 def _out_of_place(sentence: str, voice: Voice) -> Iterator[str]:
@@ -412,7 +493,10 @@ def _out_of_place(sentence: str, voice: Voice) -> Iterator[str]:
         if not _is_advice(sentence):
             yield NOT_ADVICE
             return
-    yield from filter(None, (_stated(clause, voice) for clause in _statements(sentence, voice)))
+    for statement in _statements(sentence, voice):
+        yield from filter(None, (_stated(clause, voice) for clause in _clauses(statement)))
+        if _judges_nothing(statement):
+            yield "rests_on_nothing"
 
 
 def _broken(sentence: str, voice: Voice, *, foreign: bool) -> tuple[list[str], list[str]]:

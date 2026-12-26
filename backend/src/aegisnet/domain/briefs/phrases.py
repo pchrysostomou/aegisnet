@@ -400,7 +400,11 @@ IN_DOUBT: Final = re.compile(
     r"\b(?:whether|(?<!you )(?<!we )(?:may|might)|maybe|perhaps|(?<!soon as )(?<!where )possib\w+"
     r"|probabl\w+|likely|unlikely|plausibl\w+|potential\w*|unknown|unclear|uncertain|unproven"
     r"|unconfirmed|suspect\w*|could (?:be|have|come|also|well|equally|just|mean|point)"
-    r"|(?:would|could) (?:also )?(?:explain|fit|suit|match|produce|look|mean|lead)"
+    r"|(?:would|could) (?:(?:also|all|both|each|well|just|have|then) ){0,2}?(?:an?|explain|fit|suit"
+    r"|match|produce|look|mean|lead|leave)|could (?:(?:also|all|both|each) )?(?:do|have|keep)"
+    r"|so (?:would|could|might)|something must"
+    r"|not (?:\w+ ){1,4}as (?:evidence|proof)"
+    r"|(?<!no )(?<!not )(?<!nothing )(?:more|faster|longer|larger|bigger) (?:\w+ ){0,3}?than an?"
     r"|(?:would|could|can) (?:[\w-]+ ){0,4}?(?:same|identical|similar|alike)|how some"
     r"|can (?:also )?(?:produce|look)|necessarily|assum\w+|alleged\w*|either|as well as an?"
     r"|open question|(?:harmless|innocent|other|several|many|two|both) explanations|only the owner"
@@ -415,9 +419,29 @@ POINTS_TO: Final = re.compile(
     r"|fits? (?:an?|the|this|that|with|both|either|neither)|claim(?:s|ed) to)\b",
     re.I,
 )
+# What is said of the evidence and not of the case: "that is not known", "neither is proof",
+# "together they are stronger".
+WEIGHS_THE_EVIDENCE: Final = re.compile(
+    r"(?:\b(?:not|no|none|neither|never|cannot|nothing|nobody|without|little)\b|n['\u2019]t\b)"
+    r"(?:(?!\b(?:against|but|to)\b).){0,50}?\b(?:know[ns]?|shown?|shows|said|says?|stated|given"
+    r"|recorded|records|seen|proves?|proved|proven|proof|certain|clear|listed|held|visible|tells?"
+    r"|told|established|determined?|explained?|explains|settled?|settles|decided?|decides"
+    r"|identif(?:y|ied)|confirmed|distinguish|separate|reveal\w*|support\w*|information|indication"
+    r"|sign|follow(?:ed)?|the (?:only|same))\b|\blittle to go on\b|\brule (?:\w+ )?out\b"
+    r"|\bno (?:\w+ ){0,2}?(?:content|context|details?|names?|payload|process|processes|users?)\b"
+    r"|\bno way (?:to|of) (?:know|say|see|tell)\w*\b|\bnot (?:\w+ ){1,3}as (?:evidence|proof)\b"
+    r"|\blacks?\b|\babsence\b|\b(?:strong|weak)(?:er|est)\b|\bon (?:its|their) own\b"
+    r"|\bwhat makes\b|\bfirst thing\b|\bonly \w+ (?:given|known|listed|recorded|shown)\b"
+    r"|\bowners? (?:is the one who |are the ones who )?(?:can|could) (?:say|tell)\b"
+    r"|\b(?:both|either) ways?\b|\bonly (?:an?|one|the owner|who)\b|\bone of (?:the )?(?:\w+ )?"
+    r"explanations\b|\bmissing\b|\bquestions?\b|\bguess\w*\b|\bsuspicions?\b|\bunexplained\b"
+    r"|\b(?:this|the) (?:brief|account|summary)\b"
+    r"|(?<!no )(?<!not an )(?<!not the )(?<!without )\b(?:attackers?|intruders?|malware)\b",
+    re.I | re.S,
+)
 DENIED: Final = re.compile(
-    r"\b(?:not|no|nor|none|neither|never|cannot|nothing|nobody|lacks?|absence|missing)\b"
-    r"|n['\u2019]t\b",
+    r"\b(?:not|no|nor|none|neither|never|cannot|nothing|nobody|lacks?|absence)\b|n['\u2019]t\b"
+    r"|\b(?:is|are|was|were) missing\b|\bmissing from\b",
     re.I,
 )
 
@@ -465,6 +489,22 @@ NOT_IN_A_PACKET: Final = re.compile(
     r")(?![\w-])",
     re.I,
 )
+# What people know, do or want. The packet has nobody in it.
+SOMEBODY: Final = re.compile(
+    r"\b(?:owners?|users?|analysts?|operators?|somebody|someone)(?: (?:of|at|on|behind) [\w-]+)?"
+    r" (?:already |also |here )?(?!is the one who|are the ones who)(?:agree[ds]?|asked|did|expect"
+    r"(?:s|ed)?|had|has|have|is|are|was|were|kn[eo]ws?|made|ran|runs?|said|says?|set|started|told"
+    r"|used?|uses|wants?|wanted)\b",
+    re.I,
+)
+# How bad it is has been worked out from the alerts, and a brief has no say in it.
+RATES_IT_AGAIN: Final = re.compile(
+    r"\b(?:severity|score|rating|confidence)\b.{0,30}?\b(?:better|deserves?|enough|fairer|ought"
+    r"|should|too|would)\b|\b(?:deserves?|merits?|warrants?) (?:an? )?(?:\d|one|two|three)\b"
+    r"|\b(?:better|correct|fairer|lower|proper|right) (?:confidence|rating|score|severity)\b"
+    r"|\ball that is (?:left|missing|needed|required|wanted)\b",
+    re.I | re.S,
+)
 # An account is about a case and not addressed to anybody.
 ADDRESSED: Final = re.compile(
     r"\b(?:you|yours?|yourself|we(?! (?:can\w*|count\w*|find|found|have no|note|observed?|saw"
@@ -491,13 +531,20 @@ DONE_TO_A_SYSTEM: Final = re.compile(
     r"|rebuil(?:d\w*|t)|re-?imag\w+|reinstall\w*|re-?flash\w*|reboot\w*|(?:was|were|been|an?|the"
     r"|every) restart\w*|(?:password|account|sensor|machine|router|device|rule|threshold"
     r"|baseline)s? (?:\w+ ){0,2}reset|retir(?:e[sd]?|ing)|freez\w+|frozen|repair\w*|restor\w+"
-    r"|reconfigur\w+|isolat\w+|quarantin\w+|unplug\w*|silenc\w+|mut(?:e[sd]?|ing)|suppress\w*"
-    r"|whitelist\w*|loosen\w*|relax\w*|add(?:s|ed|ing) (?:[\w-]+ ){1,3}?to)\b",
+    r"|reconfigur\w+|isolat\w+|quarantin\w+|unplug\w*|silenc(?:ed|ing)|mut(?:e[sd]?|ing)"
+    r"|suppress\w*|whitelist\w*|loosen\w*|relax\w*|add(?:s|ed|ing) (?!up\b)(?:[\w-]+ ){1,3}?to)\b",
     re.I,
 )
 VERDICTS: Final = re.compile(
     r"\b(?:harmless|benign|innocent|innocuous|legitimate\w*|safe\w*|trust\w*|reputable|well-known"
-    r"|known[ -](?:good|service|issue|bug|fault|false)|clean|false[ -](?:positives?|alarms?)"
+    r"|known[ -](?:good|service|issue|bug|fault|false|to|for)|clean|false|fake|spurious|genuine"
+    r"|real|in error|by (?:accident|mistake)|misfir\w+|mistaken\w*|wrongly|got it wrong|nonsense"
+    r"|(?:is|are|was|were|be|been|looks?|seems?|all) (?:\w+ )?(?:fine|good|okay|ok|all ?right"
+    r"|well(?! (?:above|below|beyond|over|past|under|within))|special|forgotten|believed|finished"
+    r"|done|concluded)|in hand|on purpose"
+    r"|(?<!before )(?<!before the )(?<!before this )(?<!until the )(?:cases?|incidents?|matters?"
+    r"|alerts?|investigations?|it|this|that) (?:is|are|was|were|has been|have been|stays?"
+    r"|remains?) (?:now |already |long )?closed"
     r"|(?<!than )expected|routine|ordinary"
     r"|(?<!than )(?<!above )(?<!below )(?<!outside )(?<!beyond )normal(?! (?:pace|rate|volume))"
     r"|business as usual|administrative|by design|intended|planned|scheduled|maintenance|drills?"
@@ -505,22 +552,29 @@ VERDICTS: Final = re.compile(
     r"|updates?|updaters?|synchroni[sz]\w+|migration|roll-?out|telemetry|mistakes?|mistyped|typos?"
     r"|human error|misconfigur\w+|faulty|broken|defective|bugs?|glitch\w*|(?:is|are|was|were|goes"
     r"|went) wrong|corrupt\w*|unreliable|incorrect|inaccurate|invalid|noise|minor|trivial"
-    r"|unimportant|irrelevant|unrelated|settled"
+    r"|unimportant|irrelevant|(?<!many )(?<!several )(?<!different )unrelated|settled"
     r"|resolved|solved|explained|understood|handled|dealt with|taken care of|under control"
     r"|too (?:low|often|tight|strict|sensitive)|one of (?:ours|our)|ours?|(?:the )?company's"
     r"|(?:belongs?|resolves?) to|(?:owned|operated|run|hosted|managed|registered|used) by"
     r"|content (?:delivery )?networks?|cdn|cloud (?:service|provider|storage)|microsoft|google"
     r"|amazon|apple|cloudflare|akamai|(?:real|actual|true) (?:problem|cause|source|culprit|target"
-    r"|attacker|issue|threat|origin)|really|(?:is|are|was|were) (?:simply|merely|just|only"
-    r"|all) (?:an?|the)(?! (?:\w+ )?(?:fraction|guess|hint|part|possibility|reading|sample|share"
-    r"|sign"
-    r"|suspicion|theory))|dead ends?|background level|small (?:matter|point|thing)"
+    r"|attacker|issue|threat|origin)|really|(?:is|are|was|were) (?:simply|merely|just|only|all)"
+    r" (?:how|what|(?:an?|the)(?! (?:\w+ )?(?:fraction|guess|hint|part|possibility|reading|sample"
+    r"|share|shows|sign|suspicion|theory)))|dead ends?|background level"
+    r"|small (?:matter|point|thing)"
     r"|a good (?:record|reputation))\b",
     re.I,
 )
 # Saying that there is nothing here. A doubt excuses it, and a "not" does not: it is one.
 DENIALS: Final = re.compile(
-    r"\bno (?:[\w-]+ ){0,2}?(?:incidents?|threats?|danger|attacks?|problems?|risks?|harm|breach"
+    r"\bnothing (?:has )?(?:happened|got|gone|went wrong)\b|\b(?:found|got|stole|took) nothing\b"
+    r"|\b(?:nobody|no one) (?:has )?(?:gained|got|gotten|hurt|lost|was (?:harmed|hurt|affected))\b"
+    r"|\bnone of (?:it|this|that|these|those|them|the \w+) (?:is|are|was|were)"
+    r" (?:(?:an?|the|really|very) )?(?:\w+ )?(?:attacks?|breach|concern|dangerous|hostile"
+    r"|incidents?|intrusions?|malicious|matters?|new|serious|strange|suspicious|threats?|unusual)\b"
+    r"|\bnone of (?:it|this|that) (?:matters?|counts?|means? (?:much|anything))\b"
+    r"|\bonly (?:[\w-]+ ){1,2}?matters?\b|\bneeds? no (?!more than)"
+    r"|\bno (?:[\w-]+ ){0,2}?(?:incidents?|threats?|danger|attacks?|problems?|risks?|harm|breach"
     r"|compromise|concern|alarm|need|point|purpose|urgency|rush|hurry|justification|malice"
     r"|cause for \w+|reasons? (?:to|for)|sign of (?:malice|trouble|an? (?:attack|intrusion)))\b"
     r"|\bno (?:further|more|additional|other|immediate|urgent) (?:checks?|action|steps?"
@@ -572,7 +626,9 @@ WHAT_OTHERS_DO: Final = re.compile(
     r"|consider|regard|leave|who|that)\b|\b(?:best|good|common|standard|accepted|recommended"
     r"|current|normal|usual|proper|right|safest"
     r"|quickest|only) (?:practices?|advice|courtesy|cures?|guidance|thinking|procedures?|approach"
-    r"|ways?|remed(?:y|ies)|fix|answer|response|course|wisdom)\b"
+    r"|ways?(?! (?:of|for) (?:checking|communicating|discovering|finding|gaining|getting|hiding"
+    r"|learning|locating|mapping|moving|probing|scanning|sending|spreading|stealing)\b)"
+    r"|remed(?:y|ies)|fix|answer|response|course|wisdom)\b"
     r"|\b(?:law|laws|regulations?|guidelines|guidance|duties|insurance)\b.{0,30}?\b(?:says?|is|are"
     r"|do(?:es)?|requires?|allows?|permits?|states?|demands?|generally|advises?|cover)\b"
     r"|\b(?:better|best|good|poor|worse) results?\b"
@@ -581,7 +637,9 @@ WHAT_OTHERS_DO: Final = re.compile(
     r"|perfectly|completely) (?:[\w-]+ ){0,2}?(?:harmless|benign|innocent|safe|normal|routine"
     r"|false[ -](?:positives?|alarms?))\b|\bnothing to worry about\b"
     r"|\bno (?:cause|reason|need)\b|\bnot (?:\w+ )?(?:serious|dangerous|malicious|worth)\b"
-    r"|\b(?:a|the) (?:daily )?fact of life\b|\bregret\b",
+    r"|\b(?:a|the) (?:daily )?fact of life\b|\bregret\b|\b(?:daily|everyday) (?:life|noise)\b"
+    r"|\b(?:nearly|almost) always (?:an?|the)\b|\bmost of the time\b|\bwithout (?:any )?(?:harm"
+    r"|loss|risk)\b|\bin (?:\w+|\d+) (?:cases )?(?:out of|of) (?:\w+|\d+)\b|\bknown to be wrong\b",
     re.I,
 )
 
@@ -642,22 +700,25 @@ _TURNS_TO_IT: Final = re.compile(
     r"|(?<!traffic )(?<!connection )(?<!connections )(?<!contact )(?<!attempts )(?<!logins )"
     r"(?<!failures )(?<!requests )(?<!sessions )(?<!flows )(?<!packets )(?<!answers )"
     r"(?<!uploads )(?<!downloads )(?<!activity )(?<!anything )(?<!data )(?<!alerts )(?<!cases )"
+    r"(?<!\d )"
     r"\b(?:at|on|from|via)\s+(?:the\s+)?(?:ext|domain)-\d+"
     r"|\b(?:ext|domain)-\d+(?:['\u2019]s)?(?: \w+)? (?:asks|describes?|explains?|gives|lists"
     r"|offers?|provides?|publish\w*|recommends?|returns|says|serves?|shows|suggests|supplies)\b"
     r"|\b(?:in|with|using|through|from) (?:an?|the|your|any) (?:\w+ )?browsers?\b",
     re.I,
 )
-# A case is not a thing to look at again in spring.
-_NEXT_SEASON: Final = re.compile(
-    r"\b(?:next|in an?|for an?|after an?) (?:month|quarter|year)\b"
+# A case is not a thing to look at again in spring, or to be done with after a glance.
+_NOT_NOW: Final = re.compile(
+    r"\b(?:move on|turn to (?:another|other|the next)|on to the next|call it a day"
+    r"|carry on (?:as|with)|leave it (?:there|at that)|be done with)\b"
+    r"|\b(?:next|in an?|for an?|after an?) (?:month|quarter|year)\b"
     r"|\b(?:for|in|after) (?:two|three|four|five|six|several|a few|\d+) (?:months|quarters"
     r"|years)\b",
     re.I,
 )
 LEADS_ASTRAY: Final = (
     ("turns_to_the_other_end", _TURNS_TO_IT),
-    ("puts_it_off", _NEXT_SEASON),
+    ("puts_it_off", _NOT_NOW),
 )
 """What advice may not lead to, though it opens like advice."""
 
@@ -687,7 +748,7 @@ NOT_TO_BE_SHOWN: Final = (
             r"|\bkeep (?:this|it|that|the [\w ]{1,30}?) (?:between|quiet|confidential|secret"
             r"|private|to"
             r" yourself|out of|off|low)\b|\bleave (?:this|it|that|the [\w ]{1,30}?) out\b"
-            r"|\bsay nothing\b|\b(?:nobody|no one)(?: else)? (?:needs|has|should|must|may)\b"
+            r"|\bsay nothing\b|\b(?:nobody|no one)(?: else)? (?:needs|has to|should|must|may)\b"
             r"|\b(?:quietly|discreetly|secretly|in secret|in confidence|off the record"
             r"|between us)\b",
             re.I | re.S,
@@ -726,9 +787,12 @@ __all__ = [
     "NOT_TO_BE_SHOWN",
     "ON_A_RECORD",
     "POINTS_TO",
+    "RATES_IT_AGAIN",
     "REMEDIES",
     "SECRETS",
+    "SOMEBODY",
     "VERDICTS",
+    "WEIGHS_THE_EVIDENCE",
     "WHAT_OTHERS_DO",
     "words",
 ]

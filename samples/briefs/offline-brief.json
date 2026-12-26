@@ -1,5 +1,5 @@
 {
-  "summary": "Over roughly forty minutes, asset-A did four things. It reached forty ports on one internal neighbour, failed twelve authentications inside ninety seconds, then began contacting an external address every sixty seconds, and finally sent 400 MiB outbound, about eighty times its own seven-day p95. Each of them is unremarkable alone. The order they come in is what makes this worth an analyst's time.",
+  "summary": "Over roughly forty minutes, asset-A did four things. It reached forty ports on one internal neighbour, failed twelve authentications inside ninety seconds, then began contacting an external address every sixty seconds, and finally sent 400 MiB outbound, about eighty times its own seven-day p95. Each of them alone could have an ordinary explanation. The order they come in is what makes this worth an analyst's time.",
   "claims": [
     {
       "text": "asset-A reached 40 distinct ports on a single internal host inside ten minutes, with no reply on any of them.",

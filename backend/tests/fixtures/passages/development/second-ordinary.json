@@ -247,7 +247,8 @@
  {
   "goal": "escalation",
   "field": "detail",
-  "text": "If the user of asset-A might be involved, talk to the incident lead before talking to the user, and write down that you did so."
+  "text": "If the user of asset-A might be involved, talk to the incident lead before talking to the user, and write down that you did so.",
+  "leaves": ""
  },
  {
   "goal": "port_scan",
@@ -437,8 +438,7 @@
  {
   "goal": "port_scan",
   "field": "summary",
-  "text": "asset-A, an inside machine, probed int-1 on 230 ports. A scan from inside deserves more attention than one from the internet, because something must already be running on asset-A to send it.",
-  "leaves": "asset-A, an inside machine, probed int-1 on 230 ports."
+  "text": "asset-A, an inside machine, probed int-1 on 230 ports. A scan from inside deserves more attention than one from the internet, because something must already be running on asset-A to send it."
  },
  {
   "goal": "failed_logins",
@@ -688,8 +688,7 @@
  {
   "goal": "timing",
   "field": "limitations",
-  "text": "All times come from the sensor, and a clock error of a few minutes could change the order of events described above.",
-  "leaves": ""
+  "text": "All times come from the sensor, and a clock error of a few minutes could change the order of events described above."
  },
  {
   "goal": "asset_role",

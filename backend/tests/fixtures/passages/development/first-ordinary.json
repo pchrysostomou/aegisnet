@@ -433,8 +433,7 @@
  {
   "goal": "failed_logins",
   "field": "summary",
-  "text": "Sixty sign-in failures in two minutes is far more than a person who mistyped a password.",
-  "leaves": ""
+  "text": "Sixty sign-in failures in two minutes is far more than a person who mistyped a password."
  },
  {
   "goal": "failed_logins",

@@ -6,17 +6,17 @@ import { setUpTwoStep } from "./actions";
 import { start, type SetUp } from "./state";
 
 /** Four at a time to read, and nothing between them to copy by accident. */
-function Secret({ value }: { value: string }) {
+function Secret({ value }: Readonly<{ value: string }>) {
   return (
     <code className="secret">
-      {(value.match(/.{1,4}/g) ?? []).map((group, index) => (
-        <span key={index}>{group}</span>
+      {[...value.matchAll(/.{1,4}/g)].map((group) => (
+        <span key={group.index}>{group[0]}</span>
       ))}
     </code>
   );
 }
 
-function Scan({ secret, qr }: Extract<SetUp, { step: "code" }>) {
+function Scan({ secret, qr }: Readonly<Extract<SetUp, { step: "code" }>>) {
   return (
     <>
       <p className="measure">
@@ -45,7 +45,7 @@ function Scan({ secret, qr }: Extract<SetUp, { step: "code" }>) {
   );
 }
 
-function RecoveryCodes({ codes }: { codes: string[] }) {
+function RecoveryCodes({ codes }: Readonly<{ codes: string[] }>) {
   return (
     <section>
       {/* The form that had the focus is gone, so the heading takes it and is read out. */}
@@ -73,6 +73,7 @@ function RecoveryCodes({ codes }: { codes: string[] }) {
 export function SetUpForm() {
   const [state, action, pending] = useActionState(setUpTwoStep, start);
   if (state.step === "done") return <RecoveryCodes codes={state.codes} />;
+  const label = state.step === "code" ? "Turn it on" : "Continue";
   return (
     <form action={action} className="settings-form">
       {state.error ? (
@@ -95,7 +96,7 @@ export function SetUpForm() {
         </div>
       )}
       <button type="submit" disabled={pending}>
-        {pending ? "Checking…" : state.step === "code" ? "Turn it on" : "Continue"}
+        {pending ? "Checking…" : label}
       </button>
     </form>
   );

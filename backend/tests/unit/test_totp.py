@@ -62,7 +62,8 @@ def test_the_secret_depends_on_the_key_the_person_and_the_salt() -> None:
         totp.derive_secret(KEY, USER, totp.new_salt()),
     }
     assert len(others) == 3 and secret not in others
-    assert totp.new_salt() != totp.new_salt()
+    first, second = totp.new_salt(), totp.new_salt()
+    assert first != second
 
 
 def test_the_qr_text_names_the_account_and_nothing_in_an_address_can_add_to_it() -> None:

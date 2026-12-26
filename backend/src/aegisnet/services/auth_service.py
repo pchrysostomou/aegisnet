@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
@@ -308,7 +308,7 @@ class AuthService:
             raise LoginRejectedError(LoginFailure("wrong_code", user.id, locked=locked))
         await self._denylist.add(password_step.token_id, int(CHALLENGE_TTL.total_seconds()))
         await self._users.record_success(user.id, now)
-        return replace(await self._issue(user, now, ip, user_agent), second_factor=factor)
+        return await self._issue(user, now, ip, user_agent, factor)
 
     async def spend_code(self, user: UserRecord, code: str) -> SecondFactor | None:
         """Accept a code from the phone or a recovery code, whichever this is, and use it up.
@@ -385,7 +385,12 @@ class AuthService:
 
     # ---------------------------------------------------------------- tokens
     async def _issue(
-        self, user: UserRecord, now: datetime, ip: str | None, user_agent: str | None
+        self,
+        user: UserRecord,
+        now: datetime,
+        ip: str | None,
+        user_agent: str | None,
+        second_factor: SecondFactor | None = None,
     ) -> LoginOutcome:
         plaintext, digest = generate_token()
         expires_at = now + self._policy.refresh_ttl
@@ -399,7 +404,7 @@ class AuthService:
             user.session_epoch,
         )
         access, ttl = self._mint_access(user, now)
-        return LoginOutcome(user, access, ttl, plaintext, expires_at)
+        return LoginOutcome(user, access, ttl, plaintext, expires_at, second_factor)
 
     def _mint_access(self, user: UserRecord, now: datetime) -> tuple[str, int]:
         expires = now + self._policy.access_ttl

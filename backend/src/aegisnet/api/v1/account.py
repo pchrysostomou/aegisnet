@@ -10,8 +10,7 @@ an operator issued with ``reset-password``.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, status
@@ -60,11 +59,11 @@ def guesses(scope: str) -> Callable[..., Awaitable[None]]:
     return dependency
 
 
-@asynccontextmanager
-async def _audited(
-    svc: AppServices, request: Request, principal: Principal, action: str
-) -> AsyncIterator[None]:
-    """``action`` when the block succeeds, the refusal when the proof in it was wrong."""
+async def _audited[T](
+    svc: AppServices, request: Request, principal: Principal, action: str, change: Awaitable[T]
+) -> T:
+    """Make the change and record it as ``action``, or as a refusal when the proof in it was
+    wrong."""
 
     async def record(name: str, result: AuditResult, detail: dict[str, object]) -> None:
         await svc.audit.record(
@@ -79,7 +78,7 @@ async def _audited(
         )
 
     try:
-        yield
+        outcome = await change
     except (ReauthenticationError, AccountLockedError) as error:
         locked = isinstance(error, AccountLockedError)
         await record(
@@ -89,6 +88,7 @@ async def _audited(
         )
         raise
     await record(action, AuditResult.success, {})
+    return outcome
 
 
 @router.get(
@@ -113,8 +113,8 @@ async def mfa_status(svc: Services, principal: Self) -> MfaStatusOut:
 async def mfa_setup(
     body: PasswordProof, request: Request, svc: Services, principal: Self
 ) -> MfaSetupOut:
-    async with _audited(svc, request, principal, "user.mfa_setup_started"):
-        setup = await svc.account.begin_mfa(principal.id, body.password)
+    starting = svc.account.begin_mfa(principal.id, body.password)
+    setup = await _audited(svc, request, principal, "user.mfa_setup_started", starting)
     return MfaSetupOut(secret=setup.secret, uri=setup.uri)
 
 
@@ -126,8 +126,8 @@ async def mfa_setup(
 async def mfa_enable(
     body: CodeProof, request: Request, svc: Services, principal: Self
 ) -> RecoveryCodesOut:
-    async with _audited(svc, request, principal, "user.mfa_enabled"):
-        codes = await svc.account.enable_mfa(principal.id, body.code)
+    enabling = svc.account.enable_mfa(principal.id, body.code)
+    codes = await _audited(svc, request, principal, "user.mfa_enabled", enabling)
     return RecoveryCodesOut(recovery_codes=codes)
 
 
@@ -140,8 +140,8 @@ async def mfa_enable(
 async def mfa_disable(
     body: MfaDisableRequest, request: Request, svc: Services, principal: Self
 ) -> None:
-    async with _audited(svc, request, principal, "user.mfa_disabled"):
-        await svc.account.disable_mfa(principal.id, body.password, body.code)
+    disabling = svc.account.disable_mfa(principal.id, body.password, body.code)
+    await _audited(svc, request, principal, "user.mfa_disabled", disabling)
 
 
 @router.post(
@@ -153,8 +153,8 @@ async def mfa_disable(
 async def change_password(
     body: PasswordChangeRequest, request: Request, svc: Services, principal: Self
 ) -> None:
-    async with _audited(svc, request, principal, "user.password_changed"):
-        await svc.account.change_password(principal.id, body.current_password, body.new_password)
+    changing = svc.account.change_password(principal.id, body.current_password, body.new_password)
+    await _audited(svc, request, principal, "user.password_changed", changing)
 
 
 @router.post(

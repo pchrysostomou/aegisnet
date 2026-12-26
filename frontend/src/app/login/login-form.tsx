@@ -5,9 +5,13 @@ import { useActionState } from "react";
 import { signIn } from "./actions";
 import { start } from "./state";
 
+/** The password fields are gone when the code is asked for, so its field takes the focus. */
+const focus = (field: HTMLInputElement | null) => field?.focus();
+
 export function LoginForm({ next }: { next: string }) {
   const [state, action, pending] = useActionState(signIn, start);
   const code = state.step === "code";
+  const label = code ? "Continue" : "Sign in";
   return (
     <form action={action} className="login">
       <h2>{code ? "Your code" : "Sign in"}</h2>
@@ -35,7 +39,7 @@ export function LoginForm({ next }: { next: string }) {
             spellCheck={false}
             aria-describedby="login-help"
             maxLength={64}
-            autoFocus
+            ref={focus}
             required
           />
         </div>
@@ -58,7 +62,7 @@ export function LoginForm({ next }: { next: string }) {
         </>
       )}
       <button type="submit" disabled={pending}>
-        {pending ? "Signing in…" : code ? "Continue" : "Sign in"}
+        {pending ? "Signing in…" : label}
       </button>
       <p className="login-aside">
         {/* Plain links: a full load is what puts the form back at its first step. */}

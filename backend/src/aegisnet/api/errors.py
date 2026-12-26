@@ -250,14 +250,12 @@ async def invalid_credentials_handler(
     return invalid_credentials_response()
 
 
-async def challenge_expired_handler(request: Request, exc: ChallengeExpiredError) -> JSONResponse:
+def challenge_expired_handler(request: Request, exc: ChallengeExpiredError) -> JSONResponse:
     """Apart from a wrong code, because the way on is different: back to the password."""
     return _respond(status.HTTP_401_UNAUTHORIZED, "challenge_expired", "Enter the password again.")
 
 
-async def reauthentication_failed_handler(
-    request: Request, exc: ReauthenticationError
-) -> JSONResponse:
+def reauthentication_failed_handler(request: Request, exc: ReauthenticationError) -> JSONResponse:
     """Not a 401. The session is good, and a client that treats every 401 as the end of one
     would sign somebody out for a typing mistake."""
     return _respond(

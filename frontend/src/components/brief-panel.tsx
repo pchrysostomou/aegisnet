@@ -235,8 +235,7 @@ function BriefBody({ brief }: { brief: Brief }) {
           <h4>Sources</h4>
           <CitationList citations={brief.citations} />
           <p className="empty">
-            The sites are on the operator&apos;s list. Nobody has checked that a page says what
-            the brief says it does.
+            Nobody has checked that a page says what the brief says it does.
           </p>
         </>
       ) : null}

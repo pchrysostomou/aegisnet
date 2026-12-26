@@ -385,8 +385,11 @@ def test_a_claim_that_goes_beyond_the_evidence_is_called_a_reading() -> None:
 
 
 def test_a_source_is_named_and_not_vouched_for() -> None:
+    """Not for its place either: a brief from before there was a list, or the sample, was never
+    held to it."""
     document = render_report(incident=incident(), briefs=[brief()])
     assert "Nobody has checked that a page says what the brief says it does." in document
+    assert "operator" not in document
 
 
 def test_the_recommendations_say_what_they_are_not() -> None:
@@ -498,7 +501,7 @@ def test_the_document_states_what_it_is_not() -> None:
     document = render_report(**whole_case())  # type: ignore[arg-type]
     assert "## Limitations of this document" in document
     assert "not proof of what happened" in document
-    assert "Detector accuracy is unmeasured" in document
+    assert "a rule can be wrong. How often these are has not been measured on a live" in document
     assert "changed nothing about the case and is not a finding" in document
 
 

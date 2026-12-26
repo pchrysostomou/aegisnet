@@ -3,9 +3,11 @@
  *
  * The dashboard renders three kinds of hostile string: a note an analyst typed about an attack,
  * a summary a language model wrote about attacker-controlled input, and values lifted straight
- * out of a sensor's logs. All three are cleaned of control characters before they are stored —
- * `domain/incidents.clean_note_body` and `domain/briefs/schema._clean` — and none of them is
- * cleaned of *formatting* characters, deliberately, because evidence is not edited.
+ * out of a sensor's logs. A note loses its control characters before it is stored
+ * (`domain/incidents.clean_note_body`) and, like a value from a log, keeps its *formatting*
+ * characters, deliberately, because evidence is not edited. A model's answer is evidence of
+ * nothing and has lost both since ADR-041 (`domain/briefs/schema._clean`); a brief that was stored
+ * before that still has them.
  *
  * That leaves characters which are invisible and yet load-bearing. `U+202E` reverses the reading
  * order of everything after it, so a note recording `evil.test` can be made to read as something

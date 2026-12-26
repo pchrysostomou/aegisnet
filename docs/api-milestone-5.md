@@ -86,7 +86,9 @@ claim is kept and marked, never silently dropped. Where a single sentence is in 
 itself has `[UNVERIFIED]` in it, and that can be in the summary, a claim, a recommendation's
 `detail` or the limitations. `has_unverified` is the summary of all this for a client that wants to
 badge the whole brief. Every citation `url` is `https`, checked in the domain and again by the
-database, and leads to a site in `BRIEF_SOURCE_DOMAINS`.
+database. In an answer from the model it leads to a site that `BRIEF_SOURCE_DOMAINS` named when the
+brief was written. The offline sample is not held to that list, and neither is a brief that was
+stored before there was one.
 
 Sentences that are out of place are left out before a brief is stored. `limitations` then ends with
 *AegisNet left out 2 sentences of this answer. A brief carries no address, link or command, and

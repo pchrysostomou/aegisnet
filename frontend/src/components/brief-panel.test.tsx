@@ -124,9 +124,12 @@ describe("what the panel is obliged to say", () => {
     expect(html).toContain("It has spoken to nobody");
   });
 
-  it("does not vouch for what a source says", () => {
+  it("does not vouch for a source or for what it says", () => {
     const citations = [{ id: 1, url: "https://attack.mitre.org/", title: "ATT&CK" }];
-    expect(render([brief({ citations })])).toContain("Nobody has checked that a page says");
+    const html = render([brief({ citations })]);
+    expect(html).toContain("Nobody has checked that a page says");
+    // A brief from before there was a list, or the sample, was never held to it.
+    expect(html).not.toContain("list");
     expect(render([brief()])).not.toContain("Nobody has checked");
   });
 

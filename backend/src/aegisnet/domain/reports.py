@@ -366,8 +366,8 @@ def _brief_sources(brief: BriefRecord) -> list[str]:
     lines += [
         "",
         "_Links are written out rather than linked, so reading this document cannot"
-        " navigate anywhere on its own. The sites are on the operator's list. Nobody has checked"
-        " that a page says what the brief says it does._",
+        " navigate anywhere on its own. Nobody has checked that a page says what the brief says it"
+        " does._",
         "",
     ]
     return lines
@@ -505,8 +505,8 @@ def _limitations(*, timeline_complete: bool, notes_complete: bool, assets: bool)
     points = [
         "This is the case as the system recorded it. It is evidence of what the detectors saw,"
         " not proof of what happened.",
-        "Every alert is a rule firing on a window of events. Detector accuracy is unmeasured"
-        " and this project makes no claim about it.",
+        "Every alert is a rule firing on a window of events, and a rule can be wrong. How often"
+        " these are has not been measured on a live network.",
     ]
     if not timeline_complete:
         points.append("The timeline above is the beginning of a longer story, not all of it.")

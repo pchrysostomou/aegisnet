@@ -3,6 +3,7 @@ logout, and every way an access or service token can be refused."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import dataclasses
 import json
@@ -22,7 +23,7 @@ from aegisnet.domain.auth import (
     hash_token,
 )
 from aegisnet.domain.enums import ServiceTokenRole, UserRole
-from aegisnet.domain.ports import UserRecord
+from aegisnet.domain.ports import RefreshTokenRecord, UserRecord
 from aegisnet.services.auth_service import (
     CLOCK_SKEW_SECONDS,
     MAX_LOCKOUT_STEP,
@@ -207,6 +208,32 @@ async def test_refresh_rotates_the_token_and_reuse_revokes_the_whole_chain(h: Ha
         await h.auth.refresh("not-a-token", ip=None, user_agent=None)
 
 
+async def test_of_two_uses_at_the_same_moment_one_is_the_replay(h: Harness) -> None:
+    """Both read the token before either had spent it. Each used to get a session, and the replay
+    went unnoticed."""
+    await h.register()
+    first = await h.login()
+    look = h.refresh.get_by_hash
+    together = asyncio.Barrier(2)
+
+    async def look_together(token_hash: bytes) -> RefreshTokenRecord | None:
+        found = await look(token_hash)
+        await together.wait()
+        return found
+
+    h.refresh.get_by_hash = look_together  # type: ignore[method-assign]
+    outcomes = await asyncio.gather(
+        *(h.auth.refresh(first.refresh_token, ip=None, user_agent=None) for _ in range(2)),
+        return_exceptions=True,
+    )
+    [replay] = [o for o in outcomes if isinstance(o, BaseException)]
+    [renewed] = [o for o in outcomes if isinstance(o, LoginOutcome)]
+    assert isinstance(replay, RefreshReuseError)
+    assert all(row.revoked_at is not None for row in h.refresh.rows.values())
+    with pytest.raises(NotAuthenticatedError, match="session ended"):
+        await h.auth.authenticate_access(renewed.access_token)
+
+
 async def test_expired_refresh_tokens_and_deactivated_users_are_refused(h: Harness) -> None:
     user = await h.register()
     outcome = await h.login()
@@ -219,19 +246,54 @@ async def test_expired_refresh_tokens_and_deactivated_users_are_refused(h: Harne
         await h.auth.refresh(outcome.refresh_token, ip=None, user_agent=None)
 
 
-async def test_logout_revokes_the_chain_and_denies_the_access_token(h: Harness) -> None:
+async def test_logout_ends_the_session_and_every_token_of_it(h: Harness) -> None:
     await h.register()
     outcome = await h.login()
     principal = await h.auth.authenticate_access(outcome.access_token)
     assert principal.kind is PrincipalKind.user
-    assert principal.token_id == _claims(outcome.access_token)["jti"]
+    assert principal.session_id == outcome.session_id
+    assert _claims(outcome.access_token)["jti"] == outcome.session_id.hex
     assert await h.auth.logout(outcome.refresh_token, principal) == 1
-    with pytest.raises(NotAuthenticatedError, match="revoked"):
+    with pytest.raises(NotAuthenticatedError, match="session ended"):
         await h.auth.authenticate_access(outcome.access_token)
     with pytest.raises(RefreshReuseError):
         await h.auth.refresh(outcome.refresh_token, ip=None, user_agent=None)
     assert await h.auth.logout(None, None) == 0
     assert await h.auth.logout("unknown", None) == 0
+
+
+async def test_an_access_token_outlives_its_renewal_but_not_its_session(h: Harness) -> None:
+    """Requests that were on their way when the session was renewed still count. The moment the
+    session ends, by a logout with the newest token or by a replay, the older ones go too."""
+    await h.register()
+    for ending in ("logout", "replay"):
+        first = await h.login()
+        second = await h.auth.refresh(first.refresh_token, ip=None, user_agent=None)
+        third = await h.auth.refresh(second.refresh_token, ip=None, user_agent=None)
+        tokens = [outcome.access_token for outcome in (first, second, third)]
+        other = (await h.login()).access_token
+        for token in tokens:
+            await h.auth.authenticate_access(token)
+        if ending == "logout":
+            principal = await h.auth.authenticate_access(first.access_token)
+            assert await h.auth.logout(None, principal) == 1, "with no refresh token at all"
+        else:
+            with pytest.raises(RefreshReuseError):
+                await h.auth.refresh(second.refresh_token, ip=None, user_agent=None)
+        for token in tokens:
+            with pytest.raises(NotAuthenticatedError, match="session ended"):
+                await h.auth.authenticate_access(token)
+        await h.auth.authenticate_access(other)  # another browser of the same user
+
+
+async def test_a_session_is_read_and_ended_without_redis(h: Harness) -> None:
+    await h.register()
+    outcome = await h.login()
+    h.denylist.broken = True
+    principal = await h.auth.authenticate_access(outcome.access_token)
+    assert await h.auth.logout(None, principal) == 1
+    with pytest.raises(NotAuthenticatedError):
+        await h.auth.authenticate_access(outcome.access_token)
 
 
 async def test_access_tokens_expire_by_the_service_clock_within_a_bounded_skew(
@@ -248,6 +310,7 @@ async def test_access_tokens_expire_by_the_service_clock_within_a_bounded_skew(
 
 async def test_forged_tampered_and_malformed_access_tokens_are_refused(h: Harness) -> None:
     user = await h.register()
+    session = (await h.login()).session_id
     now = int(h.clock.now.timestamp())
     base: dict[str, object] = {
         "iss": "aegisnet-test",
@@ -256,7 +319,7 @@ async def test_forged_tampered_and_malformed_access_tokens_are_refused(h: Harnes
         "epoch": 0,
         "iat": now,
         "exp": now + 900,
-        "jti": uuid4().hex,
+        "jti": session.hex,
     }
     await h.auth.authenticate_access(_forge(base))  # the well-formed control case
     header, _, signature = _forge(base).partition(".")[0], None, _forge(base).rsplit(".", 1)[1]
@@ -268,6 +331,8 @@ async def test_forged_tampered_and_malformed_access_tokens_are_refused(h: Harnes
         "alg none": jwt.encode(base, key=None, algorithm="none"),
         "wrong issuer": _forge({**base, "iss": "someone-else"}),
         "missing jti": _forge({k: v for k, v in base.items() if k != "jti"}),
+        "a session nobody has": _forge({**base, "jti": uuid4().hex}),
+        "bad session": _forge({**base, "jti": "not-a-uuid"}),
         "missing role": _forge({k: v for k, v in base.items() if k != "role"}),
         "missing exp": _forge({k: v for k, v in base.items() if k != "exp"}),
         "missing epoch": _forge({k: v for k, v in base.items() if k != "epoch"}),

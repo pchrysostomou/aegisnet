@@ -8,6 +8,7 @@ by a factory so tests can install in-memory ports while the routes stay identica
 from __future__ import annotations
 
 import uuid
+from asyncio import to_thread
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
@@ -45,7 +46,7 @@ from aegisnet.adapters.perplexity import PerplexityClient, RedisDailyBudget
 from aegisnet.adapters.queue.broker import install as install_broker
 from aegisnet.adapters.queue.detection_queue import RedisDetectionQueue
 from aegisnet.adapters.queue.ingest_queue import RedisIngestQueue
-from aegisnet.api.deps import AppServices
+from aegisnet.api.deps import CORRELATION_HEADER, AppServices
 from aegisnet.api.errors import register_error_handlers
 from aegisnet.api.v1 import (
     account,
@@ -79,15 +80,13 @@ from aegisnet.version import APP_VERSION
 
 logger = get_logger(__name__)
 
-CORRELATION_HEADER = "X-Correlation-ID"
-
 
 class ServicesFactory(Protocol):
     def __call__(self, settings: Settings, engine: AsyncEngine, cache: Redis) -> AppServices: ...
 
 
 def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> AppServices:
-    """Production wiring: SQL stores, the Redis limiter and denylist, the Dramatiq broker."""
+    """Production wiring: SQL stores, the Redis limiter, the Dramatiq broker."""
     sessions = make_session_factory(engine)
     audit_store = SqlAuditStore(sessions)
     broker = install_broker(settings)
@@ -111,17 +110,19 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
         policy=AuthPolicy.from_settings(settings),
     )
 
+    # Dramatiq's client blocks, and with Redis gone it tries for seconds before it gives up. On a
+    # thread it keeps one request waiting and not all of them.
     async def enqueue_upload(batch_id: UUID, spool_name: str, source_label: str) -> str:
-        return queue.enqueue_upload(batch_id, spool_name, source_label)
+        return await to_thread(queue.enqueue_upload, batch_id, spool_name, source_label)
 
     async def enqueue_import(batch_id: UUID, dataset_id: str, source_label: str) -> str:
-        return queue.enqueue_import(batch_id, dataset_id, source_label)
+        return await to_thread(queue.enqueue_import, batch_id, dataset_id, source_label)
 
     async def enqueue_sweep(start: datetime, end: datetime) -> str:
-        return detection_queue.enqueue_sweep(start, end)
+        return await to_thread(detection_queue.enqueue_sweep, start, end)
 
     async def enqueue_baselines(window_days: int) -> str:
-        return detection_queue.enqueue_baselines(window_days)
+        return await to_thread(detection_queue.enqueue_baselines, window_days)
 
     return AppServices(
         settings=settings,
@@ -228,6 +229,9 @@ def _install_correlation_middleware(app: FastAPI) -> None:
         # An inbound header is accepted for tracing but never trusted as content: it is
         # replaced unless it is a well-formed UUID.
         correlation_id = canonical_correlation_id(request.headers.get(CORRELATION_HEADER, ""))
+        # Kept on the request as well: an exception nobody expected is answered further out,
+        # where the context variable has been reset.
+        request.state.correlation_id = correlation_id
 
         token = correlation_id_var.set(correlation_id)
         try:

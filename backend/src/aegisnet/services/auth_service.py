@@ -15,8 +15,9 @@
   once *both* steps have succeeded: clearing it after the first would hand whoever knows the
   password a fresh set of guesses at the code every time they typed it (ADR-040).
 - Access tokens are short-lived HS256 JWTs signed with ``SECRET_KEY``, carrying ``sub``,
-  ``role``, ``iss``, ``iat``, ``exp`` and a ``jti``. Logout puts the ``jti`` on a denylist
-  for the token's remaining life, so a stolen access token dies with the session.
+  ``role``, ``iss``, ``iat``, ``exp`` and a ``jti``: the id of the refresh token issued with it.
+  Every request looks that session up, so an access token dies with it, at a logout or at a
+  replay, whether or not Redis is there to ask (ADR-042).
 - Every session carries the user's ``session_epoch``. Changing how somebody signs in raises it,
   and that ends all their sessions at once, wherever they are.
 - Refresh tokens are opaque, stored only as sha256, rotated on every use. Presenting a
@@ -32,7 +33,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Final
+from typing import Final, NoReturn
 
 import jwt
 from argon2 import PasswordHasher
@@ -60,6 +61,7 @@ from aegisnet.domain.auth import (
 )
 from aegisnet.domain.enums import ServiceTokenRole, UserRole
 from aegisnet.domain.ports import (
+    RefreshTokenRecord,
     RefreshTokenStore,
     ServiceTokenRecord,
     ServiceTokenStore,
@@ -130,6 +132,7 @@ class LoginOutcome:
     access_expires_in: int
     refresh_token: str
     refresh_expires_at: datetime
+    session_id: uuid.UUID
     second_factor: SecondFactor | None = None
 
 
@@ -394,7 +397,7 @@ class AuthService:
     ) -> LoginOutcome:
         plaintext, digest = generate_token()
         expires_at = now + self._policy.refresh_ttl
-        await self._refresh.create(
+        session = await self._refresh.create(
             user.id,
             digest,
             now,
@@ -403,10 +406,12 @@ class AuthService:
             fingerprint(ip),
             user.session_epoch,
         )
-        access, ttl = self._mint_access(user, now)
-        return LoginOutcome(user, access, ttl, plaintext, expires_at, second_factor)
+        access, ttl = self._mint_access(user, session.id, now)
+        return LoginOutcome(user, access, ttl, plaintext, expires_at, session.id, second_factor)
 
-    def _mint_access(self, user: UserRecord, now: datetime) -> tuple[str, int]:
+    def _mint_access(
+        self, user: UserRecord, session_id: uuid.UUID, now: datetime
+    ) -> tuple[str, int]:
         expires = now + self._policy.access_ttl
         claims = {
             "iss": self._policy.issuer,
@@ -416,7 +421,7 @@ class AuthService:
             "epoch": user.session_epoch,
             "iat": int(now.timestamp()),
             "exp": int(expires.timestamp()),
-            "jti": uuid.uuid4().hex,
+            "jti": session_id.hex,
         }
         return jwt.encode(claims, self._secret, algorithm="HS256"), int(
             self._policy.access_ttl.total_seconds()
@@ -437,36 +442,40 @@ class AuthService:
             # browser they use will present one of these, and none of them deserves an alarm.
             raise InvalidCredentialsError("session ended")
         if record.revoked_at is not None or record.rotated_to is not None:
-            revoked = await self._refresh.revoke_chain(record.id, now)
-            logger.warning(
-                "refresh_token_reuse",
-                extra={"user_id": str(record.user_id), "revoked": revoked},
-            )
-            raise RefreshReuseError("refresh token reuse detected")
+            await self._end_replayed(record, now)
         if record.expires_at <= now:
             raise InvalidCredentialsError("refresh token expired")
         outcome = await self._issue(user, now, ip, user_agent)
-        new = await self._refresh.get_by_hash(hash_token(outcome.refresh_token))
-        assert new is not None
-        await self._refresh.rotate(record.id, new.id, now)
+        if not await self._refresh.rotate(record.id, outcome.session_id, now):
+            # Two uses of one token at the same moment, and the other one got it.
+            await self._refresh.revoke_chain(outcome.session_id, now)
+            await self._end_replayed(record, now)
         return outcome
 
+    async def _end_replayed(self, record: RefreshTokenRecord, now: datetime) -> NoReturn:
+        """A refresh token was used a second time. One of its two users is a thief and nobody can
+        say which, so the session ends for both."""
+        revoked = await self._refresh.revoke_chain(record.id, now)
+        logger.warning(
+            "refresh_token_reuse", extra={"user_id": str(record.user_id), "revoked": revoked}
+        )
+        raise RefreshReuseError("refresh token reuse detected")
+
     async def logout(self, refresh_token: str | None, principal: Principal | None) -> int:
-        """Revoke the presented refresh chain and deny the current access token."""
+        """End the session: the one the refresh token belongs to, and the one the access token
+        names, which is the same one unless a client sends only half of what it was given."""
         now = self._clock()
         revoked = 0
         if refresh_token:
             record = await self._refresh.get_by_hash(hash_token(refresh_token))
             if record is not None:
-                revoked = await self._refresh.revoke_chain(record.id, now)
-        if principal is not None and principal.token_id is not None:
-            await self._denylist.add(
-                principal.token_id, int(self._policy.access_ttl.total_seconds())
-            )
+                revoked += await self._refresh.revoke_chain(record.id, now)
+        if principal is not None and principal.session_id is not None:
+            revoked += await self._refresh.revoke_chain(principal.session_id, now)
         return revoked
 
     async def authenticate_access(self, token: str) -> Principal:
-        """Verify an access token: signature, issuer, required claims, lifetime, denylist.
+        """Verify an access token: signature, issuer, required claims, lifetime, user, session.
 
         ``exp`` and ``iat`` are checked against the injected clock (not the wall clock
         PyJWT would use) so the lifetime rules are testable and a skewed host cannot
@@ -490,6 +499,7 @@ class AuthService:
         try:
             user_id = uuid.UUID(str(claims["sub"]))
             role = UserRole(str(claims["role"]))
+            session_id = uuid.UUID(str(claims["jti"]))
             epoch = int(claims["epoch"])
             issued = int(claims["iat"])
             expires = int(claims["exp"])
@@ -502,15 +512,12 @@ class AuthService:
             raise NotAuthenticatedError("access token not yet valid")
         if expires - issued > int(self._policy.access_ttl.total_seconds()) + CLOCK_SKEW_SECONDS:
             raise NotAuthenticatedError("access token lifetime exceeds policy")
-        jti = str(claims["jti"])
-        if await self._denylist.contains(jti):
-            raise NotAuthenticatedError("access token revoked")
         user = await self._users.get(user_id)
         if user is None or not user.is_active or user.role is not role:
             raise NotAuthenticatedError(_INVALID_ACCESS_MESSAGE)
-        if user.session_epoch != epoch:
+        if user.session_epoch != epoch or not await self._refresh.is_open(session_id):
             raise NotAuthenticatedError("session ended")
-        return principal_for_user(user.id, user.role, user.email, token_id=jti)
+        return principal_for_user(user.id, user.role, user.email, session_id)
 
     async def authenticate_service_token(self, token: str) -> Principal:
         now = self._clock()

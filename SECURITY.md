@@ -22,9 +22,9 @@ synthetic corpus is welcome. The latest release is supported. Security fixes lan
 | Password | users | Argon2id (`argon2-cffi` defaults) | until changed | hash only |
 | Second step | users who turned it on | six digits from an authenticator app (RFC 6238) | 30 s, one step early or late, once | a random salt; the secret is derived from it and `SECRET_KEY`, and never stored |
 | Recovery code | the same users | ten codes of 80 random bits, shown once | until used, or the second step is turned off | sha256 only |
-| Sign-in challenge | a user between the two steps | signed statement that the password was right | 5 min, one sign-in | not stored; `jti` denylisted once used |
+| Sign-in challenge | a user between the two steps | signed statement that the password was right | 5 min, one sign-in | not stored; its `jti` is remembered in Redis once used |
 | Reset code | a user an operator let back in | 80 random bits, printed once | 1 hour by default, a day at most, once | sha256 only |
-| Access token | users | HS256 JWT, `Authorization: Bearer` | 15 min (`ACCESS_TTL_SECONDS`) | not stored; `jti` denylisted on logout |
+| Access token | users | HS256 JWT, `Authorization: Bearer` | 15 min (`ACCESS_TTL_SECONDS`), or until its session ends | not stored; its `jti` is the id of the refresh token issued with it |
 | Refresh token | users | 32 random bytes, `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/v1/auth` | 14 days (`REFRESH_TTL_DAYS`), rotated on every use | sha256 only |
 | Service token | sensors, CI | 32 random bytes, `X-Ingest-Token` | ≤ 365 days, set at creation | sha256 only |
 
@@ -62,10 +62,14 @@ synthetic corpus is welcome. The latest release is supported. Security fixes lan
   the service clock with 30 s of tolerance rather than against PyJWT's wall clock, so a
   token whose lifetime exceeds policy is refused even if it was signed with the real key.
   The stored role wins over the claim: a demoted or deactivated user's tokens die at once.
-- **Refresh tokens** rotate on every use. Presenting a rotated or revoked token is
-  treated as theft: the whole chain is revoked, `auth.refresh_reuse_detected` is audited,
-  and the cookie is cleared. Logout revokes the chain and denylists the current access
-  token's `jti` in Redis for its remaining life.
+- **Refresh tokens** rotate on every use, in one statement, so of two uses at the same moment
+  only one counts. Presenting a rotated or revoked token is treated as theft: the whole chain
+  is revoked, `auth.refresh_reuse_detected` is audited, and the cookie is cleared.
+- **A session is over when PostgreSQL says so.** An access token names the refresh token that was
+  issued with it, and a request is accepted only while that chain is open. Signing out, a
+  replayed refresh token and a change to how one signs in therefore end the access tokens at once
+  as well, and none of it depends on Redis
+  ([ADR-042](docs/adr/ADR-042-a-session-ends-where-it-is-stored.md)).
 - **Service tokens** are the only credential ingest sensors hold. They carry the
   `ingest_service` role and can do nothing but ingest and read the version route. They are
   minted and revoked from the operator CLI (`make create-service-token`,
@@ -226,7 +230,9 @@ by a body delivered one byte at a time; past the deadline the partial upload is 
 refusal is `408 request_timeout`, and it is audited as `ingest.refused` like any other (T-1.4).
 
 Fail-closed for the routes an attacker would push on, fail-open for reads so an analyst
-is not locked out by a cache outage. The brief budget is the exception to "per principal": it is
+is not locked out by a cache outage. Whoever is signed in stays signed in, because no session is kept
+in Redis. A request that has to queue work answers `503 service_unavailable` with `Retry-After`, and
+so does every request that needs PostgreSQL while it cannot be reached. The brief budget is the exception to "per principal": it is
 one number for the deployment, counted in Redis rather than in each process, because the API, the
 worker and the CLI each hold their own client and three private counters are three caps. An
 attempt past it is not a `429` — it is a stored brief with `failure_reason: budget_exhausted`.

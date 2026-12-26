@@ -1,7 +1,7 @@
 """Thin async Redis client wiring.
 
 This module is the client wiring only: create a client and answer "can we reach Redis".
-The rate limiter and the token denylist live in ``rate_limiter``, and the brief cache is
+The rate limiter and the used sign-in challenges live in ``rate_limiter``, and the brief cache is
 content-addressed inside the Perplexity client.
 """
 

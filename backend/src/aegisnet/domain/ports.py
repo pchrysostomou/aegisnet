@@ -928,12 +928,18 @@ class RefreshTokenStore(Protocol):
 
     async def get_by_hash(self, token_hash: bytes) -> RefreshTokenRecord | None: ...
 
-    async def rotate(self, old_id: UUID, new_id: UUID, now: datetime) -> None:
-        """Mark ``old_id`` rotated to ``new_id`` and revoked."""
+    async def rotate(self, old_id: UUID, new_id: UUID, now: datetime) -> bool:
+        """Mark ``old_id`` rotated to ``new_id`` and revoked. False, with nothing changed, when it
+        was spent or revoked already: of two uses at the same moment only one gets it."""
         ...
 
     async def revoke_chain(self, token_id: UUID, now: datetime) -> int:
         """Revoke ``token_id`` and every token it was rotated into. Returns how many."""
+        ...
+
+    async def is_open(self, token_id: UUID) -> bool:
+        """Whether the session that ``token_id`` began or carried on is still going: the token it
+        ends in has not been revoked. False for a token that does not exist."""
         ...
 
 
@@ -1033,6 +1039,8 @@ class RateLimiter(Protocol):
 
 
 class TokenDenylist(Protocol):
+    """Sign-in challenges that have been used, so that none starts a second session."""
+
     async def add(self, token_id: str, ttl_seconds: int) -> None: ...
 
     async def contains(self, token_id: str) -> bool: ...

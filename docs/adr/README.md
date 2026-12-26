@@ -5,7 +5,7 @@ stood then; where a later record changes it, the later one says so. ADR-020 reso
 ADR-010, and ADR-021 the one in ADR-009.
 
 ADR-001 – ADR-007 were made during planning and are summarised in
-[`ARCHITECTURE.md`](../../ARCHITECTURE.md) §5.
+[`ARCHITECTURE.md`](../../ARCHITECTURE.md) §5. There is no ADR-008; the number was never used.
 
 The records use the project's working vocabulary: milestones M0 – M6, chunks, and evidence rows such
 as E-27. The key at the top of the [status log](../history/status-log.md) explains it.
@@ -45,3 +45,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) | Real command and control does not keep perfect time |
 | [ADR-040](ADR-040-a-second-step-the-database-cannot-give-away.md) | A second step the database cannot give away |
 | [ADR-041](ADR-041-an-answer-is-read-before-anybody-reads-it.md) | An answer is read before anybody reads it |
+| [ADR-042](ADR-042-a-session-ends-where-it-is-stored.md) | A session ends where it is stored, and an outage is not a sign-out |

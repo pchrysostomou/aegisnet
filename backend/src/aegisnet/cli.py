@@ -63,6 +63,8 @@ from uuid import UUID
 
 import yaml
 from pydantic import ValidationError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from aegisnet.adapters.cache import redis_client
 from aegisnet.adapters.db import engine as db_engine
@@ -165,13 +167,13 @@ _CASE_REFERENCE_HELP = "AEG-2026-0001 or a uuid"
 
 
 class _NoDenylist:
-    """The CLI never verifies or revokes access tokens, so it holds no denylist."""
+    """Nobody signs in through the CLI, so it has no used challenges to remember."""
 
     async def add(self, token_id: str, ttl_seconds: int) -> None:
-        raise NotImplementedError("the CLI does not revoke access tokens")
+        raise NotImplementedError("nobody signs in through the CLI")
 
     async def contains(self, token_id: str) -> bool:
-        raise NotImplementedError("the CLI does not verify access tokens")
+        raise NotImplementedError("nobody signs in through the CLI")
 
 
 class Services:
@@ -538,7 +540,11 @@ def cmd_import(settings: Settings, samples_dir: Path, args: argparse.Namespace) 
         resolved = services.ingest.resolve(samples_dir, args.dataset_id)
         batch_id = await services.ingest.open_batch(provenance_for(resolved, label))
         queue = RedisIngestQueue(install_broker(settings))
-        message_id = queue.enqueue_import(batch_id, args.dataset_id, label)
+        try:
+            message_id = queue.enqueue_import(batch_id, args.dataset_id, label)
+        except Exception:
+            await services.ingest.abandon(batch_id)
+            raise
         return {"batch_id": batch_id, "status": "received", "message_id": message_id}
 
     if args.mode == "sync":
@@ -1198,8 +1204,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         # them here the operator gets a traceback where every other command prints an envelope.
         BriefIncidentNotFoundError,
         ReportIncidentNotFoundError,
+        db_engine.DatabaseUnreachableError,
     ) as error:
         _emit({"error": str(error)})
+        return EXIT_FAILED
+    except (RedisConnectionError, RedisTimeoutError) as error:
+        _emit({"error": f"Redis cannot be reached ({type(error).__name__})."})
         return EXIT_FAILED
     except ValidationError as error:
         _emit({"error": "invalid input", "details": error.errors(include_url=False)})

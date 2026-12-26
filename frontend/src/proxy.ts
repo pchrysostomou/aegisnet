@@ -2,10 +2,13 @@
  * Keeps a session alive, and keeps everything else behind one.
  *
  * A server component cannot write a cookie, so a token that expires mid-render has nowhere to
- * put its replacement. The proxy runs before the render, rotates the pair when the
+ * put its replacement. The proxy runs before the render, renews the pair when the
  * short-lived access cookie has gone and the session cookie has not, and hands the refreshed
  * request on. The alternative — bouncing an analyst to the login form every fifteen minutes —
  * would teach them to keep a password manager open on the incident queue.
+ *
+ * Only the API can say that a session is over, and it says so with a `401`. An API that is
+ * restarting has said nothing, so the cookies stay and the browser tries again (ADR-042).
  *
  * This is a convenience, not the boundary. The API refuses every request on its own
  * permissions; a forged or edited cookie buys nothing, and no page trusts what this file says.
@@ -18,8 +21,15 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 
+import { ApiError } from "@/lib/api/client";
 import { isWorthRemembering, safeNext } from "@/lib/safe-path";
-import { ACCESS_COOKIE, SESSION_COOKIE, cookieOptions, refresh } from "@/lib/session";
+import {
+  ACCESS_COOKIE,
+  SESSION_COOKIE,
+  cookieOptions,
+  renew,
+  type SessionCookie,
+} from "@/lib/session";
 
 /** Reachable without a session. Everything else redirects to the login form. */
 const PUBLIC_PATHS = ["/login", "/reset", "/api/health"];
@@ -36,18 +46,52 @@ function loginUrl(request: NextRequest, pathname: string, expired: boolean): URL
 }
 
 /** The cookie header for the onward request: every cookie the browser sent, with this app's
- * two replaced by the rotated pair. Built from parsed pairs, so the browser's raw header is
+ * two replaced by the new pair. Built from parsed pairs, so the browser's raw header is
  * never spliced into an outgoing one. */
-function rotatedCookieHeader(
-  request: NextRequest,
-  rotated: readonly { name: string; value: string }[],
-): string {
-  const replaced = new Map(rotated.map((cookie) => [cookie.name, cookie.value]));
+function renewedCookieHeader(request: NextRequest, renewed: readonly SessionCookie[]): string {
+  const replaced = new Map(renewed.map((cookie) => [cookie.name, cookie.value]));
   const pairs = request.cookies
     .getAll()
     .filter((cookie) => !replaced.has(cookie.name))
     .map((cookie) => [cookie.name, cookie.value] as const);
   return [...pairs, ...replaced].map(([name, value]) => `${name}=${value}`).join("; ");
+}
+
+const RETRY_SECONDS = 10;
+
+/** Written out here and not a page of the app: a rewrite loses its status, and a page would ask
+ * the API who is reading it. Nothing of the request is in it. */
+const UNAVAILABLE_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="${RETRY_SECONDS}">
+<title>Not available — AegisNet</title>
+<style>
+:root { color-scheme: light dark; }
+body { max-width: 34rem; margin: 18vh auto 0; padding: 0 1.25rem; font: 1rem/1.6 system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<main>
+<h1>AegisNet is not available right now</h1>
+<p role="status">You are still signed in. This page tries again every ${RETRY_SECONDS} seconds.</p>
+<p><a href="">Try again now</a></p>
+</main>
+</body>
+</html>
+`;
+
+function unavailable(): NextResponse {
+  return new NextResponse(UNAVAILABLE_PAGE, {
+    status: 503,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Retry-After": String(RETRY_SECONDS),
+    },
+  });
 }
 
 export async function proxy(request: NextRequest) {
@@ -61,18 +105,11 @@ export async function proxy(request: NextRequest) {
   const session = request.cookies.get(SESSION_COOKIE)?.value;
   if (!session) return NextResponse.redirect(loginUrl(request, pathname, false));
 
+  let renewed: SessionCookie[];
   try {
-    const rotated = await refresh(session);
-    // The rotated cookies go on both the onward request and the response: the former so this
-    // render sees them, the latter so the browser keeps them.
-    const headers = new Headers(request.headers);
-    headers.set("cookie", rotatedCookieHeader(request, rotated));
-    const response = NextResponse.next({ request: { headers } });
-    for (const cookie of rotated) {
-      response.cookies.set(cookie.name, cookie.value, cookieOptions(cookie.maxAge));
-    }
-    return response;
-  } catch {
+    renewed = await renew(session);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.isUnauthenticated)) return unavailable();
     // A refresh token the API will not honour is a session that is over — including the case
     // where it was replayed and the API revoked the whole chain on purpose.
     const response = NextResponse.redirect(loginUrl(request, pathname, true));
@@ -80,6 +117,16 @@ export async function proxy(request: NextRequest) {
     response.cookies.delete(SESSION_COOKIE);
     return response;
   }
+
+  // The new cookies go on both the onward request and the response: the former so this render
+  // sees them, the latter so the browser keeps them.
+  const headers = new Headers(request.headers);
+  headers.set("cookie", renewedCookieHeader(request, renewed));
+  const response = NextResponse.next({ request: { headers } });
+  for (const cookie of renewed) {
+    response.cookies.set(cookie.name, cookie.value, cookieOptions(cookie.maxAge));
+  }
+  return response;
 }
 
 export const config = {

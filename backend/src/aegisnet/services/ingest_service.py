@@ -105,6 +105,11 @@ class IngestService:
         """Create the batch row ahead of processing, e.g. before enqueueing async work."""
         return await self._store.open_batch(provenance, self._clock())
 
+    async def abandon(self, batch_id: UUID) -> None:
+        """Close a batch that no worker will be told about, so that it does not look as if it
+        were still waiting for one."""
+        await self._store.finish_batch(batch_id, IngestStatus.failed, BatchCounts(), self._clock())
+
     async def get_batch(self, batch_id: UUID) -> BatchSummary | None:
         return await self._store.get_batch(batch_id)
 
@@ -266,9 +271,7 @@ class IngestService:
             resolved = self.resolve(samples_dir, dataset_id)
         except RegistryError:
             if batch_id is not None:
-                await self._store.finish_batch(
-                    batch_id, IngestStatus.failed, BatchCounts(), self._clock()
-                )
+                await self.abandon(batch_id)
             raise
         provenance = provenance_for(
             resolved, source_label, actor_user_id=actor_user_id, actor_token_id=actor_token_id

@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import io
+import json
+import logging
+from uuid import uuid4
+
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as NoFreeConnectionError
 
+from aegisnet.adapters.db.engine import DatabaseUnreachableError
+from aegisnet.api.deps import CORRELATION_HEADER
 from aegisnet.api.errors import GENERIC_SERVER_MESSAGE
+from aegisnet.logging import JsonFormatter, SecretScrubber
 
 pytestmark = pytest.mark.security
 
@@ -50,6 +61,28 @@ def test_unhandled_exceptions_become_a_generic_500(client: TestClient) -> None:
     assert error["details"] == []
     for marker in LEAK_MARKERS:
         assert marker not in response.text
+
+
+@pytest.mark.usefixtures("leaky_app")
+def test_a_500_can_be_found_in_the_log(client: TestClient) -> None:
+    """The message asks the reader to quote the correlation id. It used to be null, in the body and
+    in the log line, because the handler runs after the middleware that sets it has finished."""
+    log = io.StringIO()
+    handler = logging.StreamHandler(log)
+    handler.setFormatter(JsonFormatter(SecretScrubber()))
+    logger = logging.getLogger("aegisnet.api.errors")
+    logger.addHandler(handler)
+    supplied = str(uuid4())
+    try:
+        response = client.get("/_test/boom", headers={CORRELATION_HEADER: supplied})
+    finally:
+        logger.removeHandler(handler)
+    assert _error(response.json())["correlation_id"] == supplied
+    assert response.headers[CORRELATION_HEADER] == supplied
+    logged = json.loads(log.getvalue())
+    assert logged["correlation_id"] == supplied and logged["route"] == "/_test/boom"
+    assert logged["raised_at"][-1].endswith(" _boom"), "and it says where to look"
+    assert "SELECT" not in log.getvalue()
 
 
 @pytest.mark.usefixtures("leaky_app")
@@ -139,20 +172,51 @@ def test_a_cancelled_statement_is_a_service_unavailable_and_not_a_500(
     assert "SELECT" not in response.text and "secret" not in response.text
 
 
+@pytest.mark.parametrize(
+    "missing",
+    [
+        DatabaseUnreachableError("PostgreSQL cannot be reached (gaierror)."),
+        DBAPIError("SELECT …", {}, Exception("connection lost"), connection_invalidated=True),
+        NoFreeConnectionError("QueuePool limit of size 5 overflow 5 reached"),
+        RedisConnectionError("Error 111 connecting to redis:6379."),
+        RedisTimeoutError("Timeout reading from redis:6379"),
+    ],
+    ids=["database", "database-lost", "no-free-connection", "redis", "redis-silent"],
+)
+def test_a_store_that_is_not_there_is_a_service_unavailable(
+    app: FastAPI, client: TestClient, missing: Exception
+) -> None:
+    """ADR-042: nothing is wrong with the request, or with the API. The caller is told to send
+    it again, and not which part of the deployment is missing."""
+
+    @app.get("/_test/outage")
+    async def _outage() -> None:
+        raise missing
+
+    response = client.get("/_test/outage")
+
+    assert response.status_code == 503
+    error = _error(response.json())
+    assert error["code"] == "service_unavailable" and error["correlation_id"]
+    assert int(response.headers["retry-after"]) >= 1
+    for told in ("SELECT", "redis", "Postgres", "QueuePool", "6379"):
+        assert told not in response.text
+
+
 def test_every_other_database_error_is_still_a_generic_500(
     app: FastAPI, client: TestClient
 ) -> None:
-    """The handler must not turn every driver failure into a 503: a broken connection or a
-    constraint violation is not a query that asked for too much."""
+    """The handler must not turn every driver failure into a 503: to send a row that breaks a
+    constraint again does not help."""
 
-    class _Broken:
-        sqlstate = "08006"  # connection_failure
+    class _Refused:
+        sqlstate = "23505"  # unique_violation
 
-    @app.get("/_test/broken-db")
-    async def _broken() -> None:
-        raise DBAPIError("SELECT …", {}, _Broken())
+    @app.get("/_test/refused")
+    async def _refuse() -> None:
+        raise DBAPIError("INSERT …", {}, _Refused())
 
-    response = client.get("/_test/broken-db")
+    response = client.get("/_test/refused")
 
     assert response.status_code == 500
     assert _error(response.json())["code"] == "internal_error"

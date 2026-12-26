@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 import pytest
 
@@ -154,19 +155,38 @@ class TestJsonFormatter:
         assert payload["correlation_id"] == "cid-123"
         assert "correlation_id" not in _format(_record("x"))
 
-    def test_exception_records_carry_type_only(self) -> None:
-        try:
+    def test_exception_records_say_what_and_where_and_never_the_text(self) -> None:
+        def fail() -> None:
             raise RuntimeError(f"stack contains {SECRET} and /etc/passwd")
+
+        try:
+            fail()
         except RuntimeError as exc:
             record = _record("boom")
             record.exc_info = (type(exc), exc, exc.__traceback__)
         line = JsonFormatter(SecretScrubber(frozenset({SECRET}))).format(record)
         payload = json.loads(line)
         assert payload["exception"] == "RuntimeError"
+        [raised] = payload["raised_at"]
+        assert re.fullmatch(rf"{re.escape(__name__)}:\d+ fail", raised)
         assert "Traceback" not in line
         assert "/etc/passwd" not in line
         assert SECRET not in line
         assert __file__ not in line
+
+    def test_the_way_an_exception_came_is_our_own_lines_and_where_it_ended(self) -> None:
+        class Unprintable:
+            def __str__(self) -> str:
+                raise RuntimeError("no")
+
+        try:
+            safe_value({Unprintable(): 1})
+        except RuntimeError as exc:
+            record = _record("boom")
+            record.exc_info = (type(exc), exc, exc.__traceback__)
+        payload = json.loads(JsonFormatter(SecretScrubber()).format(record))
+        way = [re.sub(r":\d+", "", step) for step in payload["raised_at"]]
+        assert way == ["aegisnet.logging safe_value", f"{__name__} __str__"]
 
     def test_standard_record_fields_are_not_duplicated(self) -> None:
         payload = _format(_record("x"))

@@ -15,8 +15,10 @@ how this gap would re-open.
 
 from __future__ import annotations
 
-from sqlalchemy import text
-from sqlalchemy.engine import URL
+from typing import Any, Final
+
+from sqlalchemy import event, text
+from sqlalchemy.engine import URL, Dialect
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import Pool
 
@@ -24,6 +26,32 @@ from aegisnet.config import Settings
 from aegisnet.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+class DatabaseUnreachableError(Exception):
+    """There is no connection to be had: PostgreSQL is stopped, starting, or full."""
+
+
+TAKES_NOBODY: Final = ("08", "53300", "57P03")
+"""How the SQLSTATE begins when a server is there and lets nobody in: it hung up, every
+connection is taken, or it is starting or stopping. A wrong password is not one of them."""
+
+
+def _connect(dialect: Dialect, _record: object, args: Any, options: Any) -> Any:
+    """What goes wrong on the way to a connection arrives as several unrelated types, some from
+    the socket and some from the driver. Everything above has to know one thing (ADR-042)."""
+    try:
+        return dialect.connect(*args, **options)
+    except OSError as error:
+        raise _unreachable(error) from error
+    except dialect.loaded_dbapi.Error as error:
+        if str(getattr(error, "sqlstate", None)).startswith(TAKES_NOBODY):
+            raise _unreachable(error.__cause__ or error) from error
+        raise
+
+
+def _unreachable(reason: BaseException) -> DatabaseUnreachableError:
+    return DatabaseUnreachableError(f"PostgreSQL cannot be reached ({type(reason).__name__}).")
 
 
 def create_api_engine(settings: Settings) -> AsyncEngine:
@@ -75,7 +103,9 @@ def create_engine_for(
         options["connect_args"] = {
             "server_settings": {"statement_timeout": str(statement_timeout_ms)}
         }
-    return create_async_engine(url, **options)
+    engine = create_async_engine(url, **options)
+    event.listen(engine.sync_engine, "do_connect", _connect)
+    return engine
 
 
 async def ping(engine: AsyncEngine) -> bool:

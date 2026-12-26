@@ -51,6 +51,11 @@ No stack traces, no SQL, no internal paths (T-2.7). `correlation_id` matches the
 
 Exceeded → `429` with `Retry-After`. If Redis is unreachable, ingest and everything above it in this table refuse (`429`); reads and the default group proceed and log an error (ADR-016).
 
+`503 service_unavailable` means that the request was fine and something it needs was not there, and
+says with `Retry-After` when to send it again: PostgreSQL cannot be reached, or a job could not be
+queued because Redis cannot (ADR-042). A query that took too long is a `503` as well, whose message
+asks for a narrower window or page (ADR-036).
+
 ---
 
 ## Endpoints

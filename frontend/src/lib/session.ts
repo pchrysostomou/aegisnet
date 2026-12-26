@@ -7,9 +7,9 @@
  * therefore yields no credential, and an XSS bug — the thing this milestone is most exposed to
  * — cannot exfiltrate one.
  *
- * The access cookie expires exactly when its token does, so "no access cookie" and "the token
+ * The access cookie goes a second before its token does, so "no access cookie" and "the token
  * is spent" are the same condition and there is nothing to keep in step. When it goes and the
- * refresh cookie remains, `proxy.ts` rotates the pair before the page renders.
+ * refresh cookie remains, `proxy.ts` renews the pair before the page renders.
  */
 import { cookies } from "next/headers";
 
@@ -124,16 +124,31 @@ export async function finishLogin(challenge: string, code: string): Promise<Sess
   );
 }
 
-/** Rotate the pair. The API revokes the whole chain if a refresh token is ever replayed, so
- * the new cookie must replace the old one even when the caller then fails. */
-export async function refresh(sessionToken: string): Promise<SessionCookie[]> {
-  return fromTokens(
-    await apiRequest("/api/v1/auth/refresh", {
-      schema: tokenResponse,
-      method: "POST",
-      refreshCookie: sessionToken,
-    }),
-  );
+/** How long the answer to a renewal is kept for requests that were already on their way with the
+ * old cookie. Well inside the thirty seconds for which the API still takes an expired token. */
+const RENEWAL_KEPT_MS = 10_000;
+
+const renewals = new Map<string, Promise<SessionCookie[]>>();
+
+/** A new pair for a spent one, asked for once however many requests need it.
+ *
+ * A refresh token counts once. A second use is what a stolen token looks like, and the API ends
+ * the session for everybody who holds it (ADR-016). A browser sends several requests at a time,
+ * and after a quiet quarter of an hour every one of them carries the same spent pair. The first
+ * asks; the others get its answer. This is the only process that holds these cookies, so its
+ * memory is enough. */
+export function renew(sessionToken: string): Promise<SessionCookie[]> {
+  const asked = renewals.get(sessionToken);
+  if (asked) return asked;
+  const renewal = apiRequest("/api/v1/auth/refresh", {
+    schema: tokenResponse,
+    method: "POST",
+    refreshCookie: sessionToken,
+  }).then(fromTokens);
+  const forget = () => renewals.delete(sessionToken);
+  renewals.set(sessionToken, renewal);
+  renewal.then(() => setTimeout(forget, RENEWAL_KEPT_MS).unref(), forget);
+  return renewal;
 }
 
 /** Ask the API to revoke the chain. Best effort: the cookies are cleared either way, because a

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import socket
 from pathlib import Path
 
 import pytest
 
 from aegisnet.cli import EXIT_FAILED, EXIT_USAGE, build_parser, main
-from tests.conftest import REPO_ROOT, make_settings
+from tests.conftest import REPO_ROOT, TEST_SECRET_KEY, make_settings
 
 pytestmark = pytest.mark.unit
 
@@ -82,6 +83,39 @@ def test_help_documents_every_command() -> None:
     assert len(commands) == 33, f"the parser declares {len(commands)} subcommands"
     missing = [command for command in commands if command not in text]
     assert not missing, f"undocumented in --help: {missing}"
+
+
+@pytest.mark.parametrize(
+    ("argv", "missing"),
+    [
+        (["users"], "PostgreSQL"),
+        (["recompute-baselines", "--mode", "async"], "Redis"),
+    ],
+)
+def test_a_stack_that_is_not_running_is_one_line_and_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    missing: str,
+) -> None:
+    from aegisnet import cli
+
+    # The client waits longer before each new try; how long is not what is tested here.
+    monkeypatch.setattr("redis.backoff.ExponentialWithJitterBackoff.compute", lambda *_: 0)
+    with socket.socket() as taken:  # bound and not listening, so whoever connects is refused
+        taken.bind(("127.0.0.1", 0))
+        port = taken.getsockname()[1]
+        nowhere = make_settings(
+            secret_key=TEST_SECRET_KEY,
+            postgres_host="127.0.0.1",
+            postgres_port=port,
+            redis_host="127.0.0.1",
+            redis_port=port,
+        )
+        monkeypatch.setattr(cli, "get_settings", lambda: nowhere)
+        assert main(argv) == EXIT_FAILED
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["error"].startswith(f"{missing} cannot be reached")
 
 
 # ---------------------------------------------------------------- the report export

@@ -12,7 +12,8 @@ import { expect, test } from "./fixtures";
  */
 const SHOTS = path.join(process.cwd(), "..", "docs", "screenshots");
 
-test.use({ viewport: { width: 1280, height: 900 } });
+// Two pixels to one, so that text stays sharp on the screens most people read this on.
+test.use({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
 
 test("queue", async ({ page }) => {
   await page.goto("/incidents");

@@ -1,8 +1,12 @@
 # AegisNet — Six-Milestone Delivery Plan
 
-Rule: a milestone is not "done" until every acceptance criterion has **evidence** — a passing CI run, a command
-transcript, or a screenshot committed to the repo. `docs/STATUS.md` is updated at every gate.
-Last updated: 2026-09-06 (Chunk 31, the v1.0.0 gate). This line moves with the file: it is touched at every gate.
+**This is the original plan. Everything in it had shipped by `v1.0.0` (2026-09-06), and it has not been kept up
+to date since: its numbers are from that time.** For the project as it is now, read [`README.md`](../README.md)
+and [`STATUS.md`](STATUS.md). The evidence rows it cites as `docs/STATUS.md` E-N are in the
+[status log](history/status-log.md#evidence).
+
+Rule: a milestone was not "done" until every acceptance criterion had **evidence** — a passing CI run, a command
+transcript, or a screenshot committed to the repo.
 
 ---
 
@@ -177,7 +181,7 @@ through a mock transport, and a checkout without a key is served the offline sam
 
 - [x] **Canary redaction test passes:** every event field poisoned with canary emails, secrets, AWS-style keys, and
       private-key blocks; none appear in the serialized request body — the canary suite in
-      `backend/tests/security/test_redaction.py` (36 tests at the gate, 38 today), asserting against the serialised
+      `backend/tests/security/test_redaction.py` (36 tests at the gate, 38 at `v1.0.0`), asserting against the serialised
       body rather than the object (Chunk 21, ADR-029, `docs/STATUS.md` E-70). The suite found a real leak on its
       first run.
 - [x] Serialized packet stays under the configured byte cap; truncation is flagged in `packet_truncated` — Chunk 21
@@ -257,7 +261,7 @@ precision/recall/F1 · `docs/demo-script.md` (≤3 minutes) · screenshots · `d
       README says so — the criterion earning its place.
 - [x] Coverage gates met (≥85% on `domain/`, ≥70% overall) — **98% on `domain/`** and **94%
       overall**, measured in Chunk 31 with `--cov=aegisnet.domain` and `--cov=aegisnet` over the
-      hermetic suite. The gate the suite enforces on every run is the weaker `--cov-fail-under=85`
+      hermetic suite. The gate CI enforces is the weaker `--cov-fail-under=85`
       on the whole package; the domain figure is the one this criterion asks for.
 - [x] Every `THREAT_MODEL.md` mitigation maps to a named passing test or an accepted-risk entry —
       §6 is **thirty-six `test` rows and no `partial`**, and it is machine-checked (Chunk 27, ADR-034):

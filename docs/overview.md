@@ -1,21 +1,25 @@
 # AegisNet in two minutes
 
-The README is the reference; this is the short version, for somebody deciding whether the
-reference is worth their time.
-
-![The case view: four alerts from four rules on one host, the timeline, the status control, the investigation brief with the evidence told apart from its reading and each claim marked observed or external, and the form for a note](screenshots/incident-case.png)
+The short version, for somebody deciding whether the [README](../README.md) is worth their time.
 
 ## What it is
 
 A defensive network threat-detection lab that runs on one machine with `docker compose`. It
-reads Suricata EVE logs, runs five deterministic detectors over bounded windows — port scan,
-authentication-failure burst, DNS anomaly, periodic beaconing, and outbound volume against a
-per-asset baseline — groups the alerts about one host into an incident, and gives an analyst a
-dashboard to work the case in. The case exports as a Markdown document that is byte-identical
-every time it is rendered.
+reads Suricata EVE logs, with Zeek connection and DNS logs as further evidence, runs five deterministic
+detectors over bounded windows — port scan, authentication-failure burst, DNS anomaly, periodic
+beaconing, and outbound volume against a per-asset baseline — groups the alerts about one host into an
+incident, and gives an analyst a dashboard to work the case in. The case exports as a Markdown document
+that is byte-identical every time it is rendered.
 
 It does not scan, probe, block or respond to anything, and it never will. Every published port
 binds to loopback.
+
+<p align="center">
+  <a href="screenshots/incident-queue.png"><img src="screenshots/incident-queue.png" width="760" alt="The incident queue with three cases. One is critical, because four rules agree about one machine. The other two are port scans."></a>
+</p>
+
+<p align="center"><sub>The queue. <a href="screenshots/incident-case.png">The critical case, opened</a>, shows its alerts, its
+timeline, the brief and the notes.</sub></p>
 
 ## What is worth looking at
 
@@ -32,7 +36,8 @@ binds to loopback.
   derived numbers and opaque tokens, never addresses or log text; what comes back can recommend
   only from a fixed list of things a person does, and has no field through which it could
   change a severity or a status. It is off by default and **no call has ever been made from
-  this repository** — the brief in the screenshot is a committed offline sample.
+  this repository** — the brief in [the screenshot](screenshots/incident-case.png) is a committed
+  offline sample.
 - **More than thirty ADRs**, each written when the decision was made, several of them recording a
   decision that was later found to be wrong and what replaced it.
 
@@ -49,10 +54,11 @@ alerts a day. How the other four rules do against real attacks is an open questi
 ```bash
 git clone https://github.com/pchrysostomou/aegisnet.git && cd aegisnet
 make bootstrap && make up && make migrate
-make demo-scenario        # twelve seconds: one escalated case of four rules, and a bystander
+make demo-scenario        # three cases: one escalated by four rules, a bystander, and the first host again later
 make create-user EMAIL=admin@example.test ROLE=admin     # prompts for a password, without echo
 ```
 
-Then sign in at <http://127.0.0.1:3000>. [`demo-script.md`](demo-script.md) walks the same three
-minutes with measured timings. [`STATUS.md`](STATUS.md) says what was verified and what was not,
-and the [evidence log](history/status-log.md#evidence) holds the evidence for every claim above.
+Then sign in at <http://127.0.0.1:3000>. [`demo-script.md`](demo-script.md) walks through it in three
+minutes. [`STATUS.md`](STATUS.md) says what was verified and what was not,
+[`evaluation.md`](evaluation.md) holds the measurements, and the
+[evidence log](history/status-log.md#evidence) the rest up to 2026-12-25.

@@ -50,7 +50,7 @@ REQUIRED_FIELDS: Final = frozenset({"timestamp", "event_type"})
 MAX_DETAIL_CHARS: Final = 512
 MAX_DETAIL_ERRORS: Final = 5
 
-# Column caps for the promoted text fields (docs/data-model.md: "sanitised, capped").
+# Column caps for the promoted text fields (docs/data-model.md: "cleaned and capped").
 DNS_QUERY_CHARS: Final = 512
 DNS_RRTYPE_CHARS: Final = 16
 DNS_RCODE_CHARS: Final = 32

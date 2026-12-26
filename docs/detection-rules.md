@@ -1,18 +1,26 @@
 # Detection rules
 
-Status: **All five rules implemented.** Every rule is a pure,
-versioned, parameterised function over a bounded event window (`backend/src/aegisnet/domain/detectors/`,
-ADR-017). This document is the specification each implementation and each labelled fixture is checked
-against; a parameter change is recorded here with the metric before and after (`docs/evaluation.md` §4).
+AegisNet has five rules. Each is a pure, versioned, parameterised function over a bounded event window
+(`backend/src/aegisnet/domain/detectors/`, ADR-017). This document is the specification that each
+implementation and each labelled fixture is checked against; a parameter change is recorded here with the
+metric before and after ([`evaluation.md`](evaluation.md) §4).
+
+| Rule | What it sees | Version | Base severity | Window |
+|---|---|---|---|---|
+| [D-001](#d-001-port-scan) | one source that tries many ports or many hosts | 1 | 3 | 10 min |
+| [D-002](#d-002-auth-failure-burst) | many authentication failures from one source in a burst | 1 | 3 | 10 min |
+| [D-003](#d-003-dns-anomaly-or-possible-tunnelling) | DNS that looks like a tunnel or a domain generator | 1 | 3 | 10 min |
+| [D-004](#d-004-periodic-beaconing) | one host that calls one outside address at a machine's rhythm | 2 | 4 | 1 h |
+| [D-005](#d-005-outbound-volume-anomaly) | an asset that sends far more than is normal for it | 1 | 3 | 1 h |
 
 ## Shared contract
 
 | Concern | Rule |
 |---|---|
-| Input | An `EventWindow`: `[start, end)` of at most 24 hours and 200 000 events, sorted by `(event_time, id)`, loaded and bounded outside the detector. `event_time` is the data's clock (T-1.7) — the record's own timestamp, except for a **flow** record, which is filed under `flow.start` (ADR-022). A forged timestamp can move an event between windows, never widen one |
+| Input | An `EventWindow`: `[start, end)` of at most 24 hours and 200 000 events, sorted by `(event_time, id)`, loaded and bounded outside the detector. Only events of Suricata batches are loaded, for the baselines too: a stored Zeek record never reaches a rule. `event_time` is the data's clock (T-1.7) — the record's own timestamp, except for a **flow** record, which is filed under `flow.start` (ADR-022). A forged timestamp can move an event between windows, never widen one |
 | Output | Zero or more `DetectionResult`s, one per `(rule, entity, window bucket)`. `dedup_key = rule_id:entity_type=entity_value:window_bucket`, where the bucket is the window start floored to the rule's `window_seconds`, so a re-sweep over the same interval produces the same key and the alert store can refuse the duplicate. D-004 also puts the destination in the key and uses the UTC day as its bucket (ADR-039) |
 | Evidence | Derived and bounded (FR-5.3): scalars and lists of at most 50 scalars, at most 32 keys, strings of at most 128 characters, and never a key named `raw`, `line`, `raw_line`, `raw_excerpt` or `payload`. A raw log line cannot travel in evidence |
-| Samples | At most 50 contributing event ids with a role (`first`, `last`, `peak`, `sample`); `event_count` carries the total |
+| Samples | At most 50 contributing event ids with a role (`first`, `last`, `peak`, `sample`), and every rule here stops at 20; `event_count` carries the total |
 | Signal strength | 0..1, how far past its threshold the rule went; feeds severity |
 | Confidence | 0..1, how sure the rule is that the pattern is what it looks like; stored with the alert |
 | Severity | `clamp(floor(base + 0.5 * (asset_criticality - 3) + 2 * (signal_strength - 0.5) + 0.5), 1, 5)`, computed when the alert is written (asset criticality needs the inventory) and stored with a rationale that reproduces it (`severity.py`, FR-5.2) |
@@ -29,13 +37,18 @@ severity is computed from the rule's base severity, the result's signal strength
 criticality of the asset the entity resolves to (default 3 when it resolves to none). The store
 refuses keys it already holds, one `detector_runs` row is written per rule (`success`, `error` with
 the exception type, or `skipped` with the reason), and a rule that raises never stops the others.
-When a refused key was seen again later than before, the stored alert's `last_seen` moves forward
-and nothing else about it changes. Operators trigger a sweep with `make run-detectors FROM= TO=`
-(sync, in the api image) or `POST /api/v1/detections/sweeps` (queued to the worker; admins only).
+When a refused key was seen again later than before, the stored alert's `last_seen` moves forward,
+unless its case is closed, and the sweep changes nothing else about it. Operators trigger a sweep with
+`make run-detectors FROM= TO=` (sync, in the api image) or `POST /api/v1/detections/sweeps` (queued to the
+worker; admins only).
 
 The worker follows every sweep it runs with correlation over the same interval, so alerts become
 cases without anybody asking ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)).
 A sweep run by hand with `make run-detectors` is followed by `make correlate FROM= TO=`.
+
+An interval that holds more than 200,000 events is swept in halves, down to single hours, and finds the same
+as it would in one piece: the halves meet on an hour, where a window of every rule begins. An hour that is
+over the cap by itself is skipped by every rule, and its rows in `detector_runs` say so.
 
 ## What "when" means to a rule (ADR-022)
 
@@ -54,21 +67,23 @@ not from whether it carries an `rcode`, because EVE v3 puts an `rcode` on reques
 
 ## When a sweep runs without being asked (ADR-020)
 
-Three things queue `run_detectors`; all of them end up in the same actor with the same
-semantics, and the dedup key makes any overlap harmless.
+Three things make the worker run a sweep. All of them run the same code, correlation included, and the
+dedup key makes any overlap harmless.
 
 | Trigger | Interval | Who sends it |
 |---|---|---|
-| `POST /api/v1/detections/sweeps`, `make run-detectors` | whatever the operator asked, at most 24 h | the API or the CLI |
+| `POST /api/v1/detections/sweeps`, `make run-detectors MODE=async` | whatever the operator asked, at most 24 h | the API or the CLI |
 | `scheduled_sweep`, every `SWEEP_CADENCE_MINUTES` (10) | `[end − SWEEP_LOOKBACK_MINUTES, end)`, `end` = now floored to the cadence grid; 60 minutes by default | the `scheduler` service (periodiq) |
-| the post-ingest sweep, when a batch completes with stored events | the hour-aligned span of the batch's own event times, split at 24 h | the worker after an import, the API after a `mode=sync` upload; `POST_INGEST_SWEEP=false` disables it |
+| the post-ingest sweep, when a Suricata batch completes | the hours that the good lines of its file fall in, whether they are new or were already stored, split at 24 h | the worker after an import or an upload that it finished, the API after a `mode=sync` upload. A Zeek batch queues none, and neither does an import that the CLI runs itself (`make demo-ingest` without `MODE=async`). `POST_INGEST_SWEEP=false` turns it off |
 
 The lookback is why late events are not missed: an event that reaches the store within
 `lookback − cadence` minutes of its timestamp is inside the next scheduled interval. For a
 **flow** event the instant that counts is `flow.start`, which precedes the record's own
 timestamp by the flow's age (ADR-022), so the real margin is `lookback − cadence − age`. A
 flow long enough to exhaust it is swept by its own batch's post-ingest sweep, which covers the
-span of the events it stored rather than a window off the wall clock. Rules
+hours of the events in the file rather than a window off the wall clock. Lines that were already stored
+count too: they can be what an import that was cut off left behind, before any rule had looked at them.
+Rules
 with a one-hour window (D-004, D-005) are re-evaluated on the current partial hour bucket
 each tick; the first tick that finds the pattern creates the alert, later ticks hit the same
 dedup key. For D-004 that key lasts the UTC day, so a beacon that goes on is one alert whose
@@ -88,7 +103,7 @@ positive on any alert. A test pins the document to the harness, so change a rule
 `make eval`, commit both. The table measures conformance to these specifications on
 synthetic data; it is not a measurement of detection quality on real traffic.
 
-## D-001 Port scan — implemented, version 1
+## D-001 Port scan
 
 **Behaviour detected.** One source opens flows to many distinct destination ports (vertical scan) or to
 many distinct destination hosts (horizontal scan) inside a ten-minute window.
@@ -139,13 +154,13 @@ buried in 60 answered web and DNS flows from three other workstations; only the 
 All three label `expected_min_severity: 3`, which is what the formula yields for base 3, default
 criticality and a signal of 0.56 to 0.67.
 
-**Known limitations (version 1).** A scan slower than the window (fewer than 20 targets per ten
-minutes) is not detected; a distributed scan from many sources is not detected (each source is
-tallied alone); a scan that spoofs its source address is attributed to the spoofed address. These
-are recorded rather than patched: each would need a different rule or a longer window and its own
+**Known limitations (version 1).** A scan slower than the window (fewer than 20 flows in ten minutes, or fewer
+than 20 ports and fewer than 15 hosts) is not detected; a distributed scan from many sources is not detected
+(each source is tallied alone); a scan that spoofs its source address is attributed to the spoofed address.
+These are recorded rather than patched: each would need a different rule or a longer window and its own
 false-positive study.
 
-## D-002 Auth-failure burst — implemented, version 1
+## D-002 Auth-failure burst
 
 **Behaviour detected.** One source produces many authentication-failure indicators, and they come
 as a burst rather than a trickle.
@@ -156,7 +171,7 @@ as a burst rather than a trickle.
 | Base severity | 3 |
 | Window | 600 s |
 | Entity | `src_ip` (the source of the failures) |
-| Events considered | Suricata `alert` records whose signature or category contains one of the configured patterns, matched case-insensitively (`brute`, `login fail`, `authentication fail`, `auth fail`, `invalid user`, `failed password`, `password guess`, `privilege gain`). Suricata is the sensor of record for auth failures: EVE does not carry HTTP status codes or SSH outcomes as promoted fields |
+| Events considered | Suricata `alert` records whose signature or category contains one of the configured patterns, matched case-insensitively (`brute`, `login fail`, `authentication fail`, `auth fail`, `invalid user`, `failed password`, `password guess`, `privilege gain`). Suricata is the sensor of record for auth failures: AegisNet keeps no column for an HTTP status or an SSH outcome |
 | MITRE hint | T1110 Brute Force (informational only) |
 
 **Parameters** (`AuthBurstParams`):
@@ -194,11 +209,11 @@ hosts; the targets are aggregated per source so a spray is one alert, not two). 
 `expected_min_severity: 3`.
 
 **Known limitations (version 1).** The rule sees what Suricata's ruleset labels; a service whose
-failures produce no signature is invisible to it. A slow attack under one failure per twelve
-seconds never bursts. Distributed attempts from many sources against one account are not
+failures produce no signature is invisible to it. A slow attack with more than about thirteen
+seconds between failures never bursts. Distributed attempts from many sources against one account are not
 correlated (each source is tallied alone).
 
-## D-003 DNS anomaly / possible tunnelling — implemented, version 1
+## D-003 DNS anomaly or possible tunnelling
 
 **Behaviour detected.** Per querying client, one of three shapes: many distinct high-entropy names
 under one base domain (the tunnelling shape), an NXDOMAIN storm by count and ratio, or a stream of
@@ -246,7 +261,7 @@ at most), `top_domain_names`, `top_domain_suspicious`, `long_names`, the three t
 
 | Guard | Hard negative that motivates it (fixture) |
 |---|---|
-| The tunnel signal needs at least half of a domain's names to be long, high-entropy labels, not just many of them | `negative/resolver-high-volume`: a resolver forwarding 400 queries for 150 hosts of one organisation (`svc001` … `svc149`). 150 distinct subdomains would trip a unique-subdomain count on its own |
+| The tunnel signal needs at least half of a domain's names to be long, high-entropy labels, not just many of them | `negative/resolver-high-volume`: a resolver forwarding 400 queries for 150 hosts of one organisation (`svc000` … `svc149`). 150 distinct subdomains would trip a unique-subdomain count on its own |
 | CDN and cloud suffixes are allow-listed for the tunnel and long-label signals | `negative/cdn-cloud-hostnames`: 120 queries cycling through eight random-looking CDN and cloud hostnames |
 | The storm signal needs both a count and a share; volume alone never fires | `negative/resolver-high-volume` again (5 % NXDOMAIN over 400 answers); `negative/dnssec-txt-heavy`: 100 DMARC, DKIM, DNSKEY and DS lookups, TXT-heavy but low entropy and never NXDOMAIN |
 
@@ -261,11 +276,12 @@ domains or keeps labels short and low-entropy is not detected by the tunnel sign
 long-label signals may still fire); a resolver asset that forwards a real tunnel is attributed to
 the resolver, which is correct for the entity but hides the origin behind it.
 
-## D-004 Periodic beaconing — implemented, version 2
+## D-004 Periodic beaconing
 
 **Behaviour detected.** One host contacts one outside destination at a machine's rhythm: the shape
 of a command-and-control check-in. Version 2 was written against recorded malware traffic, where
-version 1 recognised 1 of 34 labelled hours
+version 1 recognised 1 of 34 labelled hours. Version 2 recognises 30 of those 34, and 55 of 212 hours
+in captures it was not designed on
 ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md),
 [measurements](evaluation.md#d-004-version-2-on-recorded-malware-2026-12-26)).
 
@@ -306,7 +322,7 @@ a beacon when it passes one of three tests, tried in this order:
 | Pattern | Test | What produces it |
 |---|---|---|
 | `regular` | the gaps deviate by at most 15 % of their mean, or at least 80 % of them lie within 15 % of the median gap | a timer. The second form is for a timer that misses beats: a lost check-in moves the deviation a long way and the median not at all |
-| `regular_pairs` | the same over every second gap, with the bound divided by √2. A pair counts as one beat | a check-in to a server that does not answer. The sensor closes the first attempt and files the retransmission as a second connection, so the gaps alternate |
+| `regular_pairs` | the same for the time from each connection to the next but one, with the bound divided by √2. A pair counts as one beat | a check-in to a server that does not answer. The sensor closes the first attempt and files the retransmission as a second connection, so the gaps alternate |
 | `steady_rate` | at least six full five-minute slots, none empty, 20 or more connections in each on average, and counts that vary by at most 25 % | attempts separated by a mixture of timeouts. No gap repeats, but the stream never pauses and never speeds up |
 
 Beacons to neighbouring addresses on one port are one relationship, because cloud services answer
@@ -317,9 +333,9 @@ from several. The destination with the lowest jitter leads and up to three are l
   steady stream is always 0.5.
 - Evidence: `destination`, `connections`, `pattern`, `mean_interval_seconds`, `jitter`,
   `regular_share` (the share of gaps near the median), `bytes_out`, `app_proto`, up to three
-  `beaconing_destinations`, the thresholds, `window_start`, `window_end`. Samples: the first and
-  last flow to the leading destination plus up to 18 evenly spaced ones; `event_count` covers every
-  beaconing destination of the relationship.
+  `beaconing_destinations`, two of the thresholds (`threshold_connections`, `max_jitter`),
+  `window_start`, `window_end`. Samples: the first and last flow to the leading destination plus up
+  to 18 evenly spaced ones; `event_count` covers every beaconing destination of the relationship.
 
 **One alert a day.** The alert keeps the evidence of the hour that raised it, and its `last_seen`
 moves forward while the beacon goes on. After an analyst closes its case as a false positive or as
@@ -332,17 +348,17 @@ benign, the relationship stays quiet for the rest of that UTC day; `BEACON_ALLOW
 |---|---|
 | Internal destinations never count | `negative/monitoring-heartbeat-internal`: a 30-second heartbeat to an internal collector, perfectly regular. Regularity alone would flag it |
 | Periodic protocols are excluded by port and application protocol | `negative/ntp-sync-every-minute` |
-| The jitter bound, tightened for pairs | `negative/update-check-jittered`: intervals alternating between three and seven minutes average five, but vary by 40 % |
+| The jitter bound, and a pair counts as one beat | `negative/update-check-jittered`: intervals alternating between three and seven minutes average five, but vary by 40 %. Taken in pairs they are perfectly regular, but an hour holds only four pairs and the rule needs ten. The same alternation at a faster pace is reported |
 | The typical gap must be at least `min_interval_seconds` | a rapid burst of connections is D-001's or D-002's business, not a beacon (`tests/detectors/test_beaconing.py`) |
 | Irregular traffic to one address is not a beacon | `negative/browsing-irregular` |
-| A steady stream has no empty slot | `negative/dashboard-watched-in-bursts`: five bursts of about 25 requests with minutes of silence between them |
-| A steady stream keeps its rate | `negative/traffic-that-ramps-up`: 260 connections that arrive faster and faster over the hour |
+| A steady stream has no empty slot | `negative/dashboard-watched-in-bursts`: four bursts of 25 requests and one request more, with three to nine minutes of silence between them |
+| A steady stream keeps its rate | `negative/traffic-that-ramps-up`: 261 connections that arrive faster and faster over 36 minutes |
 
 **Positive cases.** `beacon-60s-low-jitter` (58 connections, 2 % jitter), `beacon-5min-tls` (11
 connections five minutes apart), `beacon-among-noise` (a 45-second beacon buried in a hundred
 irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs` (a check-in every
 11 seconds to a dead server), `beacon-missed-check-ins` (a one-minute beacon that loses four) and
-`beacon-through-timeouts` (half an hour of attempts through five different timeouts). All label
+`beacon-through-timeouts` (35 minutes of attempts through five different timeouts). All label
 `expected_min_severity: 3`.
 
 **Known limitations (version 2).**
@@ -351,7 +367,8 @@ irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs
   same tests as a command-and-control server. On four days of a network of household devices the
   rule raised 10 to 12 alerts a day, all of them benign. Listing those services is the operator's
   part.
-- A beacon slower than one connection per six minutes never reaches ten in an hour.
+- A beacon slower than one connection per six minutes does not reach ten in every hour, and one slower
+  than six minutes and forty seconds never does.
 - A cycle of more than two gaps is missed below the steady-stream rate. IoT-23 capture 8-1 repeats
   four (7, 8, 17 and 48 seconds) for a day and is not recognised.
 - Command and control without a rhythm, such as the bot in capture 39-1 that moves between five
@@ -359,7 +376,7 @@ irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs
 - An attacker who varies the interval by more than 15 % at a low rate evades it, and so does one
   who spreads check-ins over several networks.
 
-## D-005 Outbound volume anomaly — implemented, version 1
+## D-005 Outbound volume anomaly
 
 **Behaviour detected.** An asset sends far more in one hour than its own rolling history says
 is normal.
@@ -402,7 +419,7 @@ sum reaches the threshold.
 | No baseline, no judgement: the rule abstains for an address without a row | `negative/no-baseline-abstain`: 300 MiB from an address the job has never summarised. The hard negative named in the evaluation plan |
 | A baseline with fewer than `min_samples` hours is not used | `negative/few-samples-abstain` |
 | The threshold is relative to the asset's own history | `negative/nightly-backup-within-baseline`: 650 MiB from an asset whose backups put its p95 at 700 MiB |
-| Only `bytes_toserver` to external destinations count | `negative/inbound-download-not-outbound`: 500 MiB downloaded, 500 KiB sent |
+| Only `bytes_toserver` to external destinations count | `negative/inbound-download-not-outbound`: 500 MiB downloaded, 500,000 bytes sent |
 
 **Positive cases.** `exfil-10x-baseline` (400 MiB against a 30 MiB p95), `spike-on-quiet-asset`
 (120 MiB from a 1 MiB-an-hour asset; the 50 MiB floor is what it must clear),
@@ -411,6 +428,6 @@ sum reaches the threshold.
 
 **Known limitations (version 1).** The baseline is per asset and per hour: an exfiltration
 spread evenly across a day at just under the hourly threshold is not seen; an asset with a
-noisy history gets a wide threshold; the first day of a new asset produces no baseline at all
-(by design); the job attributes traffic to assets by the inventory's networks, so an
+noisy history gets a wide threshold; a new asset is not judged until its baseline holds 24 sampled
+hours (by design); the job attributes traffic to assets by the inventory's networks, so an
 address outside every asset never gets a baseline.

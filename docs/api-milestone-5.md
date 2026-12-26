@@ -1,8 +1,6 @@
-# AegisNet — Investigation briefs and Markdown export API (v1.0.0)
+# Briefs API: investigation briefs and the Markdown export
 
-Status: **Implemented — investigation briefs (generate, list, read one
-version) and the deterministic Markdown export.**
-Conventions, the error envelope, auth and rate limits are those of
+Conventions, the error envelope, sign-in and rate limits are those of
 [`api-milestone-1.md`](api-milestone-1.md). Permissions: `briefs.read` (viewer and above),
 `briefs.generate` (analyst and above), and `incidents.read` for the export. What may leave the deployment is
 [ADR-029](adr/ADR-029-nothing-leaves-that-was-not-named.md); what may come back is
@@ -18,10 +16,10 @@ that state `POST` still answers `201`, with the committed sample in `samples/bri
 `"source": "offline_fixture"`. Nothing leaves the machine, and nothing in the response
 pretends a model wrote it.
 
-**A failure is stored, not raised.** Every way the call can go wrong — the feature is off, no
-key, the daily budget is spent, a 503, an answer that would not parse, an answer the safety
-filter refused — is a row with `"status": "failed"` and a short `failure_reason`, answered
-`201`. The one thing that is *not* a brief-level failure is an unknown case, which is `404`.
+**A failure is stored, not raised.** Every way the call itself can go wrong — the daily budget is
+spent, a 503, an answer that would not parse, an answer the safety filter refused — is a row with
+`"status": "failed"` and a short `failure_reason`, answered `201`. Two things are refused before
+anything is stored: an unknown case, which is `404`, and an ask past a daily limit, which is `429`.
 
 **A brief never changes the case.** It appends one `brief_generated` timeline entry and one
 `brief.generated` audit row. It cannot move a severity, a status or an alert; there is no field
@@ -31,11 +29,13 @@ in the response through which it could try.
 
 **`POST /api/v1/incidents/{id}/briefs`** — `briefs.generate` · no body. Builds the redacted
 evidence packet, asks, and stores the outcome as the next version. `201` with the brief;
-`404 not_found` if there is no such case. Rate limited as a default-class write.
+`404 not_found` if there is no such case. Rate limited as a default-class write, and by two daily
+limits: `BRIEF_INCIDENT_DAILY_LIMIT` (10 for one case) and `BRIEF_USER_DAILY_LIMIT` (20 for one
+analyst). Past either, or when Redis cannot count it, the answer is `429` and nothing is written.
 
 **`GET /api/v1/incidents/{id}/briefs`** — `briefs.read` · every version ever written about the
-case, newest first. Not paginated: versions are few by construction and the daily budget bounds
-them.
+case, newest first. Not paginated: through this API at most `BRIEF_INCIDENT_DAILY_LIMIT` a day are
+written about one case.
 
 **`GET /api/v1/incidents/{id}/briefs/{version}`** — `briefs.read` · one version, `1`-indexed.
 `404 not_found` for an unknown case or an unwritten version; `422` for a version below 1 or
@@ -66,8 +66,10 @@ actually answered.
 
 `packet_hash` is the SHA-256 of exactly what was sent. It is the record of *which* question was
 asked, and it is what the audit trail carries; the packet itself is written nowhere.
-`packet_truncated` is true when the case was large enough that the packet was trimmed to its
-cap, which is worth seeing next to a thin summary.
+`packet_truncated` is true when the packet does not hold the whole case: alerts were left out, because
+there are more than twelve or because the packet passed its size limit, or the timeline was longer than
+twenty lines. That is worth seeing next to a thin summary. The lists inside one alert are samples of at
+most eight, each beside its full count, and do not set it.
 
 `summary_evidence` and `summary_reading` are the same summary in two parts: the sentences that
 only retell what a packet holds, and the ones that say more. Both are worked out from `summary` when
@@ -84,7 +86,8 @@ without a listed source, one that names a CVE, a technique or a group without on
 states what nobody told the model. It says no more than that, so a `reading` can be `true`. Such a
 claim is kept and marked, never silently dropped. Where a single sentence is in doubt, the text
 itself has `[UNVERIFIED]` in it, and that can be in the summary, a claim, a recommendation's
-`detail` or the limitations. `has_unverified` is the summary of all this for a client that wants to
+`detail` or the limitations. The summary and the limitations have no place for a source, so a sentence
+of theirs that names a CVE, a technique or a group is always marked. `has_unverified` is the summary of all this for a client that wants to
 badge the whole brief. Every citation `url` is `https`, checked in the domain and again by the
 database. In an answer from the model it leads to a site that `BRIEF_SOURCE_DOMAINS` named when the
 brief was written. The offline sample is not held to that list, and neither is a brief that was
@@ -92,18 +95,21 @@ stored before there was one.
 
 Sentences that are out of place are left out before a brief is stored. `limitations` then ends with
 *AegisNet left out 2 sentences of this answer. A brief carries no address, link or command, and
-advises only on what to look at.*
+advises only on what to look at.* An answer that needs more than three left out, not counting advice that
+is only beside the point, is refused whole.
 
 `recommendations[].action` is one of `investigate_host`, `review_with_asset_owner`,
 `check_baseline`, `collect_more_evidence`, `correlate_with_other_cases`, `monitor`,
 `document_and_close`, `escalate`, `no_action_needed`. There is no vocabulary for acting on a
-system, and an answer that asks for one in its prose is refused whole.
+system, and an answer that asks for one in its prose is refused whole. The one exception is an
+`external` claim with an accepted source: there it is what the source says, and it is kept.
 
-`failure_reason` is short and machine-readable: `disabled`, `unconfigured`,
-`budget_exhausted`, `response_too_large`, `malformed_json` (the HTTP body), `no_content`,
+`failure_reason` is short and machine-readable: `budget_exhausted`, `budget_unavailable` (Redis could
+not count it), `response_too_large` (more than 256 KiB), `malformed_json` (the HTTP body), `no_content`,
 `malformed_brief` (the model's own answer), `schema_rejected`, `safety_rejected`, `http_<status>`
 for a status the API returned, or an httpx exception's class name (`ConnectTimeout`,
-`ReadTimeout`, `ConnectError`, …) when the request never completed. The exception's *type* and
+`ReadTimeout`, `ConnectError`, …) when the request never completed. `disabled` and `unconfigured`
+appear only if the committed sample cannot be used either. The exception's *type* and
 never the exception: an httpx error carries the request, and the request carries the
 `Authorization` header.
 
@@ -114,8 +120,11 @@ The timeline gains one entry per attempt:
 { "entry_type": "brief_generated", "summary": "Investigation brief v1 generated",
   "detail": { "version": 1, "status": "complete", "source": "offline_fixture" } }
 ```
-and the audit log one `brief.generated` row, `success` or `error`, whose detail carries the
-version, the status, the source, the `packet_hash` and — on a failure — the reason. Never the
+On a failure the detail also has `reason`, and it has `has_unverified` when something in the brief is
+marked.
+
+The audit log gains one `brief.generated` row, `success` or `error`, whose detail carries the version,
+the status, the source, `has_unverified`, the `packet_hash` and, on a failure, the reason. Never the
 packet and never the answer.
 
 ### The Markdown export
@@ -132,7 +141,8 @@ Answers `text/markdown; charset=utf-8` with
 Markdown.
 
 **The same case gives the same bytes** — the same case *and the same permission*, precisely.
-Two exports can be diffed, and a difference means the case changed rather than the renderer did.
+Two exports can be compared, and a difference means that the case changed, or the inventory entry of
+one of its assets, rather than the renderer.
 Four things follow, and are worth knowing:
 
 - **The export writes nothing to the case.** No timeline entry — one would change the case the
@@ -166,10 +176,11 @@ as JSON.
 
 ### The daily budget
 
-`BRIEF_DAILY_BUDGET` caps calls per UTC day across the whole deployment: the counter lives in
-Redis, so the API, the worker and the CLI spend from one number rather than three. An attempt
-past the cap is a stored brief with `failure_reason: budget_exhausted`. An identical packet is
-answered from the process's cache without spending anything.
+`BRIEF_DAILY_BUDGET` (50) caps how many briefs may be asked of the model per UTC day, across the whole
+deployment: the counter lives in Redis, so the API and the CLI spend from one number rather than two.
+An attempt past the cap is a stored brief with `failure_reason: budget_exhausted`. While the feature is
+off nothing is spent. An identical packet that the same process has already had answered is served from
+its cache without spending any of the budget; it still counts towards the two daily limits.
 
 ### From the command line
 
@@ -177,6 +188,7 @@ answered from the process's cache without spending anything.
 make brief REF=AEG-2026-0001            # the brief, as JSON
 make export REF=AEG-2026-0001 > case.md # the case, as the document above
 ```
-Both go through the same services the routes do. `export` writes the document to stdout rather
-than through the CLI's usual JSON wrapper, because the point of it is the bytes: running it
-twice on an unchanged case produces two identical files.
+Both use the services behind the routes and write the same audit entries, with `via: cli` in the detail.
+They ask for no permission, and the two daily limits do not apply to them; the daily budget does.
+`export` writes the document to stdout rather than through the CLI's usual JSON wrapper, because the
+point of it is the bytes: running it twice with nothing changed in between produces two identical files.

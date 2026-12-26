@@ -1,6 +1,8 @@
 # Milestone 1 implementation prompt
 
-Paste this as the next instruction to begin implementation. It is scoped to M1 only.
+This is the instruction the first milestone was built from, kept as it was written. Nothing in it is still
+to do: for the project as it is now, read [`README.md`](../README.md) and [`STATUS.md`](STATUS.md). It is
+scoped to M1 only.
 
 ---
 

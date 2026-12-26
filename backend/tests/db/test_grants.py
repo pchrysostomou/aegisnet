@@ -1,9 +1,9 @@
 """T-5.3 / T-2.5: the runtime role can neither alter the schema nor rewrite the audit log.
 
-The migrator owns every object. The app role holds SELECT, INSERT and UPDATE on the
-ordinary tables, SELECT and INSERT on ``audit_log``, and nothing else: no DELETE anywhere,
-no DDL. The catalogue is asserted for the whole matrix, and the audit-log guarantee is then
-proven behaviourally by attempting the forbidden statements.
+The migrator owns every object. The app role holds SELECT, INSERT and UPDATE on the ordinary
+tables, SELECT and INSERT on the append-only ones (the audit log, the briefs and their citations),
+DELETE on ``asset_networks`` alone, and no DDL. The catalogue is asserted for the whole matrix, and
+the audit-log guarantee is then proven behaviourally by attempting the forbidden statements.
 """
 
 from __future__ import annotations

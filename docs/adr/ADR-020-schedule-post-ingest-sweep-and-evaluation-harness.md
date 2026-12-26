@@ -57,6 +57,10 @@ turns it off. The span comes from the events themselves (`min`/`max` of `event_t
 batch id), not from wall-clock timestamps, so a replayed historical corpus is swept where its
 events sit.
 
+*(Amended in v2.2.0: the span is that of every good line in the file, not only of the lines the batch
+stored. An import that was cut off had stored lines that no rule had looked at, and the repeat found
+nothing but duplicates among them and queued no sweep over their hours.)*
+
 ### `make eval` writes the first metrics table and a test pins it
 
 `aegisnet eval-detectors` (no database, no settings, no secrets, and no path arguments: like a

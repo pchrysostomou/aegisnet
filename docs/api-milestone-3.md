@@ -1,7 +1,6 @@
-# AegisNet — Incidents API (v1.0.0)
+# Incidents API: cases, their timeline, notes and status
 
-Status: **Incidents (list, detail, timeline, notes, status transitions) implemented.**
-Conventions, the error envelope, auth and rate limits are those of
+Conventions, the error envelope, sign-in and rate limits are those of
 [`api-milestone-1.md`](api-milestone-1.md). Permissions: `incidents.read` (viewer and above),
 `incidents.write` (analyst and above). The workflow itself is
 [ADR-023](adr/ADR-023-correlation-and-incidents.md); how it is enforced over HTTP is
@@ -93,7 +92,7 @@ keyset-paginated, bodies in full.
 | `incident.status_changed` | `success` | a case moved; detail carries `case_number`, `from`, `to`, `closure_reason_chars` |
 | `incident.status_change_refused` | `denied` | a move was refused; detail carries `from`, `to`, `reason` (`illegal_transition` or `status_changed_concurrently`) |
 | `incident.note_added` | `success` | a note was written; detail carries `note_id` and `length`, never the text |
-| `rbac.denied` | `denied` | a viewer attempted any of the two write routes |
+| `rbac.denied` | `denied` | a viewer tried one of the two write routes |
 
 ## Acceptance criteria
 
@@ -102,4 +101,4 @@ keyset-paginated, bodies in full.
 - [x] RBAC: `viewer` receives `403` on all mutations — the matrix test runs every route against all four roles.
 - [x] Timeline entries are ordered, typed, and include the status changes made during the test — asserted over HTTP against the real router.
 - [x] Correlation is idempotent and unaffected by the new write path — `tests/db/test_incident_store.py` proves the `ON CONFLICT` still no-ops after `_append_one` was split out.
-- [x] A scripted multi-stage scenario produces exactly one incident with four alerts from four distinct rules — `make demo-scenario` (ADR-025); asserted in `tests/detectors/test_demo_scenario.py`.
+- [x] A scripted multi-stage scenario opens three cases, and exactly one of them holds four alerts from four distinct rules — `make demo-scenario` (ADR-025); asserted in `tests/detectors/test_demo_scenario.py`.

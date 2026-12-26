@@ -25,10 +25,11 @@ L-0 … L-5 pre-flight checklist in §7.
 | The raw capture never reaches git | `infra/lab/out/` is ignored twice over, and the repository ignores `eve*.json` and `*.pcap` everywhere. |
 | Only a reviewed excerpt is published | `tools/sanitize_eve.py` strips content-bearing fields and then **refuses** to write anything at all if what remains holds an unclassified key, an address or name outside documentation space anywhere (inside a list, inside a URL), or a URL parameter whose name announces a credential. It accepts no path: it reads and writes fixed names under the checkout it finds. |
 
-The one hardening exception in the whole repository lives here: the sensor adds
-`CAP_NET_RAW` back after dropping every capability, because no capability-less process can
-open a packet socket. It stops there — `promisc: no` means no interface flag is ever set,
-so `CAP_NET_ADMIN` is not needed, and a test pins the list to exactly `["NET_RAW"]`.
+The only capability added back anywhere in the repository is here: the sensor adds `CAP_NET_RAW`
+after dropping every capability, because no capability-less process can open a packet socket. It
+stops there — `promisc: no` means no interface flag is ever set, so `CAP_NET_ADMIN` is not needed,
+and a test pins the list to exactly `["NET_RAW"]`. Two more things differ from the application
+stack: the lab's containers have a writable root filesystem, and the sensor runs as root.
 
 ---
 
@@ -36,7 +37,7 @@ so `CAP_NET_ADMIN` is not needed, and a test pins the list to exactly `["NET_RAW
 
 ```bash
 make lab-capture        # clean, pre-flight, sensor up, traffic, flush  -> infra/lab/out/eve.json
-make lab-soak HOURS=24  # the same, held open for a day, so D-005 gets 24 sampled hours (#12)
+make lab-soak HOURS=24  # one round of traffic an hour for a day, for D-005; run lab-clean and lab-preflight first
 make lab-sanitize       # L-5: strip, verify and register the checksum -> samples/lab/lab-capture-01.ndjson
 make lab-down           # stop everything and remove the lab network
 ```
@@ -78,7 +79,7 @@ becomes a lie somebody can see.
 | `suricata/suricata.yaml` | IDS-only sensor configuration: af-packet on one interface, EVE output, no payloads |
 | `suricata/lab.rules` | Three alert-only rules in the reserved sid range 9100000-9199999 |
 | `suricata/*.config` | Classification, reference and threshold files the lab owns, so nothing depends on the image's `/etc` |
-| `out/` | Where the sensor writes. Ignored by git, emptied by `make lab-clean` |
+| `out/` | Where `make lab-capture` and `make lab-soak` copy the capture to from the sensor's volume. Ignored by git, emptied by `make lab-clean` |
 
 ### The six shapes and what each is for
 

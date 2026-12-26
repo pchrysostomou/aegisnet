@@ -44,6 +44,7 @@ from aegisnet.domain.ports import (
     RejectedLine,
     RejectRow,
 )
+from aegisnet.domain.storable import MAX_INTEGER
 from aegisnet.domain.zeek import ZeekReader
 from aegisnet.logging import get_logger
 
@@ -118,7 +119,7 @@ class IngestService:
     ) -> Page[RejectRow]:
         check_limit(limit)
         if cursor is not None:
-            decode_int(cursor)
+            decode_int(cursor, most=MAX_INTEGER)
         if await self._store.get_batch(batch_id) is None:
             raise BatchNotFoundError("unknown batch")
         return await self._store.list_rejects(batch_id, limit=limit, cursor=cursor)

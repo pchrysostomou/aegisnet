@@ -8,7 +8,7 @@ value objects by the ``from_*`` constructors, so a route never hand-assembles a 
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
@@ -63,30 +63,20 @@ from aegisnet.domain.ports import (
     TimelineEntryRecord,
     UserRecord,
 )
+from aegisnet.domain.storable import in_utc, storable_text
 
 SOURCE_LABEL: Final = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 DATASET_ID: Final = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
-def _without_null(value: str) -> str:
-    if "\x00" in value:
-        raise ValueError("must not contain a null character")
-    return value
-
-
 def _in_range(value: datetime) -> datetime:
     if value.tzinfo is not None:
-        try:
-            value.astimezone(UTC)
-        except OverflowError as error:
-            raise ValueError("must fall between the years 1 and 9999 in UTC") from error
+        in_utc(value)
     return value
 
 
-# What a caller typed and a query receives. PostgreSQL's text has no null character, and a
-# moment written with an offset can be a date in its own zone and none at all in UTC; the driver
-# refuses both, which was a 500 for something only the caller can put right.
-SearchText = Annotated[str, AfterValidator(_without_null)]
+# What a caller typed and a query receives.
+SearchText = Annotated[str, AfterValidator(storable_text)]
 Moment = Annotated[datetime, AfterValidator(_in_range)]
 
 
@@ -608,8 +598,8 @@ class BaselineRecomputeAccepted(BaseModel):
 
 
 class SweepRequest(Inbound):
-    time_from: datetime = Field(alias="from")
-    time_to: datetime = Field(alias="to")
+    time_from: Moment = Field(alias="from")
+    time_to: Moment = Field(alias="to")
 
 
 class SweepAccepted(BaseModel):

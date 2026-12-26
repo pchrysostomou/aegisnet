@@ -105,6 +105,11 @@ def validate_interval(start: datetime, end: datetime) -> None:
         raise SweepError("window end must be after its start")
     if end - start > MAX_WINDOW:
         raise SweepError(f"a sweep covers at most {MAX_WINDOW}; split longer intervals")
+    try:
+        # A rule's grid reaches past both ends, and at the end of the calendar there is no past it.
+        grid_buckets(start, end, int(MAX_WINDOW.total_seconds()))
+    except (OverflowError, ValueError) as error:
+        raise SweepError("the window must lie between the years 1 and 9999 in UTC") from error
 
 
 def grid_buckets(

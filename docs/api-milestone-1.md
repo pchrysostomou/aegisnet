@@ -5,12 +5,13 @@ Detectors and alerts ([`api-milestone-2.md`](api-milestone-2.md)), incidents
 ([`api-milestone-3.md`](api-milestone-3.md)), and briefs with the Markdown export
 ([`api-milestone-5.md`](api-milestone-5.md)) have their own contracts, which build on the
 conventions, error envelope, auth and rate limits set out here.
-Last updated: 2026-12-26 (two-step sign-in, the account routes and password resets, ADR-040)
+Last updated: 2026-12-26 (two-step sign-in, the account routes and password resets, ADR-040; what the
+database cannot hold)
 
 Base path: `/api/v1`. All responses `application/json`. All request bodies validated with Pydantic v2
-(`model_config = ConfigDict(extra="forbid")` on every DTO). A filter or an e-mail address with a null
-character in it, and a moment that falls outside the years 1 to 9999 once it is in UTC, is a `422`: the
-database can hold neither.
+(`model_config = ConfigDict(extra="forbid")` on every DTO). A value that the database cannot hold is a
+`422`, in a filter, a cursor or a body: a null character, half of a surrogate pair, a number past its
+column, or a moment that falls outside the years 1 to 9999 once it is in UTC.
 
 ## Auth model
 
@@ -188,6 +189,8 @@ assets rejected with `409 network_overlap`; `tags` max 20 items, each ≤32 char
 **`GET /api/v1/assets`** — `viewer`+ · filters `environment`, `criticality_min`, `tag`, `q` (hostname substring); paginated.
 **`GET /api/v1/assets/{asset_id}`** — `viewer`+
 **`PATCH /api/v1/assets/{asset_id}`** — `analyst`+ · partial update; audit-logged with before/after diff.
+A field that is left out keeps its value. `null` empties the hostname, the owner or the description, and is
+a `422` for anything else, because an asset has to have the rest.
 **`DELETE /api/v1/assets/{asset_id}`** — `admin` · soft delete (`is_active=false`); historical links preserved.
 **`POST /api/v1/assets/bulk`** — `admin` · array of assets (max 500) for seeding, atomic.
 **`GET /api/v1/assets/resolve?ip=192.0.2.10`** — `viewer`+ · returns the matching asset or `{"matched": false}` using

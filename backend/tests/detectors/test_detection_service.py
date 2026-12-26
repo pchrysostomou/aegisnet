@@ -45,6 +45,7 @@ pytestmark = pytest.mark.unit
 SCANNER = "10.10.0.99"
 SWEEP_START = WINDOW_START
 SWEEP_END = WINDOW_START + timedelta(minutes=20)
+END_OF_TIME = datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)
 
 
 class BrokenDetector:
@@ -198,6 +199,7 @@ async def test_rules_are_upserted_to_the_code_version(h: Harness) -> None:
         (WINDOW_START.replace(tzinfo=None), SWEEP_END, "UTC offset"),
         (SWEEP_END, SWEEP_START, "after its start"),
         (WINDOW_START, WINDOW_START + timedelta(hours=24, seconds=1), "at most"),
+        (END_OF_TIME - timedelta(hours=1), END_OF_TIME, "between the years 1 and 9999"),
     ],
 )
 async def test_intervals_are_validated(

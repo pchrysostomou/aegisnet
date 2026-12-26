@@ -15,6 +15,8 @@ from datetime import datetime
 from typing import Final
 from uuid import UUID
 
+from aegisnet.domain.storable import MAX_BIGINT, in_utc
+
 DEFAULT_LIMIT: Final = 50
 MAX_LIMIT: Final = 200
 MAX_CURSOR_CHARS: Final = 256
@@ -66,20 +68,21 @@ def decode_time_id(cursor: str) -> tuple[datetime, UUID]:
     stamp, row_id = _decode(cursor, 2)
     try:
         moment = datetime.fromisoformat(stamp)
-        identifier = UUID(row_id)
+        if moment.tzinfo is None:
+            raise InvalidCursorError(_MALFORMED)
+        return in_utc(moment), UUID(row_id)
     except ValueError as error:
         raise InvalidCursorError(_MALFORMED) from error
-    if moment.tzinfo is None:
-        raise InvalidCursorError(_MALFORMED)
-    return moment, identifier
 
 
 def encode_int(value: int) -> str:
     return _encode([str(value)])
 
 
-def decode_int(cursor: str) -> int:
+def decode_int(cursor: str, *, most: int = MAX_BIGINT) -> int:
+    """``most`` is what the column it is compared with can hold."""
     (raw,) = _decode(cursor, 1)
-    if not raw.isdigit():
+    # "\u00b2" is a digit to Python and no number.
+    if not (raw.isascii() and raw.isdigit()) or int(raw) > most:
         raise InvalidCursorError(_MALFORMED)
     return int(raw)

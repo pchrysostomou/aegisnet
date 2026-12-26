@@ -84,6 +84,29 @@ def test_patch_tracks_which_fields_were_supplied() -> None:
         AssetPatch.model_validate({"is_active": "maybe"})
 
 
+@pytest.mark.parametrize("field", ["environment", "criticality", "tags", "networks", "is_active"])
+def test_a_patch_cannot_empty_what_has_to_have_a_value(field: str) -> None:
+    with pytest.raises(ValidationError, match="cannot be null"):
+        AssetPatch.model_validate({field: None})
+
+
+def test_a_patch_can_empty_the_rest() -> None:
+    emptied = {"hostname": None, "owner": None, "description": None}
+    assert AssetPatch.model_validate(emptied).changes() == emptied
+
+
+@pytest.mark.parametrize("field", ["owner", "description"])
+@pytest.mark.parametrize("character", ["\x00", "\ud800"])
+def test_no_asset_holds_a_character_the_database_does_not_have(field: str, character: str) -> None:
+    text = f"the {character} team"
+    with pytest.raises(ValidationError, match="must not contain"):
+        _spec(**{field: text})
+    with pytest.raises(ValidationError, match="must not contain"):
+        AssetPatch.model_validate({field: text})
+    kept = "the \u00e9quipe \U0001f600"
+    assert AssetPatch.model_validate({field: kept}).changes() == {field: kept}
+
+
 def _records() -> list[NetworkRecord]:
     return [
         NetworkRecord(A, ip_network("10.10.0.0/24"), True, T0),

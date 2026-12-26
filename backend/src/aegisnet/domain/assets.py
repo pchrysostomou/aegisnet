@@ -13,15 +13,24 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_network
-from typing import Final
+from typing import Annotated, Final
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from aegisnet.domain.enums import AssetEnvironment
+from aegisnet.domain.storable import storable_text
 
 IPNetwork = IPv4Network | IPv6Network
 IPAddress = IPv4Address | IPv6Address
+Text = Annotated[str, AfterValidator(storable_text)]
 
 HOSTNAME: Final = re.compile(
     r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
@@ -92,10 +101,10 @@ class AssetSpec(BaseModel):
 
     hostname: str | None = None
     environment: AssetEnvironment
-    owner: str | None = Field(default=None, max_length=MAX_OWNER_CHARS)
+    owner: Text | None = Field(default=None, max_length=MAX_OWNER_CHARS)
     criticality: int = Field(default=3, ge=MIN_CRITICALITY, le=MAX_CRITICALITY)
     tags: list[str] = Field(default_factory=list, max_length=MAX_TAGS)
-    description: str | None = Field(default=None, max_length=MAX_DESCRIPTION_CHARS)
+    description: Text | None = Field(default=None, max_length=MAX_DESCRIPTION_CHARS)
     networks: list[NetworkSpec] = Field(default_factory=list, max_length=MAX_NETWORKS)
 
     @field_validator("hostname")
@@ -116,18 +125,26 @@ class AssetSpec(BaseModel):
 
 
 class AssetPatch(BaseModel):
-    """Partial update (``PATCH``). Only the fields given change; ``networks`` replaces all."""
+    """Partial update (``PATCH``). Only the fields given change; ``networks`` replaces all. A
+    ``null`` empties the hostname, the owner or the description. The rest have to have a value."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     hostname: str | None = None
     environment: AssetEnvironment | None = None
-    owner: str | None = Field(default=None, max_length=MAX_OWNER_CHARS)
+    owner: Text | None = Field(default=None, max_length=MAX_OWNER_CHARS)
     criticality: int | None = Field(default=None, ge=MIN_CRITICALITY, le=MAX_CRITICALITY)
     tags: list[str] | None = Field(default=None, max_length=MAX_TAGS)
-    description: str | None = Field(default=None, max_length=MAX_DESCRIPTION_CHARS)
+    description: Text | None = Field(default=None, max_length=MAX_DESCRIPTION_CHARS)
     networks: list[NetworkSpec] | None = Field(default=None, max_length=MAX_NETWORKS)
     is_active: bool | None = None
+
+    @field_validator("environment", "criticality", "tags", "networks", "is_active", mode="before")
+    @classmethod
+    def _cannot_be_emptied(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("cannot be null; leave the field out to keep what it is")
+        return value
 
     @field_validator("hostname")
     @classmethod

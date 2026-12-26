@@ -77,6 +77,11 @@ async def test_a_cursor_for_one_list_does_not_open_another(ingest: IngestService
         await ingest.list_batches(BatchFilter(cursor=encode_int(7)))
 
 
+async def test_a_line_number_no_column_holds_is_no_cursor(ingest: IngestService) -> None:
+    with pytest.raises(InvalidCursorError):
+        await ingest.list_rejects(uuid4(), cursor=encode_int(2**31))
+
+
 async def test_rejects_of_an_unknown_batch_are_not_enumerable(ingest: IngestService) -> None:
     with pytest.raises(BatchNotFoundError):
         await ingest.list_rejects(uuid4())
@@ -89,3 +94,10 @@ async def test_event_windows_are_explicit_and_bounded(events: EventReadService) 
         await events.query(EventQuery(time_from=FROM.replace(tzinfo=None), time_to=FROM))
     with pytest.raises(EventQueryError, match="after from"):
         await events.stats(EventQuery(time_from=FROM, time_to=FROM))
+
+
+@pytest.mark.parametrize("flow_id", [-1, 2**63])
+async def test_a_flow_id_no_column_holds_is_refused(events: EventReadService, flow_id: int) -> None:
+    hour = EventQuery(time_from=FROM, time_to=FROM + timedelta(hours=1), flow_id=flow_id)
+    with pytest.raises(EventQueryError, match="flow_id must be between"):
+        await events.query(hour)

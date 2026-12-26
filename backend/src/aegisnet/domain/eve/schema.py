@@ -19,7 +19,7 @@ one line of nonsense cost every good line sent with it.
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from ipaddress import IPv4Address, IPv6Address
 from typing import Annotated, Any, Final
 
@@ -32,14 +32,16 @@ from pydantic import (
     field_validator,
 )
 
+from aegisnet.domain.storable import MAX_BIGINT, MAX_INTEGER, in_utc
+
 _TZ_WITHOUT_COLON: Final = re.compile(r"([+-]\d{2})(\d{2})$")
 
 MAX_EVENT_TYPE_CHARS: Final = 64
 MAX_PORT: Final = 65535
 
-Counter = Annotated[int, Field(ge=0, le=2**63 - 1)]
+Counter = Annotated[int, Field(ge=0, le=MAX_BIGINT)]
 """A number stored in a ``bigint`` column."""
-SmallCounter = Annotated[int, Field(ge=0, le=2**31 - 1)]
+SmallCounter = Annotated[int, Field(ge=0, le=MAX_INTEGER)]
 """A number stored in an ``integer`` column."""
 
 
@@ -185,20 +187,18 @@ class EveRecord(BaseModel):
         """A naive timestamp is refused rather than guessed (T-1.7)."""
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("timestamp must carry a UTC offset")
-        return value.astimezone(UTC)
+        return in_utc(value)
 
 
 def parse_suricata_time(value: str | None) -> datetime | None:
     """A Suricata timestamp string as an aware UTC instant, or ``None`` when it is absent,
-    malformed or naive. Used for the sub-second fields Suricata writes as text — ``flow.start``
-    above all — which are read best-effort rather than validated into existence."""
+    malformed, naive or no date in UTC. Used for the sub-second fields Suricata writes as text —
+    ``flow.start`` above all — which are read best-effort rather than validated into existence."""
     if value is None:
         return None
     text = _TZ_WITHOUT_COLON.sub(r"\1:\2", value.strip())
     try:
         parsed = datetime.fromisoformat(text)
+        return None if parsed.utcoffset() is None else in_utc(parsed)
     except ValueError:
         return None
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        return None
-    return parsed.astimezone(UTC)

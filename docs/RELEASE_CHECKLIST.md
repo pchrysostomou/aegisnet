@@ -2,7 +2,7 @@
 
 ## Version 2.2.0
 
-Released on 2026-12-26, and the last one.
+Finished on 2026-12-26, and the last one.
 
 | Check | Result |
 |---|---|
@@ -18,8 +18,7 @@ Released on 2026-12-26, and the last one.
 | Detector evaluation | All 39 labelled cases as labelled, and D-004 on recorded malware. [Methods and results](evaluation.md#d-004-version-2-on-recorded-malware-2026-12-26) |
 | Documents | Every statement read against the code, and every link and anchor followed. |
 
-The tag is only put on a commit of `main` whose checks are all green. To verify a download, put both assets in
-one directory and run `shasum -a 256 -c SHA256SUMS`.
+The tag belongs on a commit of `main` whose checks are all green.
 
 ## Version 2.1.0
 

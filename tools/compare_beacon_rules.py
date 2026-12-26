@@ -1,4 +1,10 @@
-"""Offline paired comparison of D-004 on EVE or IoT-23 labelled connection logs."""
+"""Measure D-004 version 1 against version 2 on recorded traffic (docs/evaluation.md §9).
+
+``benign`` reads EVE lines and counts the alerts each version raises on traffic its publisher
+calls benign. ``iot23`` reads one IoT-23 labelled Zeek connection log and asks which hours of
+command-and-control contact each version recognises. Version 1 is frozen here because the
+shipped detector no longer contains it.
+"""
 
 from __future__ import annotations
 
@@ -7,12 +13,13 @@ import json
 import shutil
 import sys
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_network
+from itertools import pairwise
 from typing import BinaryIO, TextIO
 
 from measure_benign_hours import corpus_events, utc_hour
@@ -20,35 +27,53 @@ from measure_benign_hours import corpus_events, utc_hour
 from aegisnet.adapters.files.labelled import row_from_normalized
 from aegisnet.domain.assets import IPNetwork
 from aegisnet.domain.detectors import EventWindow
-from aegisnet.domain.detectors.beaconing import BeaconingDetector, BeaconingParams
+from aegisnet.domain.detectors.beaconing import BeaconingDetector, interval_stats
 from aegisnet.domain.enums import SourceType
 from aegisnet.domain.eve.limits import DEFAULT_LIMITS
 from aegisnet.domain.eve.normalizer import TimestampWindow
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.ports import EventRow
 from aegisnet.domain.zeek import ZeekReader
-from aegisnet.services.evaluation_service import evaluate_benign
 
 Pair = tuple[bytes, bytes, bytes]
 Hour = tuple[Pair, int]
 HOUR_SECONDS = 3600
-VARIANTS = {
-    "baseline": BeaconingDetector(BeaconingParams(min_connections=10)),
-    "candidate": BeaconingDetector(BeaconingParams(min_connections=20)),
-}
+SHIPPED = BeaconingDetector()
+
+
+def version_1_destinations(window: EventWindow) -> dict[str, list[str]]:
+    """What version 1 called a beacon, by source: ten or more connections whose gaps average at
+    least five seconds and deviate by at most 15 % of that average."""
+    found: dict[str, list[str]] = {}
+    for source, destinations in SHIPPED.outbound_by_source(window).items():
+        for destination, slot in destinations.items():
+            times = [event.event_time.timestamp() for event in slot.events]
+            mean, stddev = interval_stats([b - a for a, b in pairwise(times)])
+            if len(times) >= 10 and mean >= 5.0 and stddev <= 0.15 * mean:
+                found.setdefault(source, []).append(destination)
+    return found
 
 
 def benign_holdout(lines: TextIO, clients: IPNetwork, start: datetime, end: datetime) -> dict:
+    """Alerts per version. Version 1 raised one per source and hour, version 2 raises one per
+    source, destination network, port and UTC day."""
     if end <= start:
         raise ValueError("holdout end must follow its start")
     events = [row_from_normalized(e) for e in corpus_events(lines, clients, start, end)]
     events.sort(key=lambda row: (row.event_time, row.id.int))
+    hours: dict[datetime, list[EventRow]] = defaultdict(list)
+    for event in events:
+        hours[event.event_time.replace(minute=0, second=0, microsecond=0)].append(event)
+    first: set[tuple[str, datetime]] = set()
+    second: set[str] = set()
+    for hour, rows in hours.items():
+        window = EventWindow(hour, hour + timedelta(hours=1), tuple(rows))
+        first.update((source, hour) for source in version_1_destinations(window))
+        second.update(result.dedup_key for result in SHIPPED.run(window))
     return {
         "canonical_events": len(events),
-        "variants": {
-            r.rule_id: {"alerts": r.alerts, "per_10000": r.alerts_per_10k if events else None}
-            for r in evaluate_benign(events, VARIANTS)
-        },
+        "hours": len(hours),
+        "alerts": {"version_1": len(first), "version_2": len(second)},
     }
 
 
@@ -85,14 +110,23 @@ def fields(stream: BinaryIO) -> list[str]:
     raise ValueError("expected an IoT-23 labelled Zeek connection header")
 
 
+def is_check_in(label: bytes, detailed: bytes) -> bool:
+    """Contact with a command-and-control server. A label that says only that a file was
+    fetched from one is a download, not a check-in."""
+    behaviours = set(detailed.split(b"-"))
+    return (
+        label == b"Malicious" and b"C&C" in behaviours and behaviours != {b"C&C", b"FileDownload"}
+    )
+
+
 def positive_hour_keys(stream: BinaryIO, names: list[str]) -> tuple[set[Hour], int]:
     keys: set[Hour] = set()
     annotations = 0
     for line in stream:
-        if b"HeartBeat" not in line or line.startswith(b"#"):
+        if b"C&C" not in line or line.startswith(b"#"):
             continue
         row = dict(zip(names, line.split(), strict=True))
-        if row["label"] == b"Malicious" and b"HeartBeat" in row["detailed-label"].split(b"-"):
+        if is_check_in(row["label"], row["detailed-label"]):
             pair = row["id.orig_h"], row["id.resp_h"], row["id.resp_p"]
             keys.add((pair, int(float(row["ts"])) // HOUR_SECONDS))
             annotations += 1
@@ -151,22 +185,29 @@ def labelled_holdout(source: BinaryIO) -> dict:
         keys, count = positive_hour_keys(stream, names)
         stream.seek(offset)
         groups = labelled_windows(stream, names, keys)
-    detected: dict[str, set[Hour]] = {name: set() for name in VARIANTS}
+    hits: dict[str, set[Hour]] = {"version_1": set(), "version_2": set()}
+    patterns: Counter[str] = Counter()
     for key in keys:
         start = datetime.fromtimestamp(key[1] * HOUR_SECONDS, UTC)
         rows = sorted(groups[key], key=lambda row: (row.event_time, row.id.int))
-        window = EventWindow(start, start + timedelta(hours=1), rows)
-        for name, detector in VARIANTS.items():
-            if detector.run(window):
-                detected[name].add(key)
+        window = EventWindow(start, start + timedelta(hours=1), tuple(rows))
+        if version_1_destinations(window):
+            hits["version_1"].add(key)
+        for result in SHIPPED.run(window):
+            hits["version_2"].add(key)
+            patterns[str(result.evidence["pattern"])] += 1
     return {
-        "heartbeat_rows": count,
-        "labelled_endpoint_hours": len(keys),
-        "flows_in_labelled_endpoint_hours": sum(len(rows) for rows in groups.values()),
-        "baseline_hits": len(detected["baseline"]),
-        "candidate_hits": len(detected["candidate"]),
-        "lost": len(detected["baseline"] - detected["candidate"]),
-        "gained": len(detected["candidate"] - detected["baseline"]),
+        "check_in_rows": count,
+        "endpoint_hours": len(keys),
+        "endpoint_hours_with_10_connections": sum(len(rows) >= 10 for rows in groups.values()),
+        "connections_in_those_hours": sum(len(rows) for rows in groups.values()),
+        "hours_recognised": {name: len(found) for name, found in hits.items()},
+        "hours_lost_since_version_1": len(hits["version_1"] - hits["version_2"]),
+        "servers": len({pair for pair, _ in keys}),
+        "servers_recognised": {
+            name: len({pair for pair, _ in found}) for name, found in hits.items()
+        },
+        "version_2_patterns": dict(sorted(patterns.items())),
     }
 
 

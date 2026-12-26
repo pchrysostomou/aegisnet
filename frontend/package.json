@@ -1,6 +1,6 @@
 {
   "name": "aegisnet-web",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": true,
   "description": "AegisNet analyst dashboard.",
   "packageManager": "pnpm@9.12.0",

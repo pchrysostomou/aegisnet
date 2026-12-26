@@ -1,16 +1,18 @@
-# AegisNet — Project Status
+# AegisNet: project status
 
-**Complete · last release [v2.1.1](https://github.com/pchrysostomou/aegisnet/releases/tag/v2.1.1), 2026-11-29 · no longer maintained**
+**Complete · last release [v2.2.0](https://github.com/pchrysostomou/aegisnet/releases/tag/v2.2.0), 2026-12-26 · no longer maintained**
 
-AegisNet is finished. Every phase of the original [delivery plan](delivery-plan.md) shipped in
-v1.0.0 (2026-09-06). Version 2.1.0 added native Zeek evidence, an independent measurement on real
-benign traffic and grouped beaconing alerts inside a case; 2.1.1 made the incident queue work on
-small screens. Dependencies are frozen, so a new advisory against a pinned version is expected
-rather than a regression.
+AegisNet is finished. Every phase of the original [delivery plan](delivery-plan.md) shipped in v1.0.0
+(2026-09-06). Version 2.1.0 added native Zeek evidence, an independent measurement on real benign traffic
+and grouped beaconing alerts inside a case; 2.1.1 made the incident queue work on small screens. Version
+2.2.0 rebuilt the beaconing rule on recorded malware, files alerts into cases by itself, added two-step
+sign-in, reads a brief before anybody is shown it, and checked every document against the code.
+Dependencies are frozen, so a new advisory against a pinned version is expected rather than a regression.
 
-This page says what exists, what was verified and what was not. The full working record is kept
-unchanged in the [status log](history/status-log.md): one evidence row per verification, the work
-trackers for each phase, and the decisions made along the way.
+This page says what exists, what was verified and what was not. The working record up to 2026-12-25 is
+kept unchanged in the [status log](history/status-log.md): one evidence row per verification, the work
+trackers for each phase, and the decisions made along the way. What was measured after that is in the
+[evaluation](evaluation.md) §9 and §11, and every change is in the [changelog](../CHANGELOG.md).
 
 ## What was built
 
@@ -25,21 +27,23 @@ trackers for each phase, and the decisions made along the way.
 | Native Zeek connection and DNS logs, and links from each alert to the sensor records behind it | v2.1.0 | [Sensor evidence](sensor-evidence.md) |
 | Repeated D-004 alerts grouped inside a case | v2.1.0 | [Evaluation](evaluation.md#reviewing-repeated-alerts-in-v21) |
 | The incident queue on small screens, and navigation within a case | v2.1.1 | [`CHANGELOG.md`](../CHANGELOG.md) |
-| D-004 rebuilt on recorded malware, and cases that open by themselves after every sweep | on `main` since v2.1.1 | [ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) |
-| Two-step sign-in with recovery codes, an account page, and password resets | on `main` since v2.1.1 | [ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md) · [`SECURITY.md`](../SECURITY.md#authentication) |
-| Briefs that are read sentence by sentence before they are shown, with the evidence and its reading apart | on `main` since v2.1.1 | [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) |
+| D-004 rebuilt on recorded malware, and cases that open by themselves after every sweep the worker runs | v2.2.0 | [ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) |
+| Two-step sign-in with recovery codes, an account page, and password resets | v2.2.0 | [ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md) · [`SECURITY.md`](../SECURITY.md#authentication) |
+| Briefs that are read sentence by sentence before they are shown, with the evidence and its reading apart | v2.2.0 | [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) |
+| Sessions that end where they are stored, and an outage that says so instead of signing people out | v2.2.0 | [ADR-042](adr/ADR-042-a-session-ends-where-it-is-stored.md) |
+| Closing an account or changing its role, a backup that CI restores, and sweeps that split a busy interval | v2.2.0 | [`CHANGELOG.md`](../CHANGELOG.md) |
 
 ## Definition of done for v1.0.0
 
 All nine conditions were met. The evidence for each one is in the
 [status log](history/status-log.md#definition-of-done-checklist-v100).
 
-- `docker compose up --build` brings all six services to healthy: in CI on every push, on
-  read-only root filesystems, and from a fresh clone.
+- `docker compose up --build` brings all six services to healthy: in CI on every pull request and
+  every push to `main`, on read-only root filesystems, and from a fresh clone.
 - One command ingests the documented sample dataset (`make demo-ingest`), and a second run adds
   nothing.
-- All five detectors have labelled positive and negative cases, 34 in all, pinned to the
-  generator that renders them.
+- All five detectors have labelled positive and negative cases, 34 at v1.0.0 and 39 today, pinned to
+  the generator that renders them.
 - Unit, integration and database tests run in GitHub Actions, and so does the Compose stack.
 - A reviewer can reproduce the main demo from the README alone. The
   [fresh-clone transcript](fresh-clone-transcript.txt) records the one undocumented step it hit,
@@ -47,9 +51,9 @@ All nine conditions were met. The evidence for each one is in the
 - The architecture, threat model, evaluation results, limitations, screenshots and a demo script
   all exist.
 - Authentication, roles, audit logging and rate limiting are implemented and tested.
-- A canary suite of 38 tests proves that no forbidden data reaches Perplexity, asserting against
-  the serialised request body. It found a real leak on its first run. No outbound call has ever
-  been made from this repository.
+- A canary suite checks that no forbidden data reaches Perplexity, asserting against the serialised
+  request body. It found a real leak on its first run. No outbound call has ever been made from this
+  repository.
 - The release checklist is complete and signed off. One box is unticked on purpose, with the
   reason written next to it.
 
@@ -82,16 +86,24 @@ All nine conditions were met. The evidence for each one is in the
   capture, and six groups condensed 43 alerts into expandable rows
   ([evaluation](evaluation.md#reviewing-repeated-alerts-in-v21)).
 - **Rate limits** were measured under concurrency, including the fixed-window edge at exactly
-  twice the limit ([evaluation](evaluation.md) §10). A workflow re-runs the seven load tests
-  against a fresh stack every week and after any change to the suite.
+  twice the limit ([evaluation](evaluation.md) §10). A workflow re-runs the seven load tests against a
+  fresh stack when the suite or the code behind the limits changes, and every week until GitHub stops
+  the schedule, which it does in a public repository after 60 days without activity.
+- **Size.** Two logs of 150,060 lines each, over the same eight hours, were uploaded at the same moment to
+  the stack on one machine. Both were stored after five minutes and swept in two halves, and the port scan
+  hidden in each became a case. The six containers together used 1.3 GB of memory at most.
+- **Outages.** With Redis, PostgreSQL or the API stopped, nobody is signed out, what needs the missing
+  part answers `503` or `429` and says when to try again, and everything works again within seconds of
+  its return, without a restart ([ARCHITECTURE](../ARCHITECTURE.md#7-when-a-part-fails)).
 
 ## What was not measured, and other limits
 
-- **Real attacks, for every rule but D-004.** The other four have only met synthetic cases and
-  traffic scripted in the lab. D-004 has met one kind of real attack, Internet-of-Things malware
-  calling home, and misses about three hours out of four. No rule has run on a live network.
+- **Real attacks, for every rule but D-004.** The only attacks the other four have met are synthetic
+  cases and traffic scripted in the lab. D-004 has met one kind of real attack, Internet-of-Things
+  malware calling home, and misses about three hours out of four. No rule has run on a live network.
 - **Synthetic data shows that a rule matches its specification**, not that the specification
-  matches a sensor. Only the lab can show that, and it has to be re-run for every new rule.
+  matches a sensor. Only the output of a real sensor can show that, from the lab or from a recording,
+  and it has to be looked at again for every new rule.
 - **Beaconing on legitimate periodic traffic.** A push service keeps time as well as malware does.
   On a network of household devices D-004 raises 10 to 12 benign alerts a day until the operator
   lists those services in `BEACON_ALLOWED_DESTINATIONS`.
@@ -113,25 +125,27 @@ All nine conditions were met. The evidence for each one is in the
   ([Perplexity integration](perplexity-integration.md)).
 - **It is a lab, not a production product.** It runs on one machine, bound to loopback, without TLS
   or user administration over HTTP. See
-  [What is not there yet](../SECURITY.md#what-is-not-there-yet).
+  [What is not there](../SECURITY.md#what-is-not-there).
 - **Public datasets** carry their own licence obligations. Provenance and the required citation
   are stored with each ingest batch.
 
 ## Maintenance after release
 
-- **2026-12-26.** D-004 was rebuilt against recorded malware
-  ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)), alerts are filed
-  into cases after every sweep instead of on request, and a case that grows no longer loses its
+- **2026-12-26, v2.2.0.** D-004 was rebuilt against recorded malware
+  ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)), alerts are filed into
+  cases after every sweep the worker runs instead of on request, and a case that grows no longer loses its
   severity. Accounts gained two-step sign-in, recovery codes and password resets
-  ([ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md)). An evidence packet
-  carries words from a closed list only, where a protocol field used to have room for a sentence of
-  an attacker's, and a brief is read before it is shown
-  ([ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md)). One bad line no longer
-  costs the upload it came in.
-- **2026-11-29.** An audited `unlock-user` command recovers a locked account, and the Load tests
-  workflow builds a fresh stack with fresh credentials every week. The image pinning review and
-  the decision to accept upstream findings in the datastore images are recorded in R-10.
-- **2026-12-25.** The project was marked complete and Dependabot's configuration removed. The
-  documentation was reorganised: this page replaced the working log, which moved to
-  [`history/status-log.md`](history/status-log.md). Every change is listed under *Unreleased* in
-  the [changelog](../CHANGELOG.md).
+  ([ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md)). An evidence packet carries
+  words from a closed list only, where a protocol field used to have room for a sentence of an attacker's,
+  and a brief is read before it is shown
+  ([ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md)). An access token ends with the
+  session it belongs to, so nobody is signed out because Redis is gone
+  ([ADR-042](adr/ADR-042-a-session-ends-where-it-is-stored.md)). One bad line no longer costs the upload it
+  came in. Every document was then checked against the code, and what differed was corrected on whichever
+  side was wrong.
+- **2026-12-25.** The project was marked complete and Dependabot's configuration removed. The documentation
+  was reorganised: this page replaced the working log, which moved to
+  [`history/status-log.md`](history/status-log.md).
+- **2026-11-29.** An audited `unlock-user` command recovers a locked account, and the Load tests workflow
+  builds a fresh stack with fresh credentials. The review of the image pinning and the decision to accept
+  upstream findings in the datastore images are recorded in R-10.

@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import asdict, dataclass, field
-from typing import Final
+from typing import Final, Literal
 
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
@@ -21,6 +21,9 @@ from aegisnet.domain.detectors.model import (
 )
 from aegisnet.domain.enums import EntityType, EventType, SampleRole
 from aegisnet.domain.ports import EventRow
+
+Signal = Literal["tunnel", "nxdomain", "long_labels"]
+"""What made a client stand out, as the evidence says it."""
 
 SIGNAL_SATURATION: Final = 3.0
 SUSPICIOUS_LABEL_CHARS: Final = 16
@@ -205,7 +208,7 @@ class DnsAnomalyDetector:
         self, client: str, tally: _Tally, window: EventWindow, bucket: object
     ) -> DetectionResult | None:
         params = self.params
-        signals: dict[str, float] = {}
+        signals: dict[Signal, float] = {}
 
         tunnel, top_domain, top_names, top_suspicious = self._busiest_domain(tally)
         if tunnel > 0.0:

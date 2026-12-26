@@ -142,7 +142,11 @@ def test_a_poisoned_vocabulary_field_is_dropped_rather_than_trimmed() -> None:
     packet, _names = build()
     body = packet.serialise()
     assert "hunter2canary" not in body
-    assert "app_proto: failed the free-text scan" in "\n".join(packet.dropped_fields)
+    dropped = "\n".join(packet.dropped_fields)
+    assert "app_proto: not a word this project knows" in dropped
+    # One word of the list was known and is sent; the other was not, and that is on record.
+    assert packet.as_dict()["alerts"][0]["evidence"]["signals"] == ["nxdomain"]
+    assert "signals: not a word this project knows" in dropped
 
 
 def test_the_numbers_a_brief_reasons_from_do_survive() -> None:
@@ -176,6 +180,29 @@ def test_a_token_says_which_side_of_the_perimeter_it_is_on() -> None:
     assert names.token("198.51.100.4").startswith("ext-")
     assert names.token("evil.example.test").startswith("domain-")
     assert names.token(SUBJECT) == "asset-A"
+
+
+def test_a_destination_with_a_port_is_named_by_its_address() -> None:
+    """D-002 and D-004 write `address:port`. Read whole it is no address, so an outside host
+    was sent as a `domain-`, under another name than the same host had in D-005."""
+    names = Pseudonymizer(subject=SUBJECT)
+    outside = names.token("203.0.113.44")
+    assert names.token("203.0.113.44:443") == f"{outside}:443"
+    assert names.token("10.10.0.30:22") == "int-1:22"
+    assert names.token("evil.example.test:443") == "domain-1"
+    assert names.token(f"{SUBJECT}:443") == "asset-A:443"
+    assert set(names.mapping.values()) == {
+        *("203.0.113.44", "10.10.0.30", "evil.example.test:443", SUBJECT)
+    }
+
+
+def test_a_rule_with_nothing_to_name_does_not_get_a_token_for_it() -> None:
+    """D-003 fires on an NXDOMAIN storm with no busiest domain, and says so with an empty
+    string. A token for that would tell the reader about a domain nobody looked up."""
+    evidence = {"top_domain": "", "nxdomain_answers": 80}
+    packet, names = build(alerts=[{**poisoned_alert(), "evidence": evidence}])
+    assert packet.alerts[0].evidence["top_domain"] == ""
+    assert "" not in names.mapping.values()
 
 
 def test_the_same_value_gets_the_same_token_and_a_new_one_does_not() -> None:
@@ -358,6 +385,30 @@ def test_a_summary_this_project_wrote_still_has_its_addresses_taken_out() -> Non
     # The case number is this project's own and identifies nothing outside it.
     assert "AEG-2026-0009" in joined
     assert names.mapping["asset-A"] == SUBJECT
+
+
+@pytest.mark.parametrize(
+    ("address", "token"),
+    [
+        ("10.0.0.1", "int-1"),
+        ("203.0.113.9", "ext-1"),
+        ("fe80::1", "int-1"),
+        ("::1", "int-1"),
+        ("2001:db8::", "ext-1"),
+        ("2001:db8::5", "ext-1"),
+        ("2001:db8:0:1::", "ext-1"),
+        ("2001:0db8:0000:0000:0000:0000:0000:0001", "ext-1"),
+        ("::ffff:203.0.113.9", "ext-1"),
+    ],
+)
+def test_an_address_in_a_sentence_is_a_token_however_it_is_written(
+    address: str, token: str
+) -> None:
+    """`2001:db8::` and `::1` went out as themselves: the pattern wanted something after the
+    colons, and IPv6 has more spellings than a pattern gets right (T-3.2)."""
+    names = Pseudonymizer(subject="192.0.2.1")
+    for before, after in (("fired on src_ip ", ""), ("(", ")"), ("", ", twice"), ("on ", ".")):
+        assert names.scrub(f"{before}{address}{after}") == f"{before}{token}{after}"
 
 
 def test_the_redactor_does_not_backtrack_on_adversarial_input() -> None:

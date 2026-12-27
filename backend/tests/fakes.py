@@ -44,9 +44,10 @@ from aegisnet.domain.enums import (
     IngestStatus,
     SampleRole,
     ServiceTokenRole,
+    TimelineEntryType,
     UserRole,
 )
-from aegisnet.domain.incidents import case_number, describe_case, is_closed
+from aegisnet.domain.incidents import case_number, describe_case, is_closed, severity_rose
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
@@ -893,16 +894,35 @@ class FakeIncidentStore:
         return linked
 
     async def follow_alerts(self, now: datetime) -> int:
-        moved = 0
+        changed = 0
         for case in list(self.rows.values()):
-            seen = [alert.last_seen for alert in self._members(case.id)]
-            if is_closed(case.status) or not seen:
+            members = self._members(case.id)
+            if is_closed(case.status) or not members:
                 continue
-            end = min(max(seen), case.window_start + MAX_INCIDENT_SPAN)
-            if case.window_end < end:
-                self.rows[case.id] = replace(case, window_end=end, updated_at=now)
-                moved += 1
-        return moved
+            latest = max(alert.last_seen for alert in members)
+            end = max(case.window_end, min(latest, case.window_start + MAX_INCIDENT_SPAN))
+            current = replace(case, window_end=end)
+            known = case.severity_rationale.get("member_max")
+            if isinstance(known, int) and max(alert.severity for alert in members) > known:
+                described = describe_case(
+                    case.correlation_key, [(a.rule_id, a.severity) for a in members]
+                )
+                current = replace(
+                    current,
+                    severity=described.severity.value,
+                    severity_rationale=dict(described.severity.rationale()),
+                )
+                if current.severity != case.severity:
+                    line = NewTimelineEntry(
+                        occurred_at=now,
+                        entry_type=TimelineEntryType.observation,
+                        summary=severity_rose(case.severity, current.severity),
+                    )
+                    self._append(case.id, [line], now)
+            if current != case:
+                self.rows[case.id] = replace(current, updated_at=now)
+                changed += 1
+        return changed
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:
         return {alert_id for alert_id in alert_ids if alert_id in self.alerts}
@@ -1165,7 +1185,18 @@ class FakeAlertStore:
             if alert.dedup_key in existing:
                 stored = self.rows[existing[alert.dedup_key]]
                 if stored.last_seen < alert.last_seen:
-                    self.rows[stored.id] = replace(stored, last_seen=alert.last_seen)
+                    stored = replace(stored, last_seen=alert.last_seen)
+                if stored.event_count < alert.event_count and stored.severity <= alert.severity:
+                    stored = replace(
+                        stored,
+                        rule_version=alert.rule_version,
+                        severity=alert.severity,
+                        confidence=alert.confidence,
+                        severity_rationale=dict(alert.severity_rationale),
+                        evidence=dict(alert.evidence),
+                        event_count=alert.event_count,
+                    )
+                self.rows[stored.id] = stored
                 continue
             record = AlertRecord(
                 id=uuid4(),

@@ -205,6 +205,11 @@ def describe_case(correlation_key: str, members: Iterable[tuple[str, int]]) -> C
     )
 
 
+def severity_rose(before: int, after: int) -> str:
+    """The line a case gets when it became worse without a new alert (ADR-044)."""
+    return f"Severity rose from {before} to {after}, because one of the alerts grew"
+
+
 @dataclass(frozen=True, slots=True)
 class Window:
     """When a case's alerts happened. Grows as alerts join; never shrinks."""

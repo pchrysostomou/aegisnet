@@ -47,3 +47,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-041](ADR-041-an-answer-is-read-before-anybody-reads-it.md) | An answer is read before anybody reads it |
 | [ADR-042](ADR-042-a-session-ends-where-it-is-stored.md) | A session ends where it is stored, and an outage is not a sign-out |
 | [ADR-043](ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) | The rules are judged on what their own sensor sees |
+| [ADR-044](ADR-044-an-alert-grows-with-what-it-describes.md) | An alert grows with what it describes |

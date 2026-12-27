@@ -449,10 +449,12 @@ class AlertStore(Protocol):
         """Insert what is new by ``dedup_key`` with its sampled events and assets; returns
         how many rows were created.
 
-        An alert already stored keeps its evidence and its links, and its ``last_seen`` moves
-        on when this result saw it later. What an analyst decided about its case is respected:
-        after a closure as a false positive or as benign the alert stays as it was, and after a
-        closure as a true positive activity seen since then is raised as a new alert."""
+        An alert already stored keeps its links and its beginning. Its ``last_seen`` moves on
+        when this result saw it later, and it takes over what this result measured, severity
+        included, when that covers more events and is no milder (ADR-044). What an analyst
+        decided about its case is respected: after a closure as a false positive or as benign
+        the alert stays as it was, and after a closure as a true positive activity seen since
+        then is raised as a new alert."""
         ...
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]: ...
@@ -610,9 +612,10 @@ class IncidentStore(Protocol):
         ...
 
     async def follow_alerts(self, now: datetime) -> int:
-        """Move every open case's end on to the last time one of its alerts was seen, never
-        past the span a case may cover; returns how many cases moved. An alert that is still
-        going keeps its case current without a new alert having to say so."""
+        """Bring every open case up to its alerts; returns how many cases changed. Its end moves
+        on to the last time one of them was seen, never past the span a case may cover, and its
+        severity rises with theirs. An alert that is still going keeps its case current without
+        a new alert having to say so."""
         ...
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:

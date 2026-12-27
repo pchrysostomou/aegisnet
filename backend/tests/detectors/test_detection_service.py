@@ -81,9 +81,10 @@ class Harness:
             max_events=max_events,
         )
 
-    def scan(self, ports: int = 40, *, start: datetime = WINDOW_START) -> None:
+    def scan(self, ports: int = 40, *, start: datetime = WINDOW_START, first_port: int = 1) -> None:
         for offset in range(ports):
-            row = flow_row(start + timedelta(seconds=offset), SCANNER, "10.10.0.20", offset + 1)
+            at = start + timedelta(seconds=offset)
+            row = flow_row(at, SCANNER, "10.10.0.20", first_port + offset)
             self.events.rows[row.id] = row
 
     async def asset(self, cidr: str, criticality: int) -> None:
@@ -270,9 +271,35 @@ async def test_alert_reads_and_the_sweep_description(h: Harness) -> None:
     assert datetime.now(tz=UTC) > SWEEP_START
 
 
+async def test_an_alert_raised_at_the_first_twenty_ports_grows_with_the_scan(h: Harness) -> None:
+    """Traffic that arrives live is swept every minute, so a rule meets a scan at its beginning.
+    The alert must not go on saying that this beginning was all of it (ADR-044)."""
+    h.scan(20)
+    await h.service.sweep(SWEEP_START, SWEEP_END)
+    [met] = h.alerts.rows.values()
+    assert (met.severity, met.event_count, met.evidence["distinct_dest_ports"]) == (3, 20, 20)
+
+    h.scan(60, start=SWEEP_START + timedelta(minutes=2), first_port=21)
+    again = await h.service.sweep(SWEEP_START, SWEEP_END)
+
+    [grown] = h.alerts.rows.values()
+    assert again.alerts_created == 0 and grown.id == met.id
+    assert (grown.severity, grown.event_count, grown.evidence["distinct_dest_ports"]) == (4, 80, 80)
+    assert reproduce(grown.severity_rationale) == 4
+    assert (grown.first_seen, grown.created_at) == (met.first_seen, met.created_at)
+    assert grown.last_seen > met.last_seen
+
+    # What is deleted later, as retention does, takes nothing back.
+    for event_id in list(h.events.rows)[30:]:
+        del h.events.rows[event_id]
+    await h.service.sweep(SWEEP_START, SWEEP_END)
+    assert list(h.alerts.rows.values()) == [grown]
+
+
 async def test_a_beacon_that_lasts_all_day_is_one_alert_that_stays_current() -> None:
     """One keep-alive a minute for five hours. Version 1 of the rule raised five alerts about
-    it; now the first one says when it was last seen, and what it measured does not change."""
+    it; now the first one says when it was last seen. Every hour holds as much as the first, so
+    what it measured stays the first hour's."""
     h = Harness([BeaconingDetector()])
     for minute in range(300):
         at = WINDOW_START + timedelta(minutes=minute, seconds=7)

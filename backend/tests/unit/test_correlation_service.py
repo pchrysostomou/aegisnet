@@ -182,6 +182,25 @@ async def test_an_alert_that_is_still_going_keeps_its_case_current() -> None:
     assert case.distinct_rule_count == 2
 
 
+async def test_a_case_becomes_as_severe_as_its_alert_has_grown_and_says_so() -> None:
+    """No new alert arrives, so nothing else in the story would explain why the case moved up
+    the queue (ADR-044)."""
+    scan = stored_alert("D-001", at=T0, severity=3)
+    correlation, incidents, alert_store = service([scan])
+    await correlation.correlate(*WINDOW)
+    [opened] = incidents.rows.values()
+
+    alert_store.rows[scan.id] = replace(alert_store.rows[scan.id], severity=4, event_count=900)
+    await correlation.correlate(*WINDOW)
+    await correlation.correlate(*WINDOW)
+
+    [case] = incidents.rows.values()
+    assert (opened.severity, case.severity) == (3, 4)
+    assert case.severity_rationale["member_max"] == 4 and case.title == opened.title
+    said = [entry.summary for entry in incidents.timeline[case.id]]
+    assert said[1:] == ["Severity rose from 3 to 4, because one of the alerts grew"], "once"
+
+
 async def test_a_case_never_follows_an_alert_past_the_maximum_span() -> None:
     beacon = stored_alert("D-004", at=T0)
     correlation, incidents, alert_store = service([beacon])

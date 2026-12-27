@@ -33,8 +33,19 @@ from aegisnet.adapters.db.models import (
     IncidentTimelineEntry,
 )
 from aegisnet.domain.correlation import MAX_INCIDENT_SPAN
-from aegisnet.domain.enums import AlertStatus, IncidentAlertSource, IncidentStatus
-from aegisnet.domain.incidents import CLOSED_STATUSES, case_number, describe_case, is_closed
+from aegisnet.domain.enums import (
+    AlertStatus,
+    IncidentAlertSource,
+    IncidentStatus,
+    TimelineEntryType,
+)
+from aegisnet.domain.incidents import (
+    CLOSED_STATUSES,
+    case_number,
+    describe_case,
+    is_closed,
+    severity_rose,
+)
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
     DETAIL_TIMELINE_LIMIT,
@@ -199,33 +210,50 @@ class SqlIncidentStore:
             linked = await self._link(session, incident_id, alert_ids, source=source, now=now)
             await self._append(session, incident_id, entries, now=now)
             if linked:
-                members = await session.execute(
-                    select(DetectionRule.rule_id, Alert.severity)
-                    .join(Alert, Alert.rule_id == DetectionRule.id)
-                    .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
-                    .where(IncidentAlert.incident_id == incident_id)
-                )
-                described = describe_case(
-                    case.correlation_key, [(rule, severity) for rule, severity in members]
-                )
-                await session.execute(
-                    update(Incident)
-                    .where(Incident.id == incident_id)
-                    .values(
-                        severity=described.severity.value,
-                        severity_rationale=described.severity.rationale(),
-                        title=described.title,
-                        # A window grows and never shrinks.
-                        window_end=func.greatest(Incident.window_end, window_end),
-                        distinct_rule_count=described.severity.distinct_rules,
-                        updated_at=now,
-                    )
+                await self._describe(
+                    session, incident_id, case.correlation_key, now=now, window_end=window_end
                 )
             return linked
 
+    async def _describe(
+        self,
+        session: AsyncSession,
+        incident_id: UUID,
+        correlation_key: str,
+        *,
+        now: datetime,
+        window_end: datetime | None = None,
+    ) -> int:
+        """Title, severity and rule count from every alert the case holds; returns the severity."""
+        members = await session.execute(
+            select(DetectionRule.rule_id, Alert.severity)
+            .join(Alert, Alert.rule_id == DetectionRule.id)
+            .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+            .where(IncidentAlert.incident_id == incident_id)
+        )
+        described = describe_case(correlation_key, [(rule, level) for rule, level in members])
+        await session.execute(
+            update(Incident)
+            .where(Incident.id == incident_id)
+            .values(
+                severity=described.severity.value,
+                severity_rationale=described.severity.rationale(),
+                title=described.title,
+                # A window grows and never shrinks. PostgreSQL's greatest() ignores a NULL.
+                window_end=func.greatest(Incident.window_end, window_end),
+                distinct_rule_count=described.severity.distinct_rules,
+                updated_at=now,
+            )
+        )
+        return described.severity.value
+
     async def follow_alerts(self, now: datetime) -> int:
         latest = (
-            select(IncidentAlert.incident_id, func.max(Alert.last_seen).label("last_seen"))
+            select(
+                IncidentAlert.incident_id,
+                func.max(Alert.last_seen).label("last_seen"),
+                func.max(Alert.severity).label("severity"),
+            )
             .join(Alert, Alert.id == IncidentAlert.alert_id)
             .join(Incident, Incident.id == IncidentAlert.incident_id)
             .where(Incident.status.notin_(_CLOSED))
@@ -233,7 +261,7 @@ class SqlIncidentStore:
             .subquery()
         )
         end = func.least(latest.c.last_seen, Incident.window_start + MAX_INCIDENT_SPAN)
-        statement = (
+        moved = (
             update(Incident)
             .where(
                 Incident.id == latest.c.incident_id,
@@ -244,8 +272,25 @@ class SqlIncidentStore:
             .returning(Incident.id)
             .execution_options(synchronize_session=False)
         )
+        grown = (
+            select(Incident.id, Incident.correlation_key, Incident.severity)
+            .join(latest, latest.c.incident_id == Incident.id)
+            .where(latest.c.severity > Incident.severity_rationale["member_max"].as_integer())
+            .with_for_update(of=Incident)
+        )
         async with self._sessions() as session, session.begin():
-            return len((await session.execute(statement)).scalars().all())
+            changed = set((await session.execute(moved)).scalars().all())
+            for case in (await session.execute(grown)).all():
+                severity = await self._describe(session, case.id, case.correlation_key, now=now)
+                if severity != case.severity:
+                    line = NewTimelineEntry(
+                        occurred_at=now,
+                        entry_type=TimelineEntryType.observation,
+                        summary=severity_rose(case.severity, severity),
+                    )
+                    await self._append(session, case.id, [line], now=now)
+                changed.add(case.id)
+            return len(changed)
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:
         if not alert_ids:

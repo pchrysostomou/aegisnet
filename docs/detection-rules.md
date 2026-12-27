@@ -37,10 +37,13 @@ severity is computed from the rule's base severity, the result's signal strength
 criticality of the asset the entity resolves to (default 3 when it resolves to none). The store
 refuses keys it already holds, one `detector_runs` row is written per rule (`success`, `error` with
 the exception type, or `skipped` with the reason), and a rule that raises never stops the others.
-When a refused key was seen again later than before, the stored alert's `last_seen` moves forward,
-unless its case is closed, and the sweep changes nothing else about it. Operators trigger a sweep with
-`make run-detectors FROM= TO=` (sync, in the api image) or `POST /api/v1/detections/sweeps` (queued to the
-worker; admins only).
+When a refused key was seen again later than before, the stored alert's `last_seen` moves forward. When
+the new result covers more events and is no milder, the alert takes over its evidence, count, confidence
+and severity, and its case becomes as severe
+([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)): traffic that arrives live is swept every
+minute, so a rule meets a scan at its beginning. The alerts of a closed case stay as they were. Operators
+trigger a sweep with `make run-detectors FROM= TO=` (sync, in the api image) or
+`POST /api/v1/detections/sweeps` (queued to the worker; admins only).
 
 The worker follows every sweep it runs with correlation over the same interval, so alerts become
 cases without anybody asking ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)).
@@ -391,8 +394,8 @@ from several. The destination with the lowest jitter leads and up to three are l
   `window_start`, `window_end`. Samples: the first and last flow to the leading destination plus up
   to 18 evenly spaced ones; `event_count` covers every beaconing destination of the relationship.
 
-**One alert a day.** The alert keeps the evidence of the hour that raised it, and its `last_seen`
-moves forward while the beacon goes on. After an analyst closes its case as a false positive or as
+**One alert a day.** The alert shows the evidence of the hour that held the most connections, and its
+`last_seen` moves forward while the beacon goes on. After an analyst closes its case as a false positive or as
 benign, the relationship stays quiet for the rest of that UTC day; `BEACON_ALLOWED_DESTINATIONS` in
 `.env` settles it for good. After a closure as a true positive, later activity raises a new alert.
 

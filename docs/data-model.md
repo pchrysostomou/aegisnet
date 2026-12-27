@@ -199,7 +199,7 @@ Index: `(created_at DESC)`.
 | `severity_rationale` | jsonb | the arithmetic: `formula`, `base`, `asset_criticality`, `asset_criticality_source`, `signal_strength`, `raw`, `result` |
 | `entity_type` | enum(`asset`,`src_ip`,`dest_ip`,`domain`) | what correlation groups by |
 | `entity_value` | text | |
-| `first_seen` / `last_seen` | timestamptz | `last_seen` moves forward while later sweeps find the same key, until the alert's case is closed. Apart from `status`, nothing else about a stored alert changes |
+| `first_seen` / `last_seen` | timestamptz | `last_seen` moves forward while later sweeps find the same key, until the alert's case is closed. While it does, `evidence`, `event_count`, `confidence`, `severity`, its rationale and `rule_version` become those of the sweep that found the most ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)). Apart from `status`, nothing else about a stored alert changes |
 | `evidence` | jsonb | **derived and bounded**: counts, ports, intervals, thresholds. The ids of the events are in `alert_events` |
 | `event_count` | int ≥ 1 | every event that counted, which may be more than the saved samples |
 | `status` | enum(`open`,`correlated`,`suppressed`) | `correlated` once a case holds it |

@@ -2,7 +2,8 @@
 
 - Status: accepted; amended by
   [ADR-043](ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md): the
-  recordings are read by the project's own sensor, which changes the numbers below and not the rule
+  recordings are read by the project's own sensor, which changes the numbers below and not the rule; and by
+  [ADR-044](ADR-044-an-alert-grows-with-what-it-describes.md): a stored alert's evidence may grow
 - Date: 2026-12-26
 - Amends [ADR-018](ADR-018-detection-sweep-alert-storage-and-failure-isolation.md) (point 3: what a
   re-sweep may change), [ADR-020](ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md)

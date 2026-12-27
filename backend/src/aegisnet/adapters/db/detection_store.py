@@ -2,9 +2,10 @@
 
 All run as the runtime role. The alert insert relies on the UNIQUE ``dedup_key``: a
 re-sweep over the same window hands the store keys it already holds, and
-``ON CONFLICT DO NOTHING`` keeps the original rows, their evidence and their links. What may
-move is ``last_seen``, because D-004 tells a relationship once a day and the alert has to say
-that the beacon is still going (ADR-039).
+``ON CONFLICT DO NOTHING`` keeps the original rows and their links. What may change about them is
+``last_seen``, because D-004 tells a relationship once a day and the alert has to say that the
+beacon is still going (ADR-039), and what was measured, because a sweep that runs every minute
+meets a scan at its first twenty ports and not at its last thousand (ADR-044).
 """
 
 from __future__ import annotations
@@ -230,6 +231,19 @@ class SqlDetectorRunStore:
         return tuple(_run(row, rule_id) for row, rule_id in rows)
 
 
+def _measured(alert: NewAlert) -> dict[str, Any]:
+    """What one run of a rule measured, and how bad that is. These belong together: a severity
+    that its own rationale and evidence do not reproduce could not be explained to anybody."""
+    return {
+        "rule_version": alert.rule_version,
+        "severity": alert.severity,
+        "confidence": Decimal(str(round(alert.confidence, 2))),
+        "severity_rationale": alert.severity_rationale,
+        "evidence": alert.evidence,
+        "event_count": alert.event_count,
+    }
+
+
 async def _insert(
     session: AsyncSession, rule_id: UUID, alert: NewAlert, now: datetime
 ) -> UUID | None:
@@ -240,19 +254,14 @@ async def _insert(
             pg_insert(Alert)
             .values(
                 rule_id=rule_id,
-                rule_version=alert.rule_version,
                 dedup_key=key,
-                severity=alert.severity,
-                confidence=Decimal(str(round(alert.confidence, 2))),
-                severity_rationale=alert.severity_rationale,
                 entity_type=alert.entity_type,
                 entity_value=alert.entity_value,
                 first_seen=alert.first_seen,
                 last_seen=alert.last_seen,
-                evidence=alert.evidence,
-                event_count=alert.event_count,
                 status=AlertStatus.open,
                 created_at=now,
+                **_measured(alert),
             )
             .on_conflict_do_nothing(index_elements=["dedup_key"])
             .returning(Alert.id)
@@ -260,15 +269,16 @@ async def _insert(
         alert_id = (await session.execute(statement)).scalar_one_or_none()
         if alert_id is not None:
             return alert_id
-        key = await _seen_again(session, key, alert.last_seen)
+        key = await _seen_again(session, key, alert)
     return None
 
 
-async def _seen_again(session: AsyncSession, key: str, last_seen: datetime) -> str | None:
+async def _seen_again(session: AsyncSession, key: str, alert: NewAlert) -> str | None:
     """An alert under ``key`` is stored already. While its case is open, or it has none yet,
-    this only says the activity goes on. Once an analyst has confirmed the threat and closed
-    the case, the same activity after that moment is news: the answer is the key that raises it
-    again. A case closed as a false positive or as benign has been judged and stays quiet."""
+    the activity goes on and the stored alert grows with it. Once an analyst has confirmed the
+    threat and closed the case, the same activity after that moment is news: the answer is the
+    key that raises it again. A case closed as a false positive or as benign has been judged and
+    stays quiet."""
     stored = (
         await session.execute(
             select(Incident.case_number, Incident.status, Incident.closed_at)
@@ -281,11 +291,21 @@ async def _seen_again(session: AsyncSession, key: str, last_seen: datetime) -> s
     if stored is None or stored.closed_at is None:
         await session.execute(
             update(Alert)
-            .where(Alert.dedup_key == key, Alert.last_seen < last_seen)
-            .values(last_seen=last_seen)
+            .where(Alert.dedup_key == key, Alert.last_seen < alert.last_seen)
+            .values(last_seen=alert.last_seen)
+        )
+        # The conditions are in the statement, so of two sweeps at once the larger finding stays.
+        await session.execute(
+            update(Alert)
+            .where(
+                Alert.dedup_key == key,
+                Alert.event_count < alert.event_count,
+                Alert.severity <= alert.severity,
+            )
+            .values(**_measured(alert))
         )
         return None
-    if stored.status is IncidentStatus.closed_true_positive and stored.closed_at < last_seen:
+    if stored.status is IncidentStatus.closed_true_positive and stored.closed_at < alert.last_seen:
         return f"{key}:after={stored.case_number}"
     return None
 

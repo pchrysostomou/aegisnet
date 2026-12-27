@@ -108,6 +108,10 @@ All nine conditions were met. The evidence for each one is in the
 - **More than half of real malware goes unnoticed.** No rule names 28 of the 54 infected computers above.
   Sixteen of them never called one place ten times within an hour, and the other twelve did so without a
   rhythm.
+- **It has not run on a live network of somebody's own.** The closest it came is a rehearsal: a day of a real
+  house and two attacks, recorded, went out packet by packet at their own pace to a sensor that listened live
+  ([evaluation](evaluation.md#a-rehearsal-of-a-live-network-2026-12-27)). The [guide](live-sensor.md) is for whoever
+  wants to be the first.
 - **D-002 and D-005 have never met a real attack.** The failed logins and the unusual volumes that they have seen
   were written by this project or scripted in its lab.
 - **Synthetic data shows that a rule matches its specification**, not that the specification

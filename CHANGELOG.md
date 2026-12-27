@@ -81,6 +81,10 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   days of benign traffic that takes 160 alerts to 21. After a case is closed as a true positive,
   later activity raises a new alert; after a closure as benign or as a false positive it stays
   quiet for the rest of the day.
+- An alert grows with what it describes (ADR-044). Traffic that arrives live is swept every minute, so a rule
+  meets a scan at its first twenty ports, and the alert went on saying "twenty" at the severity of twenty.
+  It now takes over what a later sweep measured, as long as that is more, and an open case becomes as severe
+  as its alerts have become and says so in its timeline.
 - An interval that holds more than 200,000 events is swept in halves, down to single hours, and the rules
   find in the halves what they would have found in the whole. Until now every rule skipped it, and the day
   of two busy sensors was enough for that.

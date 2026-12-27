@@ -19,7 +19,9 @@ Conventions, the error envelope, sign-in and rate limits are those of
   "event_count": 40, "status": "open", "dedup_key": "D-001:src_ip=10.10.0.99:2026-09-01T10:00:00+00:00",
   "created_at": "…" } ], "next_cursor": null }
 ```
-Evidence is derived and bounded by construction (ADR-017), which is why viewers may read it.
+Evidence is derived and bounded by construction (ADR-017), which is why viewers may read it. Until the case of
+an alert is closed, a later sweep that finds more of the same makes `evidence`, `event_count`, `confidence`,
+`severity` and its rationale grow (ADR-044).
 
 **`GET /api/v1/alerts/{id}`** — `alerts.read` · the alert plus
 

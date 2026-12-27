@@ -182,6 +182,66 @@ async def test_an_alert_seen_again_moves_on_without_becoming_a_second_one(sessio
     assert replace(stored, last_seen=first.last_seen) == first, "nothing else about it changed"
 
 
+def _grown(count: int, severity: int) -> NewAlert:
+    return replace(
+        _alert("D-001", 0, severity),
+        event_count=count,
+        evidence={"flows": count},
+        severity_rationale={"result": severity, "count": count},
+    )
+
+
+async def test_an_alert_takes_over_what_a_later_sweep_measured_and_never_shrinks(sessions) -> None:  # type: ignore[no-untyped-def]
+    """Swept every minute, a scan is met at its first twenty ports (ADR-044). Several sweeps may
+    see it at the same moment, each as far as it had come, and may finish in any order."""
+    alerts = SqlAlertStore(sessions)
+    assert await alerts.create_many([_grown(20, 3)], NOW) == 1
+    [met] = await _stored(sessions)
+
+    finds = [_grown(count, 3 if count < 60 else 4) for count in (45, 900, 30, 60, 500)]
+    assert await asyncio.gather(*(alerts.create_many([find], NOW) for find in finds)) == [0] * 5
+
+    [stored] = await _stored(sessions)
+    assert (stored.event_count, stored.severity, stored.evidence) == (900, 4, {"flows": 900})
+    assert stored.severity_rationale == {"result": 4, "count": 900}
+    assert (stored.id, stored.first_seen, stored.created_at) == (
+        met.id,
+        met.first_seen,
+        met.created_at,
+    )
+
+    # More events that amount to less are not the better description.
+    assert await alerts.create_many([_grown(901, 3)], NOW) == 0
+    assert await _stored(sessions) == [stored]
+
+
+async def test_an_open_case_is_as_severe_as_its_alert_has_become(sessions) -> None:  # type: ignore[no-untyped-def]
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+
+    await alerts.create_many([_grown(900, 4)], NOW)
+    assert await incidents.follow_alerts(NOW) == 1
+    assert await incidents.follow_alerts(NOW) == 0, "nothing grew since, so nothing is written"
+
+    [case] = await _cases(sessions)
+    assert (case.severity, case.severity_rationale["member_max"]) == (4, 4)
+    detail = await incidents.get(case.id)
+    assert detail is not None
+    assert [(entry.entry_type, entry.alert_id is None) for entry in detail.timeline] == [
+        (TimelineEntryType.alert_fired, False),
+        (TimelineEntryType.observation, True),
+    ]
+
+    # Judged as it was: neither the alert nor its case moves after the closure.
+    await _close(sessions, case, IncidentStatus.closed_benign, NOW)
+    before = (await _stored(sessions), await _cases(sessions))
+    await alerts.create_many([_grown(5000, 5)], NOW)
+    assert await incidents.follow_alerts(NOW) == 0
+    assert (await _stored(sessions), await _cases(sessions)) == before
+
+
 async def test_the_open_case_follows_its_alert_and_takes_what_happens_next(sessions) -> None:  # type: ignore[no-untyped-def]
     alerts = SqlAlertStore(sessions)
     correlation = CorrelationService(SqlIncidentStore(sessions), alerts, clock=lambda: NOW)

@@ -52,6 +52,7 @@ from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
     DETAIL_TIMELINE_LIMIT,
+    OPEN_BATCH,
     AlertDetail,
     AlertFilter,
     AlertRecord,
@@ -123,11 +124,28 @@ class FakeIngestStore:
             "counts": BatchCounts(),
             "started_at": started_at,
             "finished_at": None,
+            "updated_at": started_at,
         }
         return batch_id
 
-    async def mark_normalizing(self, batch_id: UUID) -> None:
-        self.batches[batch_id]["status"] = IngestStatus.normalizing
+    async def mark_normalizing(self, batch_id: UUID, now: datetime) -> None:
+        self.batches[batch_id].update(status=IngestStatus.normalizing, updated_at=now)
+
+    async def abandon_batch(self, batch_id: UUID, now: datetime) -> bool:
+        batch = self.batches.get(batch_id)
+        if batch is None or batch["status"] not in OPEN_BATCH:
+            return False
+        batch.update(status=IngestStatus.failed, finished_at=now, updated_at=now)
+        return True
+
+    async def idle_batches(self, since: datetime) -> list[UUID]:
+        idle = []
+        for batch_id, batch in self.batches.items():
+            touched = batch["updated_at"]
+            assert isinstance(touched, datetime)
+            if batch["status"] in OPEN_BATCH and touched <= since:
+                idle.append(batch_id)
+        return idle
 
     async def store_events(
         self, batch_id: UUID, events: Sequence[NormalizedEvent], ingested_at: datetime
@@ -155,7 +173,9 @@ class FakeIngestStore:
     async def finish_batch(
         self, batch_id: UUID, status: IngestStatus, counts: BatchCounts, finished_at: datetime
     ) -> None:
-        self.batches[batch_id].update(status=status, counts=counts, finished_at=finished_at)
+        self.batches[batch_id].update(
+            status=status, counts=counts, finished_at=finished_at, updated_at=finished_at
+        )
 
     async def list_batches(self, query: BatchFilter) -> Page[BatchSummary]:
         summaries = [await self.get_batch(batch_id) for batch_id in self.batches]

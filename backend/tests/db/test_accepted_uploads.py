@@ -76,6 +76,7 @@ async def _accept(spool: Spool, ingest: IngestService) -> tuple[UUID, str]:
         ("SELECT pg_terminate_backend(pg_backend_pid())", False),
         ("SELECT pg_sleep(30)", False),  # the statement timeout ends it
         ("SELECT * FROM a_table_of_another_version", False),
+        ("SELECT 'a label of another version'::event_type", False),
     ],
 )
 async def test_a_value_that_is_refused_is_told_from_every_other_error(

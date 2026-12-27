@@ -10,22 +10,17 @@ every few minutes :meth:`UploadService.overdue` finds it there.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
 
 from aegisnet.adapters.db.engine import sqlstate_of
 from aegisnet.adapters.files.spool import Spool, SpoolBusyError, UnknownSpoolError
-from aegisnet.domain.enums import IngestStatus
-from aegisnet.domain.pagination import MAX_LIMIT
-from aegisnet.domain.ports import BatchFilter, BatchSummary, ImportedBatch
+from aegisnet.domain.ports import BatchSummary, ImportedBatch
 from aegisnet.logging import get_logger
 from aegisnet.services.ingest_service import IngestService, lines_at_fault, utc_now
 from aegisnet.services.schedule import UNCLAIMED_AFTER, UPLOAD_PATIENCE, is_overdue
 
 logger = get_logger(__name__)
-
-OPEN = (IngestStatus.received, IngestStatus.normalizing)
 
 
 class UploadService:
@@ -50,10 +45,8 @@ class UploadService:
         except SpoolBusyError:
             logger.info("upload_in_other_hands", extra={"batch_id": str(batch_id)})
         except UnknownSpoolError:
-            batch = await self._ingest.get_batch(batch_id)
-            if batch is not None and batch.status in OPEN:
+            if await self._ingest.abandon(batch_id):
                 logger.error("upload_missing", extra={"batch_id": str(batch_id)})
-                await self._ingest.abandon(batch_id)
         return None
 
     async def _import(self, batch_id: UUID, name: str) -> ImportedBatch:
@@ -91,14 +84,9 @@ class UploadService:
         return found
 
     async def close_forgotten(self) -> list[UUID]:
-        """Close the batches that have been open for a day and have no file to be finished from.
-        Whoever opened them was stopped, or lost the database before it could say how it ended.
-        No import takes that long, and one that begins late opens its batch again."""
-        old = BatchFilter(time_to=self._clock() - UNCLAIMED_AFTER, limit=MAX_LIMIT)
-        closed = []
-        for status in OPEN:
-            for batch in (await self._ingest.list_batches(replace(old, status=status))).items:
-                if not self._spool.holds(batch.batch_id):
-                    await self._ingest.abandon(batch.batch_id)
-                    closed.append(batch.batch_id)
-        return closed
+        """Close the batches that nobody has touched for a day and that have no file to be
+        finished from. Whoever had them in hand was stopped, or lost the database before it could
+        say how it ended."""
+        idle = await self._ingest.idle_batches(self._clock() - UNCLAIMED_AFTER)
+        lost = [batch_id for batch_id in idle if not self._spool.holds(batch_id)]
+        return [batch_id for batch_id in lost if await self._ingest.abandon(batch_id)]

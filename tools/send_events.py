@@ -41,7 +41,7 @@ from typing import BinaryIO, NamedTuple, cast
 
 UPLOAD_BYTES = 2 * 1024 * 1024
 """An upload may hold 50 MiB and 200,000 lines, but AegisNet waits two minutes for it. This much
-arrives in half of that over a line that carries a quarter of a megabit a second."""
+takes little more than one over a line that carries a quarter of a megabit a second."""
 ABOUT_THE_SENSOR = (b'"event_type":"stats"', b'"event_type":"engine"')
 """Records of the sensor's own health. AegisNet would keep each one as a rejected line."""
 LONGEST_PAUSE = 60.0

@@ -18,7 +18,7 @@ batch and is also the reference for the timestamp sanity window (T-1.7).
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -119,10 +119,13 @@ class IngestService:
         """Create the batch row ahead of processing, e.g. before enqueueing async work."""
         return await self._store.open_batch(provenance, self._clock(), batch_id)
 
-    async def abandon(self, batch_id: UUID) -> None:
-        """Close a batch that no worker will be told about, so that it does not look as if it
-        were still waiting for one."""
-        await self._store.finish_batch(batch_id, IngestStatus.failed, BatchCounts(), self._clock())
+    async def abandon(self, batch_id: UUID) -> bool:
+        """Close a batch that nobody will finish, so that it does not look as if it were still
+        waiting for a worker. One that is finished stays as it is, and the answer is False."""
+        return await self._store.abandon_batch(batch_id, self._clock())
+
+    async def idle_batches(self, since: datetime) -> Sequence[UUID]:
+        return await self._store.idle_batches(since)
 
     async def get_batch(self, batch_id: UUID) -> BatchSummary | None:
         return await self._store.get_batch(batch_id)
@@ -168,7 +171,7 @@ class IngestService:
             if source is SourceType.suricata_eve
             else ZeekReader(source, label, self._limits.parse)
         )
-        await self._store.mark_normalizing(batch_id)
+        await self._store.mark_normalizing(batch_id, started_at)
 
         progress = _Progress()
         status = IngestStatus.complete

@@ -276,7 +276,7 @@ async def test_a_batch_that_nobody_can_finish_is_closed_after_a_day(tmp_path: Pa
     lost, name = await site.accept()
     site.spool.remove(name)
     cut_off = await site.ingest.open_batch(SENSOR)
-    await site.store.mark_normalizing(cut_off)
+    await site.store.mark_normalizing(cut_off, site.now)
     late, _ = await site.accept()
     site.now += timedelta(hours=23)
     young = await site.ingest.open_batch(SENSOR)
@@ -287,3 +287,24 @@ async def test_a_batch_that_nobody_can_finish_is_closed_after_a_day(tmp_path: Pa
     assert site.status(lost) is site.status(cut_off) is IngestStatus.failed
     assert site.status(late) is site.status(young) is IngestStatus.received
     assert await site.uploads.close_forgotten() == []
+
+
+async def test_an_import_that_begins_or_ends_meanwhile_is_not_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker does two things at once. An import that had waited for days can be running
+    while the other thread looks for forgotten ones, or can end and remove its file just before
+    that one looks for it."""
+    site = Site(tmp_path, FakeIngestStore())
+    running, ending = [await site.ingest.open_batch(SENSOR) for _ in range(2)]
+    site.now += timedelta(days=2)
+    await site.store.mark_normalizing(running, site.now)
+
+    def ends_and_removes_its_file(batch_id: UUID) -> bool:
+        site.store.batches[batch_id]["status"] = IngestStatus.complete
+        return False
+
+    monkeypatch.setattr(site.spool, "holds", ends_and_removes_its_file)
+    assert await site.uploads.close_forgotten() == []
+    assert site.status(running) is IngestStatus.normalizing
+    assert site.status(ending) is IngestStatus.complete

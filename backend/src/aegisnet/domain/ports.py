@@ -105,6 +105,10 @@ class RejectedLine:
     reject: Reject
 
 
+OPEN_BATCH: Final = (IngestStatus.received, IngestStatus.normalizing)
+"""A batch that somebody still has to finish."""
+
+
 class IngestStore(Protocol):
     """Persistence for one ingest batch. Every method is one short transaction."""
 
@@ -112,7 +116,7 @@ class IngestStore(Protocol):
         self, provenance: BatchProvenance, started_at: datetime, batch_id: UUID | None = None
     ) -> UUID: ...
 
-    async def mark_normalizing(self, batch_id: UUID) -> None: ...
+    async def mark_normalizing(self, batch_id: UUID, now: datetime) -> None: ...
 
     async def store_events(
         self, batch_id: UUID, events: Sequence[NormalizedEvent], ingested_at: datetime
@@ -131,6 +135,15 @@ class IngestStore(Protocol):
     async def finish_batch(
         self, batch_id: UUID, status: IngestStatus, counts: BatchCounts, finished_at: datetime
     ) -> None: ...
+
+    async def abandon_batch(self, batch_id: UUID, now: datetime) -> bool:
+        """Mark a batch as failed if it is still open. Whether it was is asked in the statement
+        itself, because somebody may be finishing it at this moment."""
+        ...
+
+    async def idle_batches(self, since: datetime) -> Sequence[UUID]:
+        """The open batches that nobody has begun or gone on with after ``since``."""
+        ...
 
     async def get_batch(self, batch_id: UUID) -> BatchSummary | None: ...
 

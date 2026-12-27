@@ -21,6 +21,7 @@ from aegisnet.domain.enums import IngestStatus, RejectReason
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.pagination import decode_int, decode_time_id, encode_int, encode_time_id
 from aegisnet.domain.ports import (
+    OPEN_BATCH,
     BatchCounts,
     BatchFilter,
     BatchProvenance,
@@ -93,12 +94,12 @@ class SqlIngestStore:
             opened: UUID = (await session.execute(statement)).scalar_one()
             return opened
 
-    async def mark_normalizing(self, batch_id: UUID) -> None:
+    async def mark_normalizing(self, batch_id: UUID, now: datetime) -> None:
         async with self._sessions() as session, session.begin():
             await session.execute(
                 update(IngestBatch)
                 .where(IngestBatch.id == batch_id)
-                .values(status=IngestStatus.normalizing)
+                .values(status=IngestStatus.normalizing, updated_at=now)
             )
 
     async def store_events(
@@ -166,6 +167,23 @@ class SqlIngestStore:
                     updated_at=finished_at,
                 )
             )
+
+    async def abandon_batch(self, batch_id: UUID, now: datetime) -> bool:
+        statement = (
+            update(IngestBatch)
+            .where(IngestBatch.id == batch_id, IngestBatch.status.in_(OPEN_BATCH))
+            .values(status=IngestStatus.failed, finished_at=now, updated_at=now)
+            .returning(IngestBatch.id)
+        )
+        async with self._sessions() as session, session.begin():
+            return (await session.execute(statement)).scalar_one_or_none() is not None
+
+    async def idle_batches(self, since: datetime) -> Sequence[UUID]:
+        statement = select(IngestBatch.id).where(
+            IngestBatch.status.in_(OPEN_BATCH), IngestBatch.updated_at <= since
+        )
+        async with self._sessions() as session:
+            return (await session.execute(statement)).scalars().all()
 
     @staticmethod
     def _summary(row: IngestBatch) -> BatchSummary:

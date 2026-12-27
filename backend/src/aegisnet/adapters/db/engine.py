@@ -52,11 +52,18 @@ TAKES_NO_SUCH_VALUE: Final = ("22", "23")
 character that a text may not have, a row that breaks a constraint."""
 
 
+KNOWS_NO_SUCH_LABEL: Final = "22P02"
+"""The one of them that is not about the file. The labels of the enumerations come from the models,
+so tables that do not know one are of another version. PostgreSQL says the same of a text that is
+no JSON, and the reader rejects every line that would become one."""
+
+
 def value_refused(error: BaseException) -> bool:
     """Whether PostgreSQL would refuse the same thing again. Everything else that it says is about
     itself: it is stopping, its disk is full, its password was changed, its tables are of another
     version. All of that passes, and the same work succeeds afterwards."""
-    return (sqlstate_of(error) or "").startswith(TAKES_NO_SUCH_VALUE)
+    state = sqlstate_of(error) or ""
+    return state.startswith(TAKES_NO_SUCH_VALUE) and state != KNOWS_NO_SUCH_LABEL
 
 
 NOT_MIGRATED: Final = frozenset({"42P01", "42703", "42704"})

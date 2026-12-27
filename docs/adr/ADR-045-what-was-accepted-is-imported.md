@@ -47,8 +47,9 @@ sweeps of a day each.
 3. **Every five minutes `resume_uploads` tells the worker again of what is still there.** An upload is left
    alone for five minutes, and after that the wait doubles every time, up to an hour. Should one ever bring the
    database down, it does so more and more rarely instead of every five minutes. A file without a batch belongs to
-   a request that ended before it was accepted, and is removed after a day. A batch that has been open for a day
-   without a file belongs to one that was cut off before it could say how it ended, and is closed as `failed`.
+   a request that ended before it was accepted, and is removed after a day. A batch without a file that nobody has
+   touched for a day belongs to one that was cut off before it could say how it ended, and is closed as `failed`,
+   unless somebody finishes it at that moment.
 4. **One worker at a time.** The file is locked while it is imported. A message that comes twice finds it taken
    or gone, and ends quietly. The lock ends with the process that holds it.
 5. **A batch that was read twice says what one reading would have said.** What its first attempt had stored
@@ -69,7 +70,7 @@ compresses, looks and restarts in eighty random orders, and what arrives has to 
 
 - What a sensor hands over survives a restart of the database, of Redis, of the worker, or of all of them. It
   is imported at most ten minutes after everything is back, and swept then. After hours in which the database
-  was there and refused, because its disk was full for example, it can take an hour.
+  was there and refused, because its disk was full for example, it can take about an hour.
 - A mistake of our own that breaks every import no longer destroys what was sent meanwhile. The files wait for the
   version that corrects it, and the space they take grows until then.
 - A sweep that waits in Redis when Redis is restarted is still lost. The scheduled sweep of the last hour or

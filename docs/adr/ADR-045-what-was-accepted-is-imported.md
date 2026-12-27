@@ -22,6 +22,11 @@ nothing:
 
 Neither needs an accident. An update replaces the containers, and a machine is restarted now and then.
 
+The first answer to this kept the file when the error said that the connection was lost, and removed it for
+everything else. A second review filled the disk of the database for one minute while a sensor was sending:
+12,100 of 20,000 accepted lines were gone. A password that was changed, tables of an older version and a
+statement that took too long did the same.
+
 The sender had a gap of the same kind on its side. It kept its place in the open file and nowhere else. When it was
 restarted after the log had been rotated, or when the log was rotated more than once while AegisNet was away, it
 went on with the current file, and the end of the older ones was never sent.
@@ -34,14 +39,16 @@ sweeps of a day each.
 ## Decision
 
 1. **The file in the spool says what is still owed.** It is removed when its batch is finished and the sweeps
-   are queued, or when the import failed in a way that the same lines would repeat. When the database went
-   away it stays, and its batch stays open.
+   are queued, or when its own lines are the reason that it cannot be imported: there are too many of them, or
+   PostgreSQL does not take a value that is in one. Whatever else goes wrong, the file stays and its batch stays
+   open. What can be wrong with a file is a short list, and what can be wrong with everything around it is not.
 2. **A batch has the id that is its file's name,** so the file alone is enough to find out what it belongs to.
    The name is still made up before the first byte of the body is read.
 3. **Every five minutes `resume_uploads` tells the worker again of what is still there.** An upload is left
-   alone for five minutes, and after that the wait doubles every time. Should one ever bring the database
-   down, it does so more and more rarely instead of every five minutes. A file without a batch belongs to a
-   request that ended before it was accepted, and is removed after a day.
+   alone for five minutes, and after that the wait doubles every time, up to an hour. Should one ever bring the
+   database down, it does so more and more rarely instead of every five minutes. A file without a batch belongs to
+   a request that ended before it was accepted, and is removed after a day. A batch that has been open for a day
+   without a file belongs to one that was cut off before it could say how it ended, and is closed as `failed`.
 4. **One worker at a time.** The file is locked while it is imported. A message that comes twice finds it taken
    or gone, and ends quietly. The lock ends with the process that holds it.
 5. **A batch that was read twice says what one reading would have said.** What its first attempt had stored
@@ -54,13 +61,17 @@ sweeps of a day each.
    now, sends the rest of it, and then every newer one in order.
 
 `backend/tests/db/test_accepted_uploads.py` ends the connection of a running import in a real PostgreSQL and
-compares the batch with one that was never disturbed. `backend/tests/unit/test_send_events.py` writes, rotates,
+compares the batch with one that was never disturbed. With the disk full for a minute, all 20,000 lines are in
+the database ten minutes later. `backend/tests/unit/test_send_events.py` writes, rotates,
 compresses, looks and restarts in eighty random orders, and what arrives has to be what was written.
 
 ## Consequences
 
 - What a sensor hands over survives a restart of the database, of Redis, of the worker, or of all of them. It
-  is imported at most ten minutes after everything is back, and swept then.
+  is imported at most ten minutes after everything is back, and swept then. After hours in which the database
+  was there and refused, because its disk was full for example, it can take an hour.
+- A mistake of our own that breaks every import no longer destroys what was sent meanwhile. The files wait for the
+  version that corrects it, and the space they take grows until then.
 - A sweep that waits in Redis when Redis is restarted is still lost. The scheduled sweep of the last hour or
   two, every ten minutes, makes up for it on a live network. For an old file `make run-detectors` does.
 - The import of a registered dataset is not tried again. Its file stays in `samples/`, and whoever asked for it

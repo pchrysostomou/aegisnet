@@ -164,6 +164,8 @@ class FakeIngestStore:
             rows = [s for s in rows if s.status is query.status]
         if query.source_label is not None:
             rows = [s for s in rows if s.source_label == query.source_label]
+        if query.time_to is not None:
+            rows = [s for s in rows if s.started_at <= query.time_to]
         rows.sort(key=lambda s: (s.started_at, s.batch_id), reverse=True)
         return Page(items=tuple(rows[: query.limit]), next_cursor=None)
 

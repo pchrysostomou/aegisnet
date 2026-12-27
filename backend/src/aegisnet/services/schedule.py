@@ -26,6 +26,8 @@ from aegisnet.services.detection_service import HOUR_SECONDS, SweepError, valida
 RESUME_CRON: Final = "*/5 * * * *"
 UPLOAD_PATIENCE: Final = timedelta(minutes=5)
 """How long an accepted upload is left to the worker before it is handed over a second time."""
+LONGEST_WAIT: Final = timedelta(hours=1)
+"""The most that it then waits for another try, however often it has failed."""
 UNCLAIMED_AFTER: Final = timedelta(days=1)
 """How long a file without a batch may lie in the spool: its request was never answered."""
 
@@ -50,8 +52,9 @@ def baseline_cron(hour: int) -> str:
 
 def is_overdue(accepted: datetime, handed_over: datetime, now: datetime) -> bool:
     """Whether an upload has waited long enough to be handed to the worker again. The wait doubles
-    with every time, so one that brings the database down does not do it every five minutes."""
-    return now - handed_over >= max(UPLOAD_PATIENCE, handed_over - accepted)
+    with every time, so one that brings the database down does not do it every five minutes, and
+    ends at an hour, so that a disk with room again is noticed."""
+    return now - handed_over >= min(max(UPLOAD_PATIENCE, handed_over - accepted), LONGEST_WAIT)
 
 
 def scheduled_interval(

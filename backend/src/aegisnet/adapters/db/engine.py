@@ -37,18 +37,18 @@ TAKES_NOBODY: Final = ("08", "53300", "57P03")
 connection is taken, or it is starting or stopping. A wrong password is not one of them."""
 
 
-WENT_AWAY: Final = ("08", "53300", "57P")
-"""The same for a statement on a connection that had been open: the server is stopping, has crashed,
-or somebody ended the connection."""
+TAKES_NO_SUCH_VALUE: Final = ("22", "23")
+"""How the SQLSTATE begins when what was to be stored is at fault: a number that does not fit, a
+character that a text may not have, a row that breaks a constraint."""
 
 
-def connection_lost(error: BaseException) -> bool:
-    """Whether the database went away, so that the same work can succeed once it is back."""
-    if isinstance(error, DatabaseUnreachableError) or getattr(
-        error, "connection_invalidated", False
-    ):
-        return True
-    return str(getattr(getattr(error, "orig", None), "sqlstate", None)).startswith(WENT_AWAY)
+def value_refused(error: BaseException) -> bool:
+    """Whether PostgreSQL would refuse the same thing again. Everything else that it says is about
+    itself: it is stopping, its disk is full, its password was changed, its tables are of another
+    version. All of that passes, and the same work succeeds afterwards."""
+    return str(getattr(getattr(error, "orig", None), "sqlstate", None)).startswith(
+        TAKES_NO_SUCH_VALUE
+    )
 
 
 NOT_MIGRATED: Final = frozenset({"42P01", "42703", "42704"})

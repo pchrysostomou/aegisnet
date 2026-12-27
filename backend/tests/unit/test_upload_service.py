@@ -9,13 +9,18 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from aegisnet.adapters.db.engine import DatabaseUnreachableError
 from aegisnet.adapters.files.spool import Spool, UnknownSpoolError
 from aegisnet.domain.enums import IngestMethod, IngestStatus, SourceType
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.ports import BatchCounts, BatchProvenance, ImportedBatch
-from aegisnet.services.ingest_service import IngestService, limits_from_settings
+from aegisnet.services.ingest_service import (
+    IngestLimitExceededError,
+    IngestService,
+    limits_from_settings,
+)
 from aegisnet.services.upload_service import UploadService
 from tests.conftest import REPO_ROOT, make_settings
 from tests.fakes import FakeIngestStore
@@ -53,16 +58,36 @@ class Interrupted(FakeIngestStore):
         await super().finish_batch(*args)  # type: ignore[arg-type]
 
 
+class Refusing(FakeIngestStore):
+    """The database refuses every line with ``error``, until that is taken away."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error: Exception | None = error
+
+    async def store_events(
+        self, batch_id: UUID, events: list[NormalizedEvent], ingested_at: datetime
+    ) -> int:
+        if self.error is not None:
+            raise self.error
+        return await super().store_events(batch_id, events, ingested_at)
+
+
+def refusal(sqlstate: str) -> DBAPIError:
+    said = Exception("what PostgreSQL said")
+    said.sqlstate = sqlstate  # type: ignore[attr-defined]
+    return DBAPIError("INSERT INTO events ...", {}, said)
+
+
 class Site:
     """One spool, one store, and the list of what the worker did after each import."""
 
-    def __init__(self, tmp_path: Path, store: FakeIngestStore) -> None:
+    def __init__(self, tmp_path: Path, store: FakeIngestStore, **settings: object) -> None:
         self.now = NOW
         self.store = store
         self.spool = Spool(tmp_path / "spool")
-        ingest = IngestService(
-            store, limits_from_settings(make_settings()), clock=lambda: self.now, chunk_size=4
-        )
+        limits = limits_from_settings(make_settings(**settings))
+        ingest = IngestService(store, limits, clock=lambda: self.now, chunk_size=4)
         self.ingest = ingest
         self.uploads = UploadService(self.spool, ingest, clock=lambda: self.now)
         self.followed_by: list[ImportedBatch] = []
@@ -146,14 +171,53 @@ async def test_the_file_waits_until_the_sweeps_are_queued(tmp_path: Path) -> Non
     assert site.waiting() == []
 
 
-async def test_what_would_fail_the_same_way_again_is_not_kept(tmp_path: Path) -> None:
-    store = FakeIngestStore()
-    store.fail_on_store = True
-    site = Site(tmp_path, store)
+@pytest.mark.parametrize("sqlstate", ["22003", "22021", "23514"])
+async def test_a_file_that_is_itself_at_fault_is_not_kept(tmp_path: Path, sqlstate: str) -> None:
+    """A number that does not fit, a character that a text may not have, a constraint. Reading a
+    line should have caught all three, and the same line would fail the same way again."""
+    site = Site(tmp_path, Refusing(refusal(sqlstate)))
     batch_id, name = await site.accept()
-    with pytest.raises(RuntimeError, match="storage unavailable"):
+    with pytest.raises(DBAPIError):
         await site.uploads.finish(batch_id, name, site.then)
     assert site.status(batch_id) is IngestStatus.failed and site.waiting() == []
+
+
+async def test_a_file_with_too_many_lines_is_not_kept(tmp_path: Path) -> None:
+    site = Site(tmp_path, FakeIngestStore(), ingest_max_lines=11)
+    batch_id, name = await site.accept()
+    with pytest.raises(IngestLimitExceededError):
+        await site.uploads.finish(batch_id, name, site.then)
+    assert site.status(batch_id) is IngestStatus.failed and site.waiting() == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(refusal("53100"), id="its disk is full"),
+        pytest.param(refusal("53200"), id="it is out of memory"),
+        pytest.param(refusal("28P01"), id="its password was changed"),
+        pytest.param(refusal("42703"), id="its tables are of another version"),
+        pytest.param(refusal("57014"), id="something else kept it waiting for too long"),
+        pytest.param(refusal("40P01"), id="a deadlock"),
+        pytest.param(RuntimeError("a mistake of our own"), id="a mistake of our own"),
+    ],
+)
+async def test_whatever_else_stops_an_import_leaves_the_file(
+    tmp_path: Path, error: Exception
+) -> None:
+    """It is the only copy, and none of these is about what is in it."""
+    store = Refusing(error)
+    site = Site(tmp_path, store)
+    batch_id, name = await site.accept()
+    with pytest.raises(type(error)):
+        await site.uploads.finish(batch_id, name, site.then)
+    assert site.status(batch_id) is IngestStatus.normalizing and site.waiting() == [name]
+
+    store.error = None
+    site.now += timedelta(minutes=5)
+    [(batch, again)] = await site.uploads.overdue()
+    done = await site.uploads.finish(batch.batch_id, again, site.then)
+    assert done is not None and done.counts == WHOLE and site.waiting() == []
 
 
 async def test_a_second_message_changes_nothing(tmp_path: Path) -> None:
@@ -201,3 +265,23 @@ async def test_a_file_that_no_batch_claims_is_removed_after_a_day(tmp_path: Path
     assert await site.uploads.overdue() == [] and site.waiting() == []
     with pytest.raises(UnknownSpoolError):
         site.spool.open(name)
+
+
+async def test_a_batch_that_nobody_can_finish_is_closed_after_a_day(tmp_path: Path) -> None:
+    """The database went away between opening it and saying that it was not accepted, so nobody
+    could close it. One that still has its file is only late."""
+    site = Site(tmp_path, FakeIngestStore())
+    lost, name = await site.accept()
+    site.spool.remove(name)
+    cut_off = await site.ingest.open_batch(SENSOR)
+    await site.store.mark_normalizing(cut_off)
+    late, _ = await site.accept()
+    site.now += timedelta(hours=23)
+    young = await site.ingest.open_batch(SENSOR)
+    assert await site.uploads.close_forgotten() == []
+
+    site.now += timedelta(hours=1)
+    assert set(await site.uploads.close_forgotten()) == {lost, cut_off}
+    assert site.status(lost) is site.status(cut_off) is IngestStatus.failed
+    assert site.status(late) is site.status(young) is IngestStatus.received
+    assert await site.uploads.close_forgotten() == []

@@ -203,7 +203,8 @@ What an upload can count on:
 
 - **After `202` it is imported.** The file is on the disk by then and stays there until its batch is finished.
   When the database or the queue goes away in between, the batch stays open and is taken up again within ten
-  minutes of their return (ADR-045).
+  minutes of their return. When the database is there and refuses, because its disk is full for example, it is
+  tried again at least once an hour. Only a file that is itself at fault makes its batch `failed` (ADR-045).
 - **Sending a file again is safe.** Nothing new is stored, and every line that was accepted the first
   time counts as a `duplicate`.
 - **A bad line costs only itself.** It is kept as a reject with its line number, a reason and an excerpt

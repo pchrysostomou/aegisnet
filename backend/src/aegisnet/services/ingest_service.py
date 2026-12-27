@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Final
 from uuid import UUID
 
-from aegisnet.adapters.db.engine import connection_lost
+from aegisnet.adapters.db.engine import value_refused
 from aegisnet.adapters.files.ndjson import read_lines
 from aegisnet.adapters.files.registry import (
     RegistryError,
@@ -71,6 +71,11 @@ class IngestLimitExceededError(Exception):
 
 class BatchNotFoundError(Exception):
     pass
+
+
+def lines_at_fault(error: BaseException) -> bool:
+    """Whether an import failed because of what is in the file, so that it would fail again."""
+    return isinstance(error, IngestLimitExceededError) or value_refused(error)
 
 
 def utc_now() -> datetime:
@@ -146,8 +151,8 @@ class IngestService:
         batch_id: UUID | None = None,
         lines_are_kept: bool = False,
     ) -> ImportedBatch:
-        """``lines_are_kept`` says that the caller will come back with the same lines if the
-        database goes away in the middle. The batch is then left open instead of failed."""
+        """``lines_are_kept`` says that the caller will come back with the same lines if it was
+        not they that failed. The batch is then left open."""
         started_at = self._clock()
         if batch_id is None:
             if provenance is None:
@@ -178,7 +183,7 @@ class IngestService:
                 extra={"batch_id": str(batch_id), "received": progress.counts.received},
                 exc_info=True,
             )
-            if not (lines_are_kept and connection_lost(error)):
+            if lines_at_fault(error) or not lines_are_kept:
                 await self._store.finish_batch(batch_id, status, progress.counts, self._clock())
             raise
         if progress.limit_hit:

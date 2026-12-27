@@ -154,13 +154,14 @@ async def test_a_batch_queues_the_hours_of_its_lines_and_only_a_suricata_batch_d
 
 
 def test_an_upload_that_keeps_failing_is_tried_ever_more_rarely() -> None:
-    """Were one to bring the database down, a try every five minutes would keep it down."""
+    """Were one to bring the database down, a try every five minutes would keep it down. Were the
+    wait to double for ever, a disk with room again would be noticed after days."""
     minute, tries, handed_over = timedelta(minutes=1), [], T
     for tick in range(0, 700, 5):
         if is_overdue(T, handed_over, T + tick * minute):
             handed_over = T + tick * minute
             tries.append(tick)
-    assert tries == [5, 10, 20, 40, 80, 160, 320, 640]
+    assert tries == [5, 10, 20, 40, 80, *range(140, 700, 60)]
     # After an outage of two days it is its turn at the first look, not two days later.
     assert is_overdue(T, T + minute, T + timedelta(days=2))
 

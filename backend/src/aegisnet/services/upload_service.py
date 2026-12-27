@@ -1,23 +1,25 @@
 """An accepted upload's way from the spool to a finished batch (ADR-045).
 
 A ``202`` tells a sensor that it can forget what it has sent, so the file in the spool is then
-the only copy. It is removed once its batch is finished and the sweeps of its hours are queued.
-A worker that is stopped, a database that goes away and a queue that forgets its messages all
-leave it where it is, and every few minutes :meth:`UploadService.overdue` finds it there.
+the only copy. It is removed once its batch is finished and the sweeps of its hours are queued,
+or when its own lines are the reason that it cannot be imported. A worker that is stopped, a
+database that is away or full and a queue that forgets its messages all leave it where it is, and
+every few minutes :meth:`UploadService.overdue` finds it there.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
 
-from aegisnet.adapters.db.engine import connection_lost
 from aegisnet.adapters.files.spool import Spool, SpoolBusyError, UnknownSpoolError
 from aegisnet.domain.enums import IngestStatus
-from aegisnet.domain.ports import BatchSummary, ImportedBatch
+from aegisnet.domain.pagination import MAX_LIMIT
+from aegisnet.domain.ports import BatchFilter, BatchSummary, ImportedBatch
 from aegisnet.logging import get_logger
-from aegisnet.services.ingest_service import IngestService, utc_now
+from aegisnet.services.ingest_service import IngestService, lines_at_fault, utc_now
 from aegisnet.services.schedule import UNCLAIMED_AFTER, UPLOAD_PATIENCE, is_overdue
 
 logger = get_logger(__name__)
@@ -59,10 +61,10 @@ class UploadService:
                 self._spool.lines(name), batch_id=batch_id, lines_are_kept=True
             )
         except Exception as error:
-            if connection_lost(error):
-                logger.warning("upload_kept", extra={"batch_id": str(batch_id)})
-            else:  # the same lines would fail the same way again
+            if lines_at_fault(error):
                 self._spool.remove(name)
+            else:
+                logger.warning("upload_kept", extra={"batch_id": str(batch_id)})
             raise
 
     async def overdue(self) -> list[tuple[BatchSummary, str]]:
@@ -79,3 +81,16 @@ class UploadService:
             elif batch is None and now - since > UNCLAIMED_AFTER:
                 self._spool.remove(name)
         return found
+
+    async def close_forgotten(self) -> list[UUID]:
+        """Close the batches that have been open for a day and have no file to be finished from.
+        Whoever opened them was stopped, or lost the database before it could say how it ended.
+        No import takes that long, and one that begins late opens its batch again."""
+        old = BatchFilter(time_to=self._clock() - UNCLAIMED_AFTER, limit=MAX_LIMIT)
+        closed = []
+        for status in OPEN:
+            for batch in (await self._ingest.list_batches(replace(old, status=status))).items:
+                if not self._spool.holds(batch.batch_id):
+                    await self._ingest.abandon(batch.batch_id)
+                    closed.append(batch.batch_id)
+        return closed

@@ -154,16 +154,17 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 - A `500` asks the reader to quote its correlation id, and the id was missing from the body, the header
   and the log line. All three carry it.
 - An upload or an import that could not be queued left a batch that said `received` for ever. It is
-  closed as `failed`, and the uploaded file is removed.
+  closed as `failed`, and the uploaded file is removed. One that was cut off before it could say how it
+  ended is closed after a day.
 - An import that was cut off left lines behind that no rule ever looked at. Whoever sent the file again
   got them back as duplicates, and only the hours of the new lines were swept. A finished batch is swept
   over every hour that its lines fall in now, and over no other.
 - The sweep of every ten minutes showed D-004 and D-005 the rest of an hour as if it were all of it, so a
   rhythm that was broken early in that hour looked unbroken. It begins at a full hour now (ADR-044).
-- What was accepted could still be lost. When PostgreSQL went away during an import, or Redis was restarted
-  while uploads waited, the lines that were not stored yet were gone, although `202` had told the sender that
-  they could be forgotten. The file stays in the spool until its batch is finished now, and is taken up again
-  within ten minutes (ADR-045).
+- What was accepted could still be lost. When PostgreSQL went away during an import, when its disk was full, or
+  when Redis was restarted while uploads waited, the lines that were not stored yet were gone, although `202`
+  had told the sender that they could be forgotten. The file stays in the spool until its batch is finished
+  now, unless its own lines are at fault, and is taken up again (ADR-045).
 - A job whose worker was killed in the middle of it waited twelve minutes on average before it started
   again, because the queue looked for dead workers on one call in a thousand. It starts again within two
   minutes now, and its batch then says what one reading would have said.

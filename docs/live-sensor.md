@@ -143,7 +143,8 @@ of the clock.
   with its line in `~/.ssh/authorized_keys`.
 - **It takes space.** Twenty devices wrote about 125,000 records a day: 75 MB of log, of which Suricata's own
   rotation keeps two weeks compressed, and 180 MB in the database. `RETENTION_ENABLED=true` in `.env` deletes
-  events after 90 days, every night. Without it nothing is ever deleted.
+  events after 90 days, every night. Without it nothing is ever deleted. Should the disk ever be full, what was
+  sent waits and is stored once there is room again.
 - **It has a limit.** An hour with more than 200,000 records is not examined, and one sensor may hand over 200 MiB
   an hour. This is meant for a house or a small office.
 - **Stop it with `make compose-down`.** `make down` deletes the database as well.

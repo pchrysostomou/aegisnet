@@ -72,6 +72,10 @@ class Spool:
         enough to find out what it belongs to."""
         return uuid.UUID(self._path(name).name.removesuffix(SUFFIX))
 
+    def holds(self, batch_id: uuid.UUID) -> bool:
+        """Whether the file that a batch is to be made of is still here."""
+        return self._path(f"{batch_id.hex}{SUFFIX}").is_file()
+
     def _path(self, name: str) -> Path:
         if not SPOOL_NAME.match(name):
             raise UnknownSpoolError

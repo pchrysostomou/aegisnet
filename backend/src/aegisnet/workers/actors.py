@@ -6,8 +6,8 @@ runs synchronously, against a batch row the enqueuing side has already opened, s
 caller can poll the batch by id from the moment the message is sent. It does not retry:
 ingest is idempotent, so a re-run is always safe, but a failed batch should be visible as
 ``failed`` rather than silently re-attempted against a registry error. ``import_upload`` is
-different in one case: its file is the only copy, so it stays in the spool while the database
-is away, and ``run_resume_uploads`` hands it over again (ADR-045).
+different: its file is the only copy, so it stays in the spool unless its own lines are at
+fault, and ``run_resume_uploads`` hands it over again (ADR-045).
 
 A batch that completes queues the post-ingest sweep over the hours of its lines (ADR-020)
 unless ``POST_INGEST_SWEEP`` is off. Every sweep the worker runs is followed by correlation
@@ -162,11 +162,15 @@ def import_upload(batch_id: str, spool_name: str, source_label: str) -> None:
 
 
 async def run_resume_uploads() -> int:
-    """Tell the worker again of the uploads that still lie in the spool; returns how many."""
+    """Tell the worker again of the uploads that still lie in the spool; returns how many. What
+    has been open for a day and has no file any more is closed."""
     settings = get_settings()
     engine = db_engine.create_job_engine(settings)
     try:
-        overdue = await uploads(make_session_factory(engine), settings).overdue()
+        service = uploads(make_session_factory(engine), settings)
+        for batch_id in await service.close_forgotten():
+            logger.warning("batch_closed_unfinished", extra={"batch_id": str(batch_id)})
+        overdue = await service.overdue()
         for batch, name in overdue:
             RedisIngestQueue(dramatiq.get_broker()).enqueue_upload(
                 batch.batch_id, name, batch.source_label

@@ -177,9 +177,9 @@ On a live network the sensor's side is `tools/send_events.py`. It reads the log 
 over what is new once a minute. It moves on only after a `202`, and writes down how far it got, so neither a restart
 nor a rotated log costs a line ([guide](docs/live-sensor.md)).
 
-After the `202` the file in the spool is the only copy, so it stays there until the whole sequence is done. An
-upload whose job was lost, or whose import lost the database, is therefore still there, and every five minutes
-the scheduler has the worker look for it ([ADR-045](docs/adr/ADR-045-what-was-accepted-is-imported.md)).
+After the `202` the file in the spool is the only copy, so it stays there until the whole sequence is done, or
+until its own lines turn out to be at fault. An upload whose job was lost, or whose import lost the database, is
+therefore still there, and every five minutes the scheduler has the worker look for it ([ADR-045](docs/adr/ADR-045-what-was-accepted-is-imported.md)).
 
 A job carries ids and never the data itself. With `mode=sync` the API does steps 6 to 8 itself, for at
 most 1,000 lines, and answers with the finished batch. An administrator can also import a registered dataset
@@ -414,6 +414,7 @@ And inside a running system:
 | Lines that cannot be read | Each is stored as refused with a reason, and the rest of the file is imported |
 | A rule raises an error | That rule's run is stored as failed with the error, and the other rules go on |
 | An interval holds more than 200,000 events | It is swept in shorter ones, down to an hour. An hour that still holds more is skipped by every rule and the run says why, because half an answer would look like a whole one |
+| PostgreSQL has no room left | What would be stored is refused. An upload that was accepted before keeps its file, and is imported about an hour after there is room again at the latest |
 | Perplexity does not answer, refuses, or answers badly | Up to two more tries where another can help, then a failed brief with the reason. The case is not touched |
 | The same job runs twice | The same events, the same alerts and the same cases |
 | The code was updated and the tables were not | `503`. `make up`, the command line, the sign-in page and the log all say to run `make migrate` |

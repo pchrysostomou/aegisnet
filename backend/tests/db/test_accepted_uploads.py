@@ -7,6 +7,7 @@ import asyncio
 import importlib
 import os
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -18,7 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from aegisnet.adapters.db.engine import connection_lost, create_engine_for, create_job_engine
+from aegisnet.adapters.db.engine import create_engine_for, create_job_engine, value_refused
 from aegisnet.adapters.db.ingest_store import SqlIngestStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.adapters.files.spool import Spool
@@ -68,22 +69,24 @@ async def _accept(spool: Spool, ingest: IngestService) -> tuple[UUID, str]:
 
 
 @pytest.mark.parametrize(
-    ("statement", "lost"),
+    ("statement", "refused"),
     [
-        ("SELECT pg_terminate_backend(pg_backend_pid())", True),
-        ("SELECT pg_sleep(30)", False),  # the statement timeout ends it, and would again
-        ("SELECT 1 / 0", False),
+        ("SELECT 1099511627776::bigint::int", True),
+        ('SELECT cast(\'{"a": "\\u0000"}\' AS jsonb)', True),
+        ("SELECT pg_terminate_backend(pg_backend_pid())", False),
+        ("SELECT pg_sleep(30)", False),  # the statement timeout ends it
+        ("SELECT * FROM a_table_of_another_version", False),
     ],
 )
-async def test_a_connection_that_was_lost_is_told_from_every_other_error(
-    db_settings: Settings, migrated: object, statement: str, lost: bool
+async def test_a_value_that_is_refused_is_told_from_every_other_error(
+    db_settings: Settings, migrated: object, statement: str, refused: bool
 ) -> None:
     engine = create_engine_for(db_settings.database_url, statement_timeout_ms=50)
     try:
-        with pytest.raises(DBAPIError) as refused:
+        with pytest.raises(DBAPIError) as raised:
             async with engine.connect() as connection:
-                await connection.execute(text(statement))
-        assert connection_lost(refused.value) is lost
+                await connection.exec_driver_sql(statement)
+        assert value_refused(raised.value) is refused
     finally:
         await engine.dispose()
 
@@ -120,7 +123,7 @@ async def test_an_import_whose_connection_is_cut_is_finished_the_second_time(
                 await other.rollback()
         with pytest.raises(DBAPIError) as lost:
             await running
-    assert connection_lost(lost.value), repr(lost.value.orig)
+    assert not value_refused(lost.value), repr(lost.value.orig)
     half = await ingest.get_batch(batch_id)
     assert half is not None and half.status is IngestStatus.normalizing and not done
     assert [entry for entry, _ in spool.waiting()] == [name]
@@ -175,6 +178,9 @@ async def test_the_worker_finds_an_upload_that_the_queue_has_forgotten(
         if IMPORT_UPLOAD_ACTOR not in broker.get_declared_actors():
             actors = importlib.reload(actors)
         batch_id, name = await _accept(spool, ingest)
+        broken_off = await SqlIngestStore(make_session_factory(app_engine)).open_batch(
+            SENSOR, datetime.now(UTC) - timedelta(days=1)
+        )
         assert await actors.run_resume_uploads() == 0, "the first message may still be on its way"
         an_hour_ago = spool.waiting()[0][1].timestamp() - 3600
         os.utime(spool.open(name), (an_hour_ago, an_hour_ago))
@@ -196,3 +202,5 @@ async def test_the_worker_finds_an_upload_that_the_queue_has_forgotten(
     assert summary is not None
     assert summary.status is IngestStatus.complete and summary.counts == WHOLE
     assert spool.waiting() == []
+    closed = await ingest.get_batch(broken_off)
+    assert closed is not None and closed.status is IngestStatus.failed, "it never had a file"

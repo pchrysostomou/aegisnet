@@ -103,7 +103,8 @@ aegisnet/
 │   │   │   ├── detectors/             model.py (window and result bounds), severity.py,
 │   │   │   │                          baselines.py, registry.py, evaluation.py and the five
 │   │   │   │                          rules: port_scan · auth_burst · dns_anomaly ·
-│   │   │   │                          beaconing · volume_anomaly (plus addresses.py)
+│   │   │   │                          beaconing · volume_anomaly (plus addresses.py
+│   │   │   │                          and flows.py: inside or outside, answered or not)
 │   │   │   ├── redaction/             packet.py · pseudonyms.py · scanner.py · vocabulary.py
 │   │   │   │                          (ADR-029)
 │   │   │   ├── briefs/                schema.py and safety.py, the brief contract (ADR-030);
@@ -207,7 +208,8 @@ aegisnet/
     ├── gen_demo_scenario.py           the multi-stage correlation scenario
     ├── gen_labelled_fixtures.py       renders the labelled detector cases
     ├── measure_benign_hours.py        alerts per rule on recorded benign traffic
-    ├── compare_beacon_rules.py        D-004 version 1 against version 2 on recorded traffic
+    ├── measure_recordings.py          the rules on recordings of malware and of clean computers
+    ├── recordings.csv                 those recordings: what each was used for, and where it is
     ├── measure_brief_filter.py        what the filter on AI answers does with the committed ones
     └── sanitize_eve.py                makes a lab capture publishable, or refuses
 ```

@@ -1,0 +1,197 @@
+"""Run the rules over recordings of malware and of ordinary computers (docs/evaluation.md §9).
+
+Each recording is a packet capture that this project's own sensor has read: LIST names them, and
+EVE_DIR holds ``<recording>/eve.json`` for each. A recording whose file is missing is an error, not
+a zero. The rules are those of the backend that runs this script, so two versions of a rule are
+compared by running it twice, once with the backend of each checkout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from aegisnet.adapters.files.labelled import row_from_normalized
+from aegisnet.domain.detectors import Detector, EventWindow, default_detectors, is_internal
+from aegisnet.domain.enums import EventType
+from aegisnet.domain.eve.normalizer import normalize_line
+from aegisnet.domain.models import NormalizedEvent
+from aegisnet.domain.ports import EventRow
+
+KINDS = ("check-ins", "infected", "clean", "network")
+FIRST_DAY = timedelta(hours=24)
+HOUR = 3600
+Server = tuple[str, int]
+
+
+@dataclass(frozen=True)
+class Recording:
+    """One line of the list. ``infected`` and ``clean`` are recordings of single computers,
+    ``network`` is a whole network of ordinary devices. ``check-ins`` holds only what an infected
+    device said to the servers that commanded it. ``servers`` are the publisher's labels."""
+
+    name: str
+    kind: str
+    machines: frozenset[str]
+    servers: frozenset[Server]
+
+
+def recordings(path: Path, split: str) -> list[Recording]:
+    chosen = []
+    with path.open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            if row["kind"] not in KINDS:
+                raise ValueError(f"{row['recording']}: unknown kind {row['kind']!r}")
+            if row["split"] != split:
+                continue
+            servers = (text.rsplit(":", 1) for text in row["servers"].split())
+            chosen.append(
+                Recording(
+                    row["recording"],
+                    row["kind"],
+                    frozenset(row["machines"].split()),
+                    frozenset((address, int(port)) for address, port in servers),
+                )
+            )
+    return chosen
+
+
+def events(path: Path) -> list[EventRow]:
+    """What an import would have stored. The recording's own last record stands for the present,
+    because the clocks of some recordings start in 1970."""
+    with path.open(encoding="utf-8") as stream:
+        records = (json.loads(line) for line in stream)
+        # the sensor stamps its own statistics with the time at which it read the recording
+        clocks = [record["timestamp"] for record in records if record["event_type"] != "stats"]
+    if not clocks:
+        return []
+    present = max(map(datetime.fromisoformat, clocks)).astimezone(UTC)
+    rows, seen = [], set()
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            event = normalize_line(line, now=present)
+            if isinstance(event, NormalizedEvent) and event.event_hash not in seen:
+                seen.add(event.event_hash)
+                rows.append(row_from_normalized(event))
+    rows.sort(key=lambda row: (row.event_time, row.id.int))
+    return rows
+
+
+def windows(rows: list[EventRow], seconds: int) -> Iterator[EventWindow]:
+    """The rows cut on the grid that a sweep uses."""
+    buckets: dict[int, list[EventRow]] = defaultdict(list)
+    for row in rows:
+        buckets[int(row.event_time.timestamp()) // seconds].append(row)
+    for bucket, inside in sorted(buckets.items()):
+        start = datetime.fromtimestamp(bucket * seconds, UTC)
+        yield EventWindow(start, start + timedelta(seconds=seconds), tuple(inside))
+
+
+def busiest(rows: list[EventRow]) -> set[str]:
+    """The computer a recording is about when the list does not say: the address that opened the
+    most connections to the outside."""
+    opened = Counter(
+        str(row.src_ip)
+        for row in rows
+        if row.event_type is EventType.flow and row.dest_ip and not is_internal(str(row.dest_ip))
+    )
+    return {address for address, _ in opened.most_common(1)}
+
+
+def check_ins(rows: list[EventRow], entry: Recording, beaconing: Detector) -> Counter[str]:
+    """One unit is one device, one server and one UTC hour with a connection between them. The
+    rule is shown that hour's connections to that server and nothing else."""
+    hours: dict[tuple[str, Server, int], list[EventRow]] = defaultdict(list)
+    for row in rows:
+        server = (str(row.dest_ip), row.dest_port or 0)
+        if row.event_type is EventType.flow and server in entry.servers:
+            bucket = int(row.event_time.timestamp()) // HOUR
+            hours[str(row.src_ip), server, bucket].append(row)
+    counts: Counter[str] = Counter(hours=len(hours), recognised=0)
+    for contact in hours.values():
+        counts["hours with 10 connections"] += len(contact) >= 10
+        counts["connections"] += len(contact)
+        for result in [r for window in windows(contact, HOUR) for r in beaconing.run(window)]:
+            counts["recognised"] += 1
+            counts[f"recognised as {result.evidence['pattern']}"] += 1
+    return counts
+
+
+def measure(entry: Recording, path: Path) -> dict:
+    detectors = {detector.spec.rule_id: detector for detector in default_detectors()}
+    rows = events(path)
+    if rows and entry.kind != "check-ins":
+        rows = [row for row in rows if row.event_time < rows[0].event_time + FIRST_DAY]
+    span = rows[-1].event_time - rows[0].event_time if rows else timedelta(0)
+    result: dict = {"recording": entry.name, "kind": entry.kind, "events": len(rows)}
+    result["hours"] = round(span.total_seconds() / HOUR, 1)
+    if entry.servers:
+        result["check_ins"] = check_ins(rows, entry, detectors["D-004"])
+    if entry.kind == "check-ins":
+        return result
+    raised = {
+        alert.dedup_key: (alert.entity.value, rule)
+        for rule, detector in detectors.items()
+        for window in windows(rows, detector.spec.window_seconds)
+        for alert in detector.run(window)
+    }
+    result["alerts"] = Counter(rule for _, rule in raised.values())
+    if entry.kind != "network":
+        result["machines"] = {
+            machine: Counter(rule for entity, rule in raised.values() if entity == machine)
+            for machine in sorted(entry.machines or busiest(rows))
+        }
+    return result
+
+
+def totals(results: list[dict]) -> dict:
+    """The recordings of each kind added up. A machine is named when a rule raised at least one
+    alert on it during the first day of its recording."""
+    contact: Counter[str] = Counter()
+    for result in results:
+        contact.update(result.get("check_ins", {}))
+    summary: dict = {"check_ins": contact}
+    for kind in KINDS[1:]:
+        chosen = [result for result in results if result["kind"] == kind]
+        machines = [rules for result in chosen for rules in result.get("machines", {}).values()]
+        summary[kind] = {
+            "recordings": len(chosen),
+            "events": sum(result["events"] for result in chosen),
+            "hours": round(sum(result["hours"] for result in chosen), 1),
+            "alerts": sum((result["alerts"] for result in chosen), Counter()),
+            "machines": len(machines),
+            "named by": Counter(rule for rules in machines for rule in rules),
+            "named by any rule": sum(bool(rules) for rules in machines),
+        }
+    return summary
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("list", type=Path)
+    parser.add_argument("eve_dir", type=Path)
+    parser.add_argument("--split", default="held-out", help="design or held-out")
+    parser.add_argument("--jobs", type=int, default=2)
+    args = parser.parse_args()
+    chosen = recordings(args.list, args.split)
+    paths = [args.eve_dir / entry.name / "eve.json" for entry in chosen]
+    if missing := [str(path) for path in paths if not path.is_file()]:
+        parser.error(f"not read by the sensor yet: {', '.join(missing)}")
+    with ProcessPoolExecutor(args.jobs) as pool:
+        results = list(pool.map(measure, chosen, paths))
+    rules = {detector.spec.rule_id: detector.spec.version for detector in default_detectors()}
+    report = {"rules": rules, "recordings": results, "totals": totals(results)}
+    json.dump(report, sys.stdout, indent=2, sort_keys=True)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    main()

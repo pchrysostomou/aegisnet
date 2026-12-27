@@ -59,7 +59,9 @@ unavailable.
    batch row and enqueues `import_upload(batch_id, spool_name, source_label)`. The worker
    resolves the name inside the spool directory only (a name is 32 hex characters plus
    `.ndjson`, nothing else resolves) and removes the entry when done. In Compose the spool
-   is the named volume `ingest_spool`, mounted by `api` and `worker` only.
+   is the named volume `ingest_spool`, mounted by `api` and `worker` only. *(Amended by
+   [ADR-045](ADR-045-what-was-accepted-is-imported.md): the entry stays while the database is away, and
+   an upload that the queue forgot is found again.)*
 7. **Audit detail is bounded at the writer.** `services.audit_service.bounded_detail`
    drops credential-like keys, strips control characters, caps values, keys and nesting,
    so no route can put a secret or a raw log line into the append-only table by accident.

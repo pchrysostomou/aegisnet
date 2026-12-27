@@ -5,13 +5,20 @@ the cap is discarded before anything parses it. The caller mints the entry name 
 :meth:`Spool.new_name` *before* touching the body, so nothing derived from an upload ever
 becomes part of a path; the directory is the only place a name is resolved, so a message
 carrying a spool name (TB-5: ids only) cannot point anywhere else.
+
+An entry stays until its batch is finished (ADR-045), so what is in the directory is what
+AegisNet has accepted and still owes an import.
 """
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import os
 import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
@@ -19,6 +26,7 @@ import anyio
 
 from aegisnet.adapters.files.ndjson import read_lines
 
+SUFFIX: Final = ".ndjson"
 SPOOL_NAME: Final = re.compile(r"^[0-9a-f]{32}\.ndjson$")
 
 
@@ -32,6 +40,10 @@ class SpoolTooLargeError(SpoolError):
 
 class UnknownSpoolError(SpoolError):
     pass
+
+
+class SpoolBusyError(SpoolError):
+    """Another worker has the entry in its hands."""
 
 
 class Spool:
@@ -52,7 +64,12 @@ class Spool:
 
     def new_name(self) -> str:
         """A fresh random entry name; mint it before reading a single byte of the body."""
-        return f"{uuid.uuid4().hex}.ndjson"
+        return f"{uuid.uuid4().hex}{SUFFIX}"
+
+    def batch_of(self, name: str) -> uuid.UUID:
+        """The id for the batch that an entry becomes. It is the name, so that the file alone is
+        enough to find out what it belongs to."""
+        return uuid.UUID(self._path(name).name.removesuffix(SUFFIX))
 
     def _path(self, name: str) -> Path:
         if not SPOOL_NAME.match(name):
@@ -61,7 +78,8 @@ class Spool:
 
     async def write(self, name: str, chunks: AsyncIterator[bytes], *, max_bytes: int) -> int:
         """Stream ``chunks`` into entry ``name`` under a hard cap; returns the byte count.
-        Past the cap the partial file is removed and ``SpoolTooLargeError`` raised."""
+        Past the cap the partial file is removed and ``SpoolTooLargeError`` raised. The bytes are
+        on the disk when it returns, because the request is about to be told that they are safe."""
         path = self._path(name)
         self._dir.mkdir(parents=True, exist_ok=True)
         size = 0
@@ -72,6 +90,8 @@ class Spool:
                     if size > max_bytes:
                         raise SpoolTooLargeError(f"body exceeds {max_bytes} bytes")
                     await handle.write(chunk)
+                await handle.flush()
+                await anyio.to_thread.run_sync(os.fsync, handle.wrapped.fileno())
         except BaseException:
             path.unlink(missing_ok=True)
             raise
@@ -87,6 +107,38 @@ class Spool:
         if not path.is_file():
             raise UnknownSpoolError("unknown spool entry")
         return path
+
+    @contextlib.contextmanager
+    def claim(self, name: str) -> Iterator[None]:
+        """Keep every other worker away from an entry, which two messages can name. The lock ends
+        with the process that holds it, so a worker that is killed leaves nothing locked."""
+        try:
+            entry = self._path(name).open("rb")
+        except FileNotFoundError as error:
+            raise UnknownSpoolError("unknown spool entry") from error
+        with entry as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise SpoolBusyError("spool entry is being imported") from error
+            if not os.fstat(handle.fileno()).st_nlink:  # finished and removed a moment ago
+                raise UnknownSpoolError("unknown spool entry")
+            yield
+
+    def waiting(self) -> list[tuple[str, datetime]]:
+        """Every entry and when it was last handed to the worker, the longest wait first."""
+        found = []
+        for path in self._dir.glob(f"*{SUFFIX}"):
+            with contextlib.suppress(FileNotFoundError):
+                if SPOOL_NAME.match(path.name):
+                    since = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+                    found.append((path.name, since))
+        return sorted(found, key=lambda entry: entry[1])
+
+    def handed_over(self, name: str) -> None:
+        """Note on the entry that the worker has just been told of it once more."""
+        with contextlib.suppress(FileNotFoundError):
+            os.utime(self._path(name))
 
     def remove(self, name: str) -> None:
         self._path(name).unlink(missing_ok=True)

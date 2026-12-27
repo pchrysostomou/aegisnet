@@ -9,7 +9,7 @@ domain) holds in both directions (ADR-014). The ingest service writes through
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, fields
 from datetime import datetime
@@ -89,13 +89,14 @@ class BatchSummary:
 class ImportedBatch(BatchSummary):
     """A batch as the import that has just read its file knows it."""
 
-    covers: tuple[datetime, datetime] | None = None
-    """The first and the last event time among the good lines, new or already stored."""
+    hours: frozenset[datetime] = frozenset()
+    """The start of every hour in which something happened that its good lines tell of, whether
+    they were new or already stored."""
 
     @classmethod
-    def of(cls, batch: BatchSummary, covers: tuple[datetime, datetime] | None) -> ImportedBatch:
+    def of(cls, batch: BatchSummary, hours: Iterable[datetime]) -> ImportedBatch:
         known = {item.name: getattr(batch, item.name) for item in fields(batch)}
-        return cls(**known, covers=covers)
+        return cls(**known, hours=frozenset(hours))
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +108,9 @@ class RejectedLine:
 class IngestStore(Protocol):
     """Persistence for one ingest batch. Every method is one short transaction."""
 
-    async def open_batch(self, provenance: BatchProvenance, started_at: datetime) -> UUID: ...
+    async def open_batch(
+        self, provenance: BatchProvenance, started_at: datetime, batch_id: UUID | None = None
+    ) -> UUID: ...
 
     async def mark_normalizing(self, batch_id: UUID) -> None: ...
 
@@ -117,7 +120,13 @@ class IngestStore(Protocol):
         """Insert, skipping any ``event_hash`` already present. Returns how many were new."""
         ...
 
-    async def store_rejects(self, batch_id: UUID, rejects: Sequence[RejectedLine]) -> None: ...
+    async def count_events(self, batch_id: UUID, start: datetime, end: datetime) -> int:
+        """How many events in ``[start, end)`` this batch was the first to bring."""
+        ...
+
+    async def store_rejects(self, batch_id: UUID, rejects: Sequence[RejectedLine]) -> None:
+        """Insert, skipping any line number that the batch has already."""
+        ...
 
     async def finish_batch(
         self, batch_id: UUID, status: IngestStatus, counts: BatchCounts, finished_at: datetime

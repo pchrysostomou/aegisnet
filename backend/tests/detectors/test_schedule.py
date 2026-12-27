@@ -1,5 +1,6 @@
 """ADR-020: the scheduled sweep's arithmetic, the post-ingest intervals, the periodic
-actors' registration, and the broker carrying the periodiq middleware."""
+actors' registration, and the broker carrying the periodiq middleware. ADR-045: when an upload
+that is still waiting is handed over again."""
 
 from __future__ import annotations
 
@@ -18,8 +19,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from aegisnet.adapters.queue import broker as broker_module
 from aegisnet.adapters.queue.names import (
     DETECTION_QUEUE,
+    INGEST_QUEUE,
     NIGHTLY_BASELINES_ACTOR,
     NIGHTLY_RETENTION_ACTOR,
+    RESUME_UPLOADS_ACTOR,
     SCHEDULED_SWEEP_ACTOR,
 )
 from aegisnet.domain.enums import IngestStatus, SourceType
@@ -28,6 +31,7 @@ from aegisnet.services.correlation_service import CorrelationRunError
 from aegisnet.services.detection_service import SweepError
 from aegisnet.services.schedule import (
     baseline_cron,
+    is_overdue,
     post_ingest_intervals,
     scheduled_interval,
     sweep_batch,
@@ -70,33 +74,49 @@ def test_scheduled_interval_refuses_a_naive_clock() -> None:
         scheduled_interval(T.replace(tzinfo=None), cadence_minutes=10, lookback_minutes=60)
 
 
-def test_post_ingest_intervals_are_hour_aligned_and_cover_the_last_event() -> None:
-    first = datetime(2026, 9, 1, 0, 0, 4, tzinfo=UTC)
-    last = datetime(2026, 9, 1, 1, 35, 20, tzinfo=UTC)
-    assert post_ingest_intervals(first, last) == [
-        (datetime(2026, 9, 1, 0, tzinfo=UTC), datetime(2026, 9, 1, 2, tzinfo=UTC))
-    ]
-    on_the_hour = datetime(2026, 9, 1, 13, 0, tzinfo=UTC)
-    [(start, end)] = post_ingest_intervals(on_the_hour, on_the_hour)
-    assert start == on_the_hour and end == on_the_hour + timedelta(hours=1)
+def _hours(*numbers: int) -> set[datetime]:
+    """Counted from an hour that begins no day, because nothing says that a file does."""
+    return {FIVE + timedelta(hours=number) for number in numbers}
 
 
-def test_post_ingest_intervals_split_at_the_sweep_maximum() -> None:
-    first = datetime(2026, 9, 1, 5, 0, tzinfo=UTC)
-    intervals = post_ingest_intervals(first, first + timedelta(days=2, hours=3))
+FIVE = datetime(2026, 9, 1, 5, 0, tzinfo=UTC)
+
+
+def test_post_ingest_intervals_join_neighbours_and_split_at_the_sweep_maximum() -> None:
+    assert post_ingest_intervals(_hours(1, 0)) == [(FIVE, FIVE + timedelta(hours=2))]
+    assert post_ingest_intervals([]) == []
+    intervals = post_ingest_intervals(_hours(*range(52)))
     assert [end - start for start, end in intervals] == [
         timedelta(days=1),
         timedelta(days=1),
         timedelta(hours=4),
     ]
-    assert intervals[0][0] == first and intervals[-1][1] == first + timedelta(days=2, hours=4)
+    assert intervals[0][0] == FIVE and intervals[-1][1] == FIVE + timedelta(hours=52)
     for (_, end), (start, _) in pairwise(intervals):
         assert end == start
-    with pytest.raises(ValueError, match="precedes"):
-        post_ingest_intervals(first, first - timedelta(seconds=1))
 
 
-async def test_a_batch_queues_the_hours_it_covers_and_only_a_suricata_batch_does() -> None:
+def test_a_connection_that_was_open_for_a_month_does_not_bring_the_month_back() -> None:
+    """It is filed under its beginning and written down at its end, next to what the last minute
+    held. Sweeping all that lies between took thirty sweeps of a day each."""
+    hour = timedelta(hours=1)
+    assert post_ingest_intervals(_hours(0, 720)) == [
+        (FIVE, FIVE + hour),
+        (FIVE + 720 * hour, FIVE + 721 * hour),
+    ]
+
+
+def test_a_file_scattered_over_ten_years_is_swept_by_the_day() -> None:
+    """An upload may name any hour of ten years. It cannot queue a sweep for each of them."""
+    at_most = post_ingest_intervals(_hours(*range(0, 200, 2)))
+    assert len(at_most) == 100 and at_most[0] == (FIVE, FIVE + timedelta(hours=1))
+    scattered = _hours(*range(0, 202, 2))
+    intervals = post_ingest_intervals(scattered)
+    assert len(intervals) == 9 and {end - start for start, end in intervals} == {timedelta(days=1)}
+    assert all(any(start <= hour < end for start, end in intervals) for hour in scattered)
+
+
+async def test_a_batch_queues_the_hours_of_its_lines_and_only_a_suricata_batch_does() -> None:
     batch = ImportedBatch(
         batch_id=UUID(int=7),
         status=IngestStatus.complete,
@@ -105,10 +125,7 @@ async def test_a_batch_queues_the_hours_it_covers_and_only_a_suricata_batch_does
         counts=BatchCounts(received=3, duplicate=3),  # nothing new, and no rule may have run
         started_at=T,
         finished_at=T,
-        covers=(
-            datetime(2026, 9, 1, 10, 5, tzinfo=UTC),
-            datetime(2026, 9, 1, 10, 59, tzinfo=UTC),
-        ),
+        hours=frozenset({datetime(2026, 9, 1, 10, tzinfo=UTC)}),
     )
     queued: list[tuple[datetime, datetime]] = []
 
@@ -118,9 +135,21 @@ async def test_a_batch_queues_the_hours_it_covers_and_only_a_suricata_batch_does
 
     hour = (datetime(2026, 9, 1, 10, tzinfo=UTC), datetime(2026, 9, 1, 11, tzinfo=UTC))
     assert await sweep_batch(batch, enqueue) == queued == [hour]
-    assert await sweep_batch(replace(batch, covers=None), enqueue) == []
+    assert await sweep_batch(replace(batch, hours=frozenset()), enqueue) == []
     zeek = replace(batch, source_type=SourceType.zeek_conn)
     assert await sweep_batch(zeek, enqueue) == [] and queued == [hour]
+
+
+def test_an_upload_that_keeps_failing_is_tried_ever_more_rarely() -> None:
+    """Were one to bring the database down, a try every five minutes would keep it down."""
+    minute, tries, handed_over = timedelta(minutes=1), [], T
+    for tick in range(0, 700, 5):
+        if is_overdue(T, handed_over, T + tick * minute):
+            handed_over = T + tick * minute
+            tries.append(tick)
+    assert tries == [5, 10, 20, 40, 80, 160, 320, 640]
+    # After an outage of two days it is its turn at the first look, not two days later.
+    assert is_overdue(T, T + minute, T + timedelta(days=2))
 
 
 def test_the_broker_carries_the_periodiq_middleware_with_the_configured_skip_delay() -> None:
@@ -134,7 +163,7 @@ def test_the_periodic_actors_register_with_their_cron_lines(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``periodiq aegisnet.workers.main`` reads the ``periodic`` option of every declared
-    actor; both must be on the detection queue so the worker runs them."""
+    actor; each must be on a queue that the worker consumes."""
     monkeypatch.setenv("SWEEP_CADENCE_MINUTES", "15")
     monkeypatch.setenv("BASELINE_RECOMPUTE_HOUR", "3")
     from aegisnet.config import get_settings
@@ -150,13 +179,17 @@ def test_the_periodic_actors_register_with_their_cron_lines(
         if SCHEDULED_SWEEP_ACTOR not in stub.get_declared_actors():
             schedule = importlib.reload(schedule)  # re-run the decorators against the stub
         declared = stub.get_declared_actors()
-        # All three. `nightly_retention` (Chunk 25, ADR-033) went unasserted here for eight
+        # All four. `nightly_retention` (Chunk 25, ADR-033) went unasserted here for eight
         # chunks, so the scheduler could have stopped sending it with the suite still green.
         assert {
             SCHEDULED_SWEEP_ACTOR,
             NIGHTLY_BASELINES_ACTOR,
             NIGHTLY_RETENTION_ACTOR,
+            RESUME_UPLOADS_ACTOR,
         } <= declared
+        resume = stub.get_actor(RESUME_UPLOADS_ACTOR)
+        assert resume.queue_name == INGEST_QUEUE and resume.options["max_retries"] == 0
+        assert str(resume.options["periodic"]) == "*/5 * * * *"
         sweep = stub.get_actor(SCHEDULED_SWEEP_ACTOR)
         nightly = stub.get_actor(NIGHTLY_BASELINES_ACTOR)
         retention = stub.get_actor(NIGHTLY_RETENTION_ACTOR)

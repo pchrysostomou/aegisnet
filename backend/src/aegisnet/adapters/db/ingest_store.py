@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import insert, select, tuple_, update
+from sqlalchemy import func, insert, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -67,10 +67,14 @@ class SqlIngestStore:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = session_factory
 
-    async def open_batch(self, provenance: BatchProvenance, started_at: datetime) -> UUID:
+    async def open_batch(
+        self, provenance: BatchProvenance, started_at: datetime, batch_id: UUID | None = None
+    ) -> UUID:
+        chosen = {} if batch_id is None else {"id": batch_id}
         statement = (
             insert(IngestBatch)
             .values(
+                **chosen,
                 source_type=provenance.source_type,
                 source_label=provenance.source_label,
                 ingest_method=provenance.ingest_method,
@@ -86,8 +90,8 @@ class SqlIngestStore:
             .returning(IngestBatch.id)
         )
         async with self._sessions() as session, session.begin():
-            batch_id: UUID = (await session.execute(statement)).scalar_one()
-            return batch_id
+            opened: UUID = (await session.execute(statement)).scalar_one()
+            return opened
 
     async def mark_normalizing(self, batch_id: UUID) -> None:
         async with self._sessions() as session, session.begin():
@@ -113,21 +117,37 @@ class SqlIngestStore:
             inserted = (await session.execute(statement)).all()
             return len(inserted)
 
+    async def count_events(self, batch_id: UUID, start: datetime, end: datetime) -> int:
+        """The interval is there for the index: ``batch_id`` has none of its own."""
+        statement = select(func.count(Event.id)).where(
+            Event.event_time >= start, Event.event_time < end, Event.batch_id == batch_id
+        )
+        async with self._sessions() as session:
+            return (await session.execute(statement)).scalar_one()
+
     async def store_rejects(self, batch_id: UUID, rejects: Sequence[RejectedLine]) -> None:
         if not rejects:
             return
-        rows = [
-            {
-                "batch_id": batch_id,
-                "line_number": item.line_number,
-                "reason_code": item.reject.reason,
-                "detail": item.reject.detail,
-                "raw_excerpt": item.reject.raw_excerpt,
-            }
-            for item in rejects
-        ]
+        numbers = [item.line_number for item in rejects]
+        known = select(IngestReject.line_number).where(
+            IngestReject.batch_id == batch_id,
+            IngestReject.line_number.between(min(numbers), max(numbers)),
+        )
         async with self._sessions() as session, session.begin():
-            await session.execute(insert(IngestReject).values(rows))
+            stored = set((await session.execute(known)).scalars())
+            rows = [
+                {
+                    "batch_id": batch_id,
+                    "line_number": item.line_number,
+                    "reason_code": item.reject.reason,
+                    "detail": item.reject.detail,
+                    "raw_excerpt": item.reject.raw_excerpt,
+                }
+                for item in rejects
+                if item.line_number not in stored
+            ]
+            if rows:
+                await session.execute(insert(IngestReject).values(rows))
 
     async def finish_batch(
         self, batch_id: UUID, status: IngestStatus, counts: BatchCounts, finished_at: datetime

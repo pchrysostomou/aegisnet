@@ -6,21 +6,32 @@ Two triggers feed the ``detection`` queue besides ``POST /detections/sweeps``:
   that sweeps the last ``SWEEP_LOOKBACK_MINUTES`` ending on the cadence grid. Consecutive
   ticks overlap on purpose, so an event that arrives late still meets a sweep; the alert
   dedup key turns the overlap into a no-op rather than a duplicate;
-* the **post-ingest sweep**: when a Suricata batch completes, the hours that its file covers
-  are swept, split into intervals a single sweep accepts.
+* the **post-ingest sweep**: when a Suricata batch completes, the hours that its lines fall in
+  are swept, joined into intervals a single sweep accepts.
 
 Everything here is arithmetic on aware instants; the actors and the route call it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime, timedelta
+from typing import Final
 
 from aegisnet.domain.detectors import MAX_WINDOW, window_bucket
 from aegisnet.domain.enums import SourceType
 from aegisnet.domain.ports import ImportedBatch
 from aegisnet.services.detection_service import HOUR_SECONDS, SweepError, validate_interval
+
+RESUME_CRON: Final = "*/5 * * * *"
+UPLOAD_PATIENCE: Final = timedelta(minutes=5)
+"""How long an accepted upload is left to the worker before it is handed over a second time."""
+UNCLAIMED_AFTER: Final = timedelta(days=1)
+"""How long a file without a batch may lie in the spool: its request was never answered."""
+
+MOST_INTERVALS: Final = 100
+"""A file whose lines are scattered over more separate stretches than this is swept by whole days,
+so that one upload cannot queue a sweep for every hour of ten years."""
 
 
 def sweep_cron(cadence_minutes: int) -> str:
@@ -37,6 +48,12 @@ def baseline_cron(hour: int) -> str:
     return f"0 {hour} * * *"
 
 
+def is_overdue(accepted: datetime, handed_over: datetime, now: datetime) -> bool:
+    """Whether an upload has waited long enough to be handed to the worker again. The wait doubles
+    with every time, so one that brings the database down does not do it every five minutes."""
+    return now - handed_over >= max(UPLOAD_PATIENCE, handed_over - accepted)
+
+
 def scheduled_interval(
     now: datetime, *, cadence_minutes: int, lookback_minutes: int
 ) -> tuple[datetime, datetime]:
@@ -50,20 +67,28 @@ def scheduled_interval(
     return start, end
 
 
-def post_ingest_intervals(first: datetime, last: datetime) -> list[tuple[datetime, datetime]]:
-    """Hour-aligned intervals covering every event time in ``[first, last]``, each no longer
-    than one sweep accepts. The end is the hour *after* ``last`` so an event sitting on the
-    hour is inside a half-open interval."""
-    if last < first:
-        raise ValueError("the span's last instant precedes its first")
-    start = window_bucket(first, HOUR_SECONDS)
-    end = window_bucket(last, HOUR_SECONDS) + timedelta(seconds=HOUR_SECONDS)
+def post_ingest_intervals(hours: Collection[datetime]) -> list[tuple[datetime, datetime]]:
+    """The hours, with neighbours joined into intervals no longer than one sweep accepts.
+
+    Only the hours and not all that lies between them. A connection is filed under its beginning
+    and written down at its end, so a minute of a live sensor's log can hold one that was opened a
+    month ago, and that is no reason to look at the month again.
+    """
+    joined = _join(hours, timedelta(seconds=HOUR_SECONDS))
+    if len(joined) <= MOST_INTERVALS:
+        return joined
+    days = {window_bucket(hour, int(MAX_WINDOW.total_seconds())) for hour in hours}
+    return _join(days, MAX_WINDOW)
+
+
+def _join(starts: Collection[datetime], length: timedelta) -> list[tuple[datetime, datetime]]:
     out: list[tuple[datetime, datetime]] = []
-    cursor = start
-    while cursor < end:
-        stop = min(cursor + MAX_WINDOW, end)
-        out.append((cursor, stop))
-        cursor = stop
+    for start in sorted(starts):
+        end = start + length
+        if out and out[-1][1] == start and end - out[-1][0] <= MAX_WINDOW:
+            out[-1] = (out[-1][0], end)
+        else:
+            out.append((start, end))
     return out
 
 
@@ -76,9 +101,9 @@ async def sweep_batch(
     import that was cut off left behind, and no rule has looked at those yet. Where one has, the
     dedup key makes looking again free.
     """
-    if batch.source_type is not SourceType.suricata_eve or batch.covers is None:
+    if batch.source_type is not SourceType.suricata_eve:
         return []
-    intervals = post_ingest_intervals(*batch.covers)
+    intervals = post_ingest_intervals(batch.hours)
     for start, end in intervals:
         await enqueue(start, end)
     return intervals

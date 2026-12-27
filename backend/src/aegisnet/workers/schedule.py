@@ -1,7 +1,7 @@
 """Periodic actors (ADR-020), sent by ``periodiq aegisnet.workers.main`` and run by the
 worker like any other message. The scheduler process only *sends*; if it is down, nothing
-periodic happens and nothing else breaks. All three actors read their parameters from
-settings at import time, which is when periodiq reads the cron lines too.
+periodic happens and nothing else breaks. The sweep and the two nightly actors read their
+parameters from settings at import time, which is when periodiq reads the cron lines too.
 
 The retention actor is sent nightly regardless of `RETENTION_ENABLED`; the actor itself is
 where the setting is read, so enabling the policy needs no change here (ADR-033).
@@ -17,16 +17,24 @@ from periodiq import cron
 
 from aegisnet.adapters.queue.names import (
     DETECTION_QUEUE,
+    INGEST_QUEUE,
     NIGHTLY_BASELINES_ACTOR,
     NIGHTLY_RETENTION_ACTOR,
+    RESUME_UPLOADS_ACTOR,
     SCHEDULED_SWEEP_ACTOR,
 )
 from aegisnet.config import get_settings
 from aegisnet.logging import get_logger
-from aegisnet.services.schedule import baseline_cron, scheduled_interval, sweep_cron
+from aegisnet.services.schedule import (
+    RESUME_CRON,
+    baseline_cron,
+    scheduled_interval,
+    sweep_cron,
+)
 from aegisnet.workers.actors import (
     IMPORT_TIME_LIMIT_MS,
     run_baselines,
+    run_resume_uploads,
     run_retention,
     run_sweep,
 )
@@ -57,6 +65,18 @@ def scheduled_sweep() -> None:
         "scheduled_sweep", extra={"window_start": start.isoformat(), "window_end": end.isoformat()}
     )
     asyncio.run(run_sweep(start, end))
+
+
+@dramatiq.actor(
+    actor_name=RESUME_UPLOADS_ACTOR,
+    queue_name=INGEST_QUEUE,
+    periodic=cron(RESUME_CRON),
+    max_retries=0,
+    time_limit=IMPORT_TIME_LIMIT_MS,
+)
+def resume_uploads() -> None:
+    """Finish what was accepted and then forgotten by the queue or cut off (ADR-045)."""
+    asyncio.run(run_resume_uploads())
 
 
 @dramatiq.actor(

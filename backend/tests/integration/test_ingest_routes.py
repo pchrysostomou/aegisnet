@@ -80,7 +80,7 @@ def test_sync_ingest_stores_the_lines_cleans_the_spool_and_audits(
     assert entry.detail["sweeps_queued"] == 1
 
 
-def test_a_file_that_is_sent_again_is_swept_over_every_hour_it_covers(
+def test_a_file_that_is_sent_again_is_swept_over_every_hour_of_its_lines(
     client: TestClient, wiring: FakeWiring, service_headers: dict[str, str]
 ) -> None:
     """What an import that was cut off had stored is a duplicate the second time. No rule has
@@ -97,7 +97,7 @@ def test_a_file_that_is_sent_again_is_swept_over_every_hour_it_covers(
         "duplicate": 3,
         "rejected": 0,
     }
-    assert wiring.sweeps == [(TEN, TEN + 3 * HOUR)]
+    assert wiring.sweeps == [(TEN, TEN + HOUR), (TEN + 2 * HOUR, TEN + 3 * HOUR)]
 
 
 async def test_the_post_ingest_sweep_can_be_switched_off(tmp_path: Path) -> None:
@@ -128,6 +128,8 @@ def test_async_ingest_spools_the_body_and_hands_the_name_to_the_worker(
     [(actor, queued_id, spool_name, label)] = wiring.enqueued
     assert actor == "import_upload" and queued_id == batch_id and label == "sensor-a"
     assert wiring.spool.open(spool_name).read_bytes() == BODY
+    # from the file alone the worker finds the batch, if the message to it is lost (ADR-045)
+    assert wiring.spool.batch_of(spool_name) == batch_id
     poll = client.get(accepted["poll_url"], headers=admin_headers)
     assert poll.status_code == 200 and poll.json()["status"] == "received"
     entry = wiring.audit_store.entries[-1]

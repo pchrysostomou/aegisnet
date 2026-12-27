@@ -5,11 +5,13 @@ everything it needs from the registry and the database.
 runs synchronously, against a batch row the enqueuing side has already opened, so a
 caller can poll the batch by id from the moment the message is sent. It does not retry:
 ingest is idempotent, so a re-run is always safe, but a failed batch should be visible as
-``failed`` rather than silently re-attempted against a registry error.
+``failed`` rather than silently re-attempted against a registry error. ``import_upload`` is
+different in one case: its file is the only copy, so it stays in the spool while the database
+is away, and ``run_resume_uploads`` hands it over again (ADR-045).
 
-A batch that completes with stored events queues the post-ingest sweep over its span
-(ADR-020) unless ``POST_INGEST_SWEEP`` is off. Every sweep the worker runs is followed by
-correlation over the same interval. The periodic actors are in ``schedule``.
+A batch that completes queues the post-ingest sweep over the hours of its lines (ADR-020)
+unless ``POST_INGEST_SWEEP`` is off. Every sweep the worker runs is followed by correlation
+over the same interval. The periodic actors are in ``schedule``.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from aegisnet.adapters.db.ingest_store import SqlIngestStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.adapters.files.spool import Spool
 from aegisnet.adapters.queue.detection_queue import RedisDetectionQueue
+from aegisnet.adapters.queue.ingest_queue import RedisIngestQueue
 from aegisnet.adapters.queue.names import (
     DETECTION_QUEUE,
     IMPORT_DATASET_ACTOR,
@@ -58,6 +61,7 @@ from aegisnet.services.detection_service import (
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from aegisnet.services.retention_service import RetentionRun, build_retention
 from aegisnet.services.schedule import sweep_batch
+from aegisnet.services.upload_service import UploadService
 
 logger = get_logger(__name__)
 
@@ -116,21 +120,18 @@ def import_dataset(batch_id: str, dataset_id: str, source_label: str) -> None:
     asyncio.run(run_import(UUID(batch_id), dataset_id, source_label))
 
 
+def uploads(sessions: async_sessionmaker[AsyncSession], settings: Settings) -> UploadService:
+    ingest = IngestService(SqlIngestStore(sessions), limits_from_settings(settings))
+    return UploadService(Spool(settings.spool_dir), ingest)
+
+
 async def run_upload(batch_id: UUID, spool_name: str) -> None:
-    """Finish a batch the API opened from a spooled upload; the spool entry is removed
-    afterwards whether the batch completed or failed."""
+    """Finish a batch that the API opened from a spooled upload."""
     settings = get_settings()
-    spool = Spool(settings.spool_dir)
-    spool.ensure_writable()
+    Spool(settings.spool_dir).ensure_writable()
     engine = db_engine.create_job_engine(settings)
-    try:
-        service = IngestService(
-            SqlIngestStore(make_session_factory(engine)), limits_from_settings(settings)
-        )
-        try:
-            summary = await service.ingest(spool.lines(spool_name), batch_id=batch_id)
-        finally:
-            spool.remove(spool_name)
+
+    async def then(summary: ImportedBatch) -> None:
         logger.info(
             "import_upload_done",
             extra={
@@ -142,6 +143,10 @@ async def run_upload(batch_id: UUID, spool_name: str) -> None:
             },
         )
         await sweep_after(summary, settings)
+
+    try:
+        service = uploads(make_session_factory(engine), settings)
+        await service.finish(batch_id, spool_name, then)
     finally:
         await db_engine.dispose(engine)
 
@@ -154,6 +159,23 @@ async def run_upload(batch_id: UUID, spool_name: str) -> None:
 )
 def import_upload(batch_id: str, spool_name: str, source_label: str) -> None:
     asyncio.run(run_upload(UUID(batch_id), spool_name))
+
+
+async def run_resume_uploads() -> int:
+    """Tell the worker again of the uploads that still lie in the spool; returns how many."""
+    settings = get_settings()
+    engine = db_engine.create_job_engine(settings)
+    try:
+        overdue = await uploads(make_session_factory(engine), settings).overdue()
+        for batch, name in overdue:
+            RedisIngestQueue(dramatiq.get_broker()).enqueue_upload(
+                batch.batch_id, name, batch.source_label
+            )
+            Spool(settings.spool_dir).handed_over(name)
+            logger.warning("upload_handed_over_again", extra={"batch_id": str(batch.batch_id)})
+        return len(overdue)
+    finally:
+        await db_engine.dispose(engine)
 
 
 async def file_alerts(

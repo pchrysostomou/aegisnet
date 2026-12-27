@@ -2,7 +2,8 @@
 
 - Status: accepted; amended by
   [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (the worker correlates
-  the interval it has just swept)
+  the interval it has just swept) and [ADR-045](ADR-045-what-was-accepted-is-imported.md) (only the hours
+  that a file's lines fall in are swept, and a fourth periodic actor)
 - Date: 2026-09-05
 - Milestone: 2 (Chunk 12); revisits ADR-010 (decision D-10, flag F-11)
 
@@ -59,7 +60,8 @@ events sit.
 
 *(Amended in v2.2.0: the span is that of every good line in the file, not only of the lines the batch
 stored. An import that was cut off had stored lines that no rule had looked at, and the repeat found
-nothing but duplicates among them and queued no sweep over their hours.)*
+nothing but duplicates among them and queued no sweep over their hours. The hours between the first and the
+last line in which nothing happened are left out: [ADR-045](ADR-045-what-was-accepted-is-imported.md).)*
 
 ### `make eval` writes the first metrics table and a test pins it
 

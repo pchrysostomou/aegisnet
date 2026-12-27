@@ -113,8 +113,10 @@ class FakeIngestStore:
         self.event_calls: list[int] = []
         self.fail_on_store = False
 
-    async def open_batch(self, provenance: BatchProvenance, started_at: datetime) -> UUID:
-        batch_id = uuid4()
+    async def open_batch(
+        self, provenance: BatchProvenance, started_at: datetime, batch_id: UUID | None = None
+    ) -> UUID:
+        batch_id = batch_id or uuid4()
         self.batches[batch_id] = {
             "provenance": provenance,
             "status": IngestStatus.received,
@@ -140,8 +142,15 @@ class FakeIngestStore:
                 new += 1
         return new
 
+    async def count_events(self, batch_id: UUID, start: datetime, end: datetime) -> int:
+        return sum(
+            owner == batch_id and start <= event.event_time < end
+            for owner, event, _ in self.events.values()
+        )
+
     async def store_rejects(self, batch_id: UUID, rejects: Sequence[RejectedLine]) -> None:
-        self.rejects.extend((batch_id, item) for item in rejects)
+        known = {item.line_number for owner, item in self.rejects if owner == batch_id}
+        self.rejects.extend((batch_id, item) for item in rejects if item.line_number not in known)
 
     async def finish_batch(
         self, batch_id: UUID, status: IngestStatus, counts: BatchCounts, finished_at: datetime

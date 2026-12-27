@@ -168,6 +168,7 @@ sequenceDiagram
     W->>P: events and refused lines, 500 at a time
     W->>P: close the batch with its counts
     W->>R: run_detectors for the hours the events fall in
+    Note over W: removes the file<br/>from the spool
     R->>W: the job
     W->>P: alerts, then the cases they belong to
 ```
@@ -175,6 +176,10 @@ sequenceDiagram
 On a live network the sensor's side is `tools/send_events.py`. It reads the log that Suricata is writing, hands
 over what is new once a minute, and keeps its place while the API is away
 ([guide](docs/live-sensor.md)).
+
+After the `202` the file in the spool is the only copy, so it stays there until the whole sequence is done. An
+upload whose job was lost, or whose import lost the database, is therefore still there, and every five minutes
+the scheduler has the worker look for it ([ADR-045](docs/adr/ADR-045-what-was-accepted-is-imported.md)).
 
 A job carries ids and never the data itself. With `mode=sync` the API does steps 6 to 8 itself, for at
 most 1,000 lines, and answers with the finished batch. An administrator can also import a registered dataset
@@ -341,7 +346,7 @@ what was given up:
 
 | About | Records |
 |---|---|
-| Reading logs | [013](docs/adr/ADR-013-event-hash-payload-and-event-type-triage.md) what identifies an event · [014](docs/adr/ADR-014-ingest-entrypoints-ports-and-worker-layer.md) the ways in and the worker · [022](docs/adr/ADR-022-event-time-and-dns-direction.md) when an event happened |
+| Reading logs | [013](docs/adr/ADR-013-event-hash-payload-and-event-type-triage.md) what identifies an event · [014](docs/adr/ADR-014-ingest-entrypoints-ports-and-worker-layer.md) the ways in and the worker · [022](docs/adr/ADR-022-event-time-and-dns-direction.md) when an event happened · [045](docs/adr/ADR-045-what-was-accepted-is-imported.md) what an accepted upload can count on |
 | Assets and events | [015](docs/adr/ADR-015-asset-inventory-and-event-reads.md) the inventory and bounded reads |
 | Detection | [017](docs/adr/ADR-017-detector-interface-and-labelled-fixtures.md) what a rule may see · [018](docs/adr/ADR-018-detection-sweep-alert-storage-and-failure-isolation.md) the sweep · [019](docs/adr/ADR-019-baselines-precomputed-and-address-keyed.md) baselines · [020](docs/adr/ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md) the schedule · [039](docs/adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) beaconing, rebuilt on real malware · [043](docs/adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) how the rules are judged · [044](docs/adr/ADR-044-an-alert-grows-with-what-it-describes.md) what a later sweep may add to an alert |
 | Cases | [023](docs/adr/ADR-023-correlation-and-incidents.md) what makes two alerts one case · [024](docs/adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md) the workflow · [025](docs/adr/ADR-025-the-scenario-is-data-and-correlation-is-scored-pairwise.md) how the grouping is scored · [032](docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md) the export |
@@ -395,12 +400,12 @@ Measured on 2026-12-26, by stopping each part of a running stack and asking it f
 
 | What is gone | What still works | What does not, and how it answers | When it is back |
 |---|---|---|---|
-| Redis | Reading, moving cases, writing notes, renewing a session, signing out | Signing in, changing a password or the second step, uploading and asking for a brief: `429`, because nothing can count them. What needs the queue: `503`, after four to five seconds | Everything works again within seconds. Jobs that were waiting are lost: an upload among them stays `received`, and sending the file again makes up for it |
-| PostgreSQL | `/healthz` and the sign-in page | Every other request: `503`, with `Retry-After` except from `/readyz`. The dashboard says that it could not load, and nobody is signed out | Everything works again in under a second. A job that was running has failed and is not tried again |
+| Redis | Reading, moving cases, writing notes, renewing a session, signing out | Signing in, changing a password or the second step, uploading and asking for a brief: `429`, because nothing can count them. What needs the queue: `503`, after four to five seconds | Everything works again within seconds. Jobs that were waiting are lost, but not the uploads among them: their files are found within ten minutes. A lost sweep of older hours has to be asked for again |
+| PostgreSQL | `/healthz` and the sign-in page | Every other request: `503`, with `Retry-After` except from `/readyz`. The dashboard says that it could not load, and nobody is signed out | Everything works again in under a second. An upload that was being imported is finished within ten minutes. Any other job that was running has failed and is not tried again |
 | The API | The sign-in page, the worker, the scheduler and the command line | The dashboard says that it could not load, or that AegisNet is not available, and nobody is signed out | Everything works again as soon as the API is healthy |
 | The dashboard | Everything else | There is no page to open | It answers again within a second, and nobody is signed out |
 | The worker | Everything else | Uploads are accepted and wait; no rule runs | It goes on with the queue at once. A job it was killed in the middle of starts again within two minutes |
-| The scheduler | Everything else | No sweep every ten minutes, no baselines and no retention at night | It goes on with the next one that is due. What was missed is not made up for |
+| The scheduler | Everything else | No sweep every ten minutes, no look for forgotten uploads, no baselines and no retention at night | It goes on with the next one that is due. What was missed is not made up for |
 
 And inside a running system:
 
@@ -421,7 +426,8 @@ And inside a running system:
 - **One address for everybody.** The API sees the dashboard's address and not the browser's, so everybody who
   signs in through it shares one budget of attempts ([R-9](THREAT_MODEL.md#4-residual-risks-accepted)).
 - **The queue is not durable.** It lives in Redis's memory. That keeps Redis free of anything worth
-  stealing, and it is why a batch can stay `received`.
+  stealing. An upload does not depend on it, because its file waits in the spool, but a sweep that somebody
+  asked for can be lost with it.
 - **A host is an address.** One that changes its address starts a new case, and a rule sees only the traffic
   the sensor saw.
 - **Windows have edges.** A pattern that falls on both sides of one can stay under a threshold in each half.

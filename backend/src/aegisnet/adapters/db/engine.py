@@ -37,6 +37,20 @@ TAKES_NOBODY: Final = ("08", "53300", "57P03")
 connection is taken, or it is starting or stopping. A wrong password is not one of them."""
 
 
+WENT_AWAY: Final = ("08", "53300", "57P")
+"""The same for a statement on a connection that had been open: the server is stopping, has crashed,
+or somebody ended the connection."""
+
+
+def connection_lost(error: BaseException) -> bool:
+    """Whether the database went away, so that the same work can succeed once it is back."""
+    if isinstance(error, DatabaseUnreachableError) or getattr(
+        error, "connection_invalidated", False
+    ):
+        return True
+    return str(getattr(getattr(error, "orig", None), "sqlstate", None)).startswith(WENT_AWAY)
+
+
 NOT_MIGRATED: Final = frozenset({"42P01", "42703", "42704"})
 """The SQLSTATE of a table, a column and a type that does not exist. Every statement is written
 from the models, so one of these says that the tables are another version's, or not there yet."""

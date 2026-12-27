@@ -112,10 +112,10 @@ services:
       retries: 6
       start_period: 20s
 
-  # Dramatiq worker. Runs all seven actors: `import_dataset` (ADR-014), `import_upload`
-  # (ADR-016), `run_detectors` (ADR-018), `recompute_baselines` (ADR-019), and the three the
-  # scheduler below sends — `scheduled_sweep`, `nightly_baselines` (ADR-020) and
-  # `nightly_retention` (ADR-033).
+  # Dramatiq worker. Runs all eight actors: `import_dataset` (ADR-014), `import_upload`
+  # (ADR-016), `run_detectors` (ADR-018), `recompute_baselines` (ADR-019), and the four the
+  # scheduler below sends — `scheduled_sweep`, `nightly_baselines` (ADR-020),
+  # `nightly_retention` (ADR-033) and `resume_uploads` (ADR-045).
   worker:
     build:
       context: ./backend
@@ -151,10 +151,10 @@ services:
       start_period: 20s
 
   scheduler:
-    # periodiq: sends the ten-minute sweep, the nightly baseline recompute and the nightly
-    # retention prune to the detection queue; the worker runs them (ADR-020, ADR-033). Retention
-    # is sent whether or not RETENTION_ENABLED is on: the actor reads the setting. Redis only,
-    # mounts nothing; if it is down, nothing periodic happens.
+    # periodiq: sends the ten-minute sweep, the look for forgotten uploads every five minutes, the
+    # nightly baseline recompute and the nightly retention prune; the worker runs them (ADR-020,
+    # ADR-045, ADR-033). Retention is sent whether or not RETENTION_ENABLED is on: the actor reads
+    # the setting. Redis only, mounts nothing; if it is down, nothing periodic happens.
     build:
       context: ./backend
       target: runtime

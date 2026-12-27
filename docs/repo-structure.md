@@ -213,7 +213,7 @@ aegisnet/
 ```
 
 The tree leaves out four files at the root of `frontend/src/app/`: `layout.tsx`, `page.tsx`,
-`globals.css` and `patch-panel.jpg`.
+`globals.css` and `patch-panel.svg`, the picture on the sign-in page.
 
 ## Conventions
 

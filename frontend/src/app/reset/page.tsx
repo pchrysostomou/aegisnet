@@ -10,7 +10,7 @@ export default function ResetPage() {
     <main className="login-page">
       <div className="login-spread">
         <ResetForm />
-        <div className="login-photo" aria-hidden="true" />
+        <div className="login-picture" aria-hidden="true" />
       </div>
     </main>
   );

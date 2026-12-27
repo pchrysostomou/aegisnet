@@ -155,7 +155,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, var(--surface)
 .login .field input, .login button { width: 100%; }
 .login button { margin-top: 0.45rem; }
 .login-aside { margin: 1.1rem 0 0; font-size: 0.88rem; }
-.login-photo { min-height: 29rem; background: #263c32 url("./patch-panel.jpg") center / cover; }
+.login-picture { min-height: 29rem; background: #263c32 url("./patch-panel.svg") center / cover; }
 .skip-link { position: absolute; left: -9999px; top: 0; background: var(--surface); padding: 0.5rem 0.75rem; }
 .skip-link:focus { left: 0.5rem; top: 0.5rem; z-index: 10; }
 
@@ -348,7 +348,7 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
   .queue-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }
   .recovery-codes { columns: 1; }
   .login-spread { grid-template-columns: 1fr; }
-  .login-photo { order: -1; min-height: 7.5rem; background-position: 50% 38%; }
+  .login-picture { order: -1; min-height: 7.5rem; background-position: 50% 38%; }
   .facts { gap: 0.7rem 1rem; }
   .facts dd, .timeline .summary, .timeline .detail, .prose { overflow-wrap: anywhere; }
 }

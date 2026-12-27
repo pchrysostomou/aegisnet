@@ -32,7 +32,7 @@ export default async function LoginPage({
       ) : null}
       <div className="login-spread">
         <LoginForm next={next} />
-        <div className="login-photo" aria-hidden="true" />
+        <div className="login-picture" aria-hidden="true" />
       </div>
     </main>
   );

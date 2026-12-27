@@ -297,7 +297,7 @@ machine reads one log and talks to one address:
 - The token is in `/etc/aegisnet-sender.env`, which only root can read. Whoever takes it can add events and
   nothing else, and `make revoke-service-token` ends it.
 - AegisNet's port stays on `127.0.0.1`. A sensor on another machine reaches it through SSH, with a key that the
-  guide restricts to that one port.
+  guide restricts to that one port: it opens no shell, no file and no other port.
 - `infra/sensor/aegisnet.rules` raises alerts. It has no action that touches traffic.
 
 ## What is not there

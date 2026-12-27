@@ -68,9 +68,15 @@ echo AEGISNET_MACHINE=you@192.168.1.20 | sudo tee -a /etc/aegisnet-sender.env
 sudo systemctl enable --now aegisnet-tunnel
 ```
 
-In `~/.ssh/authorized_keys` on that machine, put
-`restrict,port-forwarding,permitopen="127.0.0.1:8000"` and a space in front of the new key. It can then open
-this tunnel and do nothing else.
+Then give the new key less to do. In `~/.ssh/authorized_keys` on that machine, put this in front of it, on the
+same line and with a space between:
+
+```
+restrict,port-forwarding,permitopen="127.0.0.1:8000",permitlisten="127.0.0.1:1",command="/usr/sbin/nologin"
+```
+
+Whoever takes the sensor over then finds a key that reaches AegisNet's port, and opens no shell, no file and no
+other port.
 
 ## 4. Tell AegisNet which machines are yours
 

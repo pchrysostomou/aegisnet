@@ -52,6 +52,21 @@ def test_the_sender_has_no_privileges_to_lose() -> None:
     }
 
 
+def test_the_guide_leaves_the_tunnel_s_key_one_port_and_no_shell() -> None:
+    """``restrict`` alone still lets the key run commands, and ``port-forwarding`` lets it open
+    ports on AegisNet's machine. Each option here was tried against an OpenSSH server."""
+    guide = (REPO_ROOT / "docs" / "live-sensor.md").read_text(encoding="utf-8")
+    [options] = re.findall(r"^restrict,.*$", guide, re.M)
+
+    assert options.split(",") == [
+        "restrict",
+        "port-forwarding",
+        'permitopen="127.0.0.1:8000"',
+        'permitlisten="127.0.0.1:1"',
+        'command="/usr/sbin/nologin"',
+    ]
+
+
 def test_the_tunnel_opens_no_port_to_the_network() -> None:
     (command,) = [
         line for line in settings("aegisnet-tunnel.service") if line.startswith("ExecStart=")

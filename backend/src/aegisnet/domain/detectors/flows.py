@@ -18,6 +18,8 @@ SYN: Final = 0x02
 CONGESTION: Final = 0x40 | 0x80
 """ECE and CWR. A first packet may carry them to offer congestion notification."""
 _FLAGS: Final = re.compile(r"[0-9A-Fa-f]{1,2}")
+EMPTY_FRAME: Final = {4: 64, 6: 78}
+"""The most that one packet without content weighs, a VLAN tag and padding included."""
 
 
 def parse_tcp_flags(value: object) -> int | None:
@@ -40,3 +42,20 @@ def is_unanswered(event: EventRow) -> bool:
     if sent is None or received is None:
         return event.pkts_toclient == 0
     return sent & ~CONGESTION == SYN and not received & SYN
+
+
+def joined_half_way(event: EventRow) -> bool:
+    """Whether this is a conversation whose beginning the sensor did not see, because it was
+    started later or had given a quiet connection up. Whichever side spoke next is then written
+    down as the client, so the record does not say who called whom.
+
+    A scan that leaves the opening out on purpose (FIN, NULL, Xmas, ACK) has no SYN either, but
+    each of its probes is one packet with nothing in it.
+    """
+    sent, received = event.tcp_flags_toserver, event.tcp_flags_toclient
+    if event.src_ip is None or sent is None or received is None or (sent | received) & SYN:
+        return False
+    return (
+        bool(event.pkts_toclient)
+        and (event.bytes_toserver or 0) > EMPTY_FRAME[event.src_ip.version]
+    )

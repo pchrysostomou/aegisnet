@@ -75,7 +75,8 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 - D-001 no longer takes somebody who browses for a scanner (version 2, ADR-043). Outside the network a
   server counts only when no attempt at it was answered, and a scan is one port on many hosts or many
   ports on one, not a pile of both. On 18 clean computers it raises nothing, where version 1 accused
-  14, and it still names all twelve recorded bots that scan.
+  14, and it still names all twelve recorded bots that scan. A conversation that the sensor joined half-way
+  and the ports of an FTP transfer are no attempts any more.
 - D-004 raises one alert per source, destination network and port per UTC day instead of one per
   source per hour, and the alert's `last_seen` moves forward while the connections go on. On two
   days of benign traffic that takes 160 alerts to 21. After a case is closed as a true positive,
@@ -154,10 +155,14 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   closed as `failed`, and the uploaded file is removed.
 - An import that was cut off left lines behind that no rule ever looked at. Whoever sent the file again
   got them back as duplicates, and only the hours of the new lines were swept. A finished batch is swept
-  over every hour that its file covers now.
+  over every hour that its lines fall in now, and over no other.
+- What was accepted could still be lost. When PostgreSQL went away during an import, or Redis was restarted
+  while uploads waited, the lines that were not stored yet were gone, although `202` had told the sender that
+  they could be forgotten. The file stays in the spool until its batch is finished now, and is taken up again
+  within ten minutes (ADR-045).
 - A job whose worker was killed in the middle of it waited twelve minutes on average before it started
   again, because the queue looked for dead workers on one call in a thousand. It starts again within two
-  minutes now, and what it had stored counts as duplicates.
+  minutes now, and its batch then says what one reading would have said.
 - Whoever updated the code and forgot `make migrate` read on the sign-in page that the API could not be
   reached, and got a traceback on the command line. `make up`, the command line, the sign-in page and the
   log now say what to run, and the API answers `503 database_not_migrated` instead of `500`. An API that

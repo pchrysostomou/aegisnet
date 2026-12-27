@@ -41,6 +41,17 @@ def test_d_002_counts_every_alert_that_the_signatures_raise() -> None:
         assert any(pattern in text for pattern in AuthBurstParams().signature_patterns), text
 
 
+def test_over_http_only_a_password_that_was_sent_and_refused_counts() -> None:
+    """With Digest and NTLM a 401 is one step of a login that succeeds, and an alert for it would
+    name somebody who knew the password."""
+    about_passwords = [line for line in SIGNATURES if "aegisnet.password" in line]
+    unset, noted, counted = about_passwords
+
+    assert 'content:!"Authorization|3a 20|Basic "; nocase; flowbits:unset' in unset
+    assert 'content:"Authorization|3a 20|Basic "; nocase; flowbits:set' in noted
+    assert 'flowbits:isset,aegisnet.password; http.stat_code; content:"401"' in counted
+
+
 def test_the_sender_has_no_privileges_to_lose() -> None:
     assert settings("aegisnet-sender.service") >= {
         "DynamicUser=yes",

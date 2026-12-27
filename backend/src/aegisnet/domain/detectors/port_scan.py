@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Final
 
 from aegisnet.domain.detectors.addresses import is_internal
-from aegisnet.domain.detectors.flows import is_unanswered
+from aegisnet.domain.detectors.flows import is_unanswered, joined_half_way
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
     DetectionError,
@@ -32,6 +32,9 @@ SAMPLE_PORTS: Final = 20
 SAMPLE_HOSTS: Final = 10
 SIGNAL_SATURATION: Final = 3.0
 """Signal strength reaches 1.0 at three times the threshold."""
+FTP_DATA: Final = "ftp-data"
+"""What the sensor calls a connection that was agreed on inside an FTP login. Every file gets a
+port of its own, so a camera that stores a picture every few seconds visits dozens."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +52,14 @@ class PortScanParams:
         for name, value in asdict(self).items():
             if not 2 <= value <= 100_000:
                 raise DetectionError(f"{name} must be between 2 and 100000")
+
+
+def _is_attempt(event: EventRow) -> bool:
+    """A record of somebody trying a port of somebody else's choosing: neither the middle of an
+    old conversation nor a port that the two had just agreed on."""
+    if event.event_type is not EventType.flow or event.app_proto == FTP_DATA:
+        return False
+    return not joined_half_way(event)
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,9 +156,9 @@ class PortScanDetector:
     def run(self, window: EventWindow) -> list[DetectionResult]:
         per_source: dict[str, dict[tuple[str, int], list[EventRow]]] = {}
         for event in window.events:
-            if event.event_type is not EventType.flow:
-                continue
             if event.src_ip is None or event.dest_ip is None or event.dest_port is None:
+                continue
+            if not _is_attempt(event):
                 continue
             target = (str(event.dest_ip), event.dest_port)
             per_source.setdefault(str(event.src_ip), {}).setdefault(target, []).append(event)

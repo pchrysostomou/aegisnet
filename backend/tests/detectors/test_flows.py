@@ -1,4 +1,4 @@
-"""Whether anybody answered: what the sensor's flags say, and what no counter can."""
+"""Whether anybody answered, and whether anybody asked: what the sensor's flags say."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from aegisnet.domain.detectors.flows import is_unanswered, parse_tcp_flags
+from aegisnet.domain.detectors.flows import is_unanswered, joined_half_way, parse_tcp_flags
 from tests.detectors.conftest import WINDOW_START, flow_row
 
 pytestmark = pytest.mark.unit
@@ -45,6 +45,50 @@ def test_without_flags_silence_is_all_there_is_to_go_by() -> None:
     assert not is_unanswered(replace(bare, proto="UDP", pkts_toclient=1))
     assert not is_unanswered(replace(bare, pkts_toclient=None)), "no counters, no claim"
     assert is_unanswered(replace(SILENCE, tcp_flags_toclient=None)), "half a pair is no pair"
+
+
+@pytest.mark.parametrize(
+    ("flags", "sent", "received", "half_way", "why"),
+    [
+        ((0x00, 0x00), (6, 384), (6, 354), True, "a pool of connections older than the sensor"),
+        ((0x00, 0x00), (1, 74), (1, 54), True, "one line and its acknowledgement"),
+        ((0x18, 0x10), (1, 74), (1, 54), True, "a sensor that picks connections up half-way"),
+        ((0x00, 0x00), (1, 54), (1, 54), False, "a FIN, NULL, Xmas or ACK probe at a shut door"),
+        ((0x00, 0x00), (1, 64), (1, 64), False, "the same with a VLAN tag and padding"),
+        ((0x00, 0x00), (2, 128), (0, 0), False, "a probe that was repeated, as nothing came back"),
+        ((0x1B, 0x1B), (6, 700), (6, 900), False, "a conversation the sensor saw from the start"),
+        ((None, None), (6, 700), (6, 900), False, "UDP has no opening to miss"),
+    ],
+)
+def test_a_conversation_joined_half_way_is_told_from_a_probe(
+    flags: tuple[int | None, int | None],
+    sent: tuple[int, int],
+    received: tuple[int, int],
+    half_way: bool,
+    why: str,
+) -> None:
+    flow = replace(
+        SILENCE,
+        tcp_flags_toserver=flags[0],
+        tcp_flags_toclient=flags[1],
+        pkts_toserver=sent[0],
+        bytes_toserver=sent[1],
+        pkts_toclient=received[0],
+        bytes_toclient=received[1],
+    )
+    assert joined_half_way(flow) is half_way, why
+
+
+def test_an_empty_packet_weighs_more_over_ipv6() -> None:
+    flow = replace(
+        flow_row(WINDOW_START, "2001:db8::7", "2001:db8::9", 23),
+        tcp_flags_toserver=0,
+        tcp_flags_toclient=0,
+        pkts_toclient=1,
+    )
+    assert not joined_half_way(replace(flow, bytes_toserver=74))
+    assert joined_half_way(replace(flow, bytes_toserver=94))
+    assert not joined_half_way(replace(flow, bytes_toserver=94, src_ip=None))
 
 
 def test_flags_are_two_hexadecimal_digits_or_nothing() -> None:

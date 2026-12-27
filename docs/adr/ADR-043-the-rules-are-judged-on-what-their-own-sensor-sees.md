@@ -63,15 +63,21 @@ Inside the network every host and port that a machine tries still counts, answer
 machines have a reason to visit fifteen of their neighbours. Outside it a target counts only when no
 attempt at it was answered, because reaching servers that answer is what browsing is. The rule also
 asks for the shape of a scan, one port on many hosts or many ports on one, instead of adding unrelated
-ports and hosts together. The thresholds did not change.
+ports and hosts together. The thresholds are the same numbers, but `min_flows` is now compared with the
+connections to targets that count: fifteen dead hosts tried once each stay under its twenty, however busy the
+machine is besides.
 
 ### D-002 version 2: whoever tried to log in
 
-An alert record that says `"direction": "to_client"` was raised by the server's packet, so whoever tried to
-log in is its destination, and the target is its source. The count, the burst and the thresholds are as
-they were: the rule fires when it fired before and names the other machine. That is a correction and not a
-trade, so it was not put to the conditions below. An alert that says nothing about its direction is read
-as before.
+An alert record that says `"direction": "to_client"` was raised by the server's packet. When that packet
+turned a login down, whoever tried to log in is the record's destination, and the target is its source. An
+alert that says nothing about its direction is read as before.
+
+The count, the burst and the thresholds are as they were, but they are counted for another machine, so it also
+changes when the rule fires. A server that turns down two guesses from each of many addresses was one alert
+that named the server, and is none now, because no address reaches ten. An address that is turned away once by
+each of twelve servers was none, and is one now. This was not put to the conditions below, because no recording
+could judge it: they were read without signatures for logins, and D-002 had nothing to read in any of them.
 
 Suricata's package brings no signatures, and without them D-002 has nothing to read.
 [`infra/sensor/aegisnet.rules`](../../infra/sensor/aegisnet.rules) has six, for failed logins over HTTP, FTP
@@ -205,6 +211,30 @@ reason, so being named had said nothing.
 [The evaluation](../evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27) has the tables by
 recording and the commands.
 
+### Corrected after the measurement
+
+An independent review read the rules once more after they had been scored. It found four cases that no recording
+had shown, and each was tried with real packets and both versions of Suricata that this project supports:
+
+- **D-001 counted the middle of an old conversation.** When the sensor has just been started, or has given up a
+  quiet connection, it writes down whichever side speaks next as the client. A database that answers on
+  twenty-five connections of one application had thus tried twenty-five ports of it. Such a record has no
+  `SYN` in either direction and says something, and it is left out now. A FIN, NULL, Xmas or ACK scan has no
+  `SYN` either, but each of its probes is one empty packet, and it is still reported.
+- **D-001 counted the ports of FTP.** Every file travels to a port of its own that the two sides have just
+  agreed on, so a camera that stores a picture every few seconds was a scanner. The sensor labels such a
+  connection `ftp-data`, and it is left out.
+- **D-002 turned every alert around that the server's packet had raised.** A page that attacks a browser is the
+  server's packet as well, its class "Attempted User Privilege Gain" is on the rule's list, and the owner of
+  the browser was named. Only a refusal is turned around now: an alert whose class says that something was
+  unsuccessful, or whose signature speaks of a login.
+- **The signatures for HTTP counted logins that succeed,** because with Digest and NTLM a `401` is one step
+  of them. They read the Basic method only.
+
+The recordings can no longer judge a rule, and they were not asked to. They were asked whether these corrections
+change what is published above. They do not: over the 7.4 million connections of the 99 recordings that D-001 is
+scored on, 40,959 of them joined half-way, each of its 432 alerts is the same, evidence included.
+
 ## Consequences
 
 - Somebody who browses the web is no longer a scanner. On the household network the rules raise about
@@ -214,6 +244,8 @@ recording and the commands.
   that are named are the bots of one recording; without that recording it is 16 of 44.
 - The case of a password burst names the attacker, so its severity follows the attacker's machine, and the
   targets are in the evidence.
+- A sweep adds alerts and updates them, and never removes one. What version 1 raised before the update stays
+  until somebody closes its case.
 - The held-out recordings have been opened. They can no longer judge anything, and the next version of a rule
   needs recordings that nobody here has looked at.
 - Judging a rule now takes the packets of 115 recordings, which are not redistributed here.

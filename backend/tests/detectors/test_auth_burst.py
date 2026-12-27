@@ -165,6 +165,23 @@ def test_the_one_who_guesses_is_named_whichever_side_the_signature_matched() -> 
     assert unsaid.entity.value == ATTACKER
 
 
+def test_a_page_that_attacks_browsers_is_not_taken_for_a_server_that_refuses_logins() -> None:
+    """Both are the server's packets and both belong to a "privilege gain" class. Only what turns
+    a login down was provoked by the other side."""
+    detector = AuthBurstDetector()
+    exploit = from_the_servers_side(
+        _burst(12, 60, signature="ET WEB_CLIENT Possible Browser Memory Corruption Attempt")
+    )
+    [hit] = detector.run(_window(exploit))
+    assert hit.entity.value == "10.10.0.20" and hit.evidence["distinct_targets"] == 1
+
+    refusal = from_the_servers_side(
+        _burst(12, 60, signature="Bad reply", category="Unsuccessful User Privilege Gain")
+    )
+    [hit] = detector.run(_window(refusal))
+    assert hit.entity.value == ATTACKER
+
+
 def test_an_alert_with_half_its_addresses_is_not_guessed_at() -> None:
     detector = AuthBurstDetector()
     refused = from_the_servers_side(_burst(12, 60))

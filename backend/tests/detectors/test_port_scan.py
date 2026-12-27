@@ -4,6 +4,7 @@ samples, purity."""
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -114,9 +115,42 @@ def test_a_scan_has_the_shape_of_one() -> None:
     detector = PortScanDetector()
     peers = [(f"203.0.113.{1 + index % 250}", 20_000 + index) for index in range(200)]
     assert detector.run(_window(_rows(peers))) == []
-    [hit] = detector.run(_window(_rows([*peers, *((h, 6881) for h, _ in peers[:15])])))
+    [hit] = detector.run(_window(_rows([*peers, *((h, 51413) for h, _ in peers[:15])])))
     assert hit.evidence["distinct_dest_hosts"] == 15 and hit.evidence["distinct_dest_ports"] == 2
-    assert hit.evidence["sample_dest_ports"][0] == 6881, "the port that was scanned comes first"
+    assert hit.evidence["sample_dest_ports"][0] == 51413, "the port that was scanned comes first"
+
+
+def test_an_old_conversation_is_no_attempt_and_a_scan_without_an_opening_is() -> None:
+    """A database that speaks first on twenty-five connections older than the sensor looks like
+    a visit to twenty-five ports of its client. The sizes are the ones Suricata wrote down."""
+    detector = PortScanDetector()
+    ports = _rows([("10.10.0.23", 50_001 + 7 * index) for index in range(25)], src="10.10.0.5")
+    unopened = [replace(row, tcp_flags_toserver=0, tcp_flags_toclient=0) for row in ports]
+    talk = {"pkts_toserver": 6, "bytes_toserver": 384, "pkts_toclient": 6, "bytes_toclient": 354}
+    assert detector.run(_window([replace(row, **talk) for row in unopened])) == []
+
+    probe = {"pkts_toserver": 1, "bytes_toserver": 54, "pkts_toclient": 1, "bytes_toclient": 54}
+    [hit] = detector.run(_window([replace(row, **probe) for row in unopened]))
+    assert hit.evidence["distinct_dest_ports"] == 25, "a FIN, NULL, Xmas or ACK scan"
+
+
+def test_a_camera_that_stores_its_pictures_over_ftp_is_no_scanner() -> None:
+    """Each file travels to a port that the two agreed on a moment before."""
+    detector = PortScanDetector()
+    pictures = _rows([("10.10.0.5", 50_000 + 13 * index) for index in range(25)], answered=True)
+    assert detector.run(_window([replace(row, app_proto="ftp-data") for row in pictures])) == []
+    [hit] = detector.run(_window(pictures))
+    assert hit.evidence["distinct_dest_ports"] == 25
+
+
+def test_only_what_counts_brings_a_scan_over_the_least_number_of_connections() -> None:
+    """Fifteen dead hosts tried once each are under it, however busy the machine is besides."""
+    detector = PortScanDetector()
+    dead = [(f"203.0.113.{1 + index}", 445) for index in range(15)]
+    busy = _rows([("198.51.100.7", 443)] * 200, answered=True)
+    assert detector.run(_window(_rows(dead) + busy)) == []
+    [hit] = detector.run(_window(_rows(dead * 2) + busy))
+    assert hit.evidence["distinct_dest_hosts"] == 15 and hit.evidence["flows"] == 30
 
 
 def test_min_flows_and_non_flow_events_are_respected() -> None:

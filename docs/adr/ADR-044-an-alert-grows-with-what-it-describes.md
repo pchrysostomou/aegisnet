@@ -34,7 +34,8 @@ hour, at severity 5. A scan of a whole network would have been told as a scan of
 4. **An open case becomes as severe as its alerts have become.** No new alert would explain why it moved up
    the queue, so its timeline gets a line that does.
 5. **What an analyst has judged stays as it was judged.** Neither the alerts of a closed case nor the case
-   change.
+   change, not even when it is closed at the moment in which an alert of it is seen again: whichever comes
+   second waits for the first and then looks once more.
 
 ### An hour that is not over yet
 

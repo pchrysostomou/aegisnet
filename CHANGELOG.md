@@ -75,8 +75,8 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 - D-001 no longer takes somebody who browses for a scanner (version 2, ADR-043). Outside the network a
   server counts only when no attempt at it was answered, and a scan is one port on many hosts or many
   ports on one, not a pile of both. On 18 clean computers it raises nothing, where version 1 accused
-  14, and it still names all twelve recorded bots that scan. A conversation that the sensor joined half-way
-  and the ports of an FTP transfer are no attempts any more.
+  14, and it still names all twelve recorded bots that scan. A conversation that the sensor joined half-way,
+  a server's last word on an idle connection and the ports of an FTP transfer are no attempts any more.
 - D-004 raises one alert per source, destination network and port per UTC day instead of one per
   source per hour, and the alert's `last_seen` moves forward while the connections go on. On two
   days of benign traffic that takes 160 alerts to 21. After a case is closed as a true positive,

@@ -20,6 +20,9 @@ CONGESTION: Final = 0x40 | 0x80
 _FLAGS: Final = re.compile(r"[0-9A-Fa-f]{1,2}")
 EMPTY_FRAME: Final = {4: 64, 6: 78}
 """The most that one packet without content weighs, a VLAN tag and padding included."""
+FIRST_CLIENT_PORT: Final = 32_768
+"""Whoever opens a connection is given a port of its own from here up by Linux, and from 49152 up by
+other systems. Services listen below."""
 
 
 def parse_tcp_flags(value: object) -> int | None:
@@ -50,11 +53,15 @@ def joined_half_way(event: EventRow) -> bool:
     down as the client, so the record does not say who called whom.
 
     A scan that leaves the opening out on purpose (FIN, NULL, Xmas, ACK) has no SYN either, but
-    each of its probes is one packet with nothing in it.
+    each of its probes is one packet with nothing in it. So is a service's last word on a
+    connection that nobody used any more, and so is its question whether the client is still
+    there. Those go to a port that only a client has, and nothing listens there to be scanned.
     """
     sent, received = event.tcp_flags_toserver, event.tcp_flags_toclient
     if event.src_ip is None or sent is None or received is None or (sent | received) & SYN:
         return False
+    if (event.src_port or FIRST_CLIENT_PORT) < FIRST_CLIENT_PORT <= (event.dest_port or 0):
+        return True
     return (
         bool(event.pkts_toclient)
         and (event.bytes_toserver or 0) > EMPTY_FRAME[event.src_ip.version]

@@ -279,35 +279,44 @@ async def _seen_again(session: AsyncSession, key: str, alert: NewAlert) -> str |
     threat and closed the case, the same activity after that moment is news: the answer is the
     key that raises it again. A case closed as a false positive or as benign has been judged and
     stays quiet."""
-    stored = (
-        await session.execute(
-            select(Incident.case_number, Incident.status, Incident.closed_at)
-            .select_from(Alert)
-            .outerjoin(IncidentAlert, IncidentAlert.alert_id == Alert.id)
-            .outerjoin(Incident, Incident.id == IncidentAlert.incident_id)
-            .where(Alert.dedup_key == key)
+    # A statement reads the case as it was when the statement began. So whoever else is changing
+    # the alert is waited for first, and somebody may close the case in the meantime.
+    await session.execute(select(Alert.id).where(Alert.dedup_key == key).with_for_update())
+    judged = (
+        select(IncidentAlert.alert_id)
+        .join(Incident, Incident.id == IncidentAlert.incident_id)
+        .where(IncidentAlert.alert_id == Alert.id, Incident.closed_at.is_not(None))
+        .exists()
+    )
+    await session.execute(
+        update(Alert)
+        .where(Alert.dedup_key == key, Alert.last_seen < alert.last_seen, ~judged)
+        .values(last_seen=alert.last_seen)
+    )
+    # The conditions are in the statement, so of two sweeps at once the larger finding stays.
+    await session.execute(
+        update(Alert)
+        .where(
+            Alert.dedup_key == key,
+            Alert.event_count < alert.event_count,
+            Alert.severity <= alert.severity,
+            ~judged,
         )
-    ).one_or_none()
-    if stored is None or stored.closed_at is None:
+        .values(**_measured(alert))
+    )
+    confirmed: str | None = (
         await session.execute(
-            update(Alert)
-            .where(Alert.dedup_key == key, Alert.last_seen < alert.last_seen)
-            .values(last_seen=alert.last_seen)
-        )
-        # The conditions are in the statement, so of two sweeps at once the larger finding stays.
-        await session.execute(
-            update(Alert)
+            select(Incident.case_number)
+            .join(IncidentAlert, IncidentAlert.incident_id == Incident.id)
+            .join(Alert, Alert.id == IncidentAlert.alert_id)
             .where(
                 Alert.dedup_key == key,
-                Alert.event_count < alert.event_count,
-                Alert.severity <= alert.severity,
+                Incident.status == IncidentStatus.closed_true_positive,
+                Incident.closed_at < alert.last_seen,
             )
-            .values(**_measured(alert))
         )
-        return None
-    if stored.status is IncidentStatus.closed_true_positive and stored.closed_at < alert.last_seen:
-        return f"{key}:after={stored.case_number}"
-    return None
+    ).scalar_one_or_none()
+    return None if confirmed is None else f"{key}:after={confirmed}"
 
 
 class SqlAlertStore:

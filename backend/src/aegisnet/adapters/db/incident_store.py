@@ -275,7 +275,11 @@ class SqlIncidentStore:
         grown = (
             select(Incident.id, Incident.correlation_key, Incident.severity)
             .join(latest, latest.c.incident_id == Incident.id)
-            .where(latest.c.severity > Incident.severity_rationale["member_max"].as_integer())
+            .where(
+                latest.c.severity > Incident.severity_rationale["member_max"].as_integer(),
+                # Said again, because of a row that was locked only this much is read a second time.
+                Incident.status.notin_(_CLOSED),
+            )
             .with_for_update(of=Incident)
         )
         async with self._sessions() as session, session.begin():

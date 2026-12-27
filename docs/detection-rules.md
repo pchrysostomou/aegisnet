@@ -87,7 +87,10 @@ packet came back. D-001 asks this question.
 
 A connection that the sensor joined half-way does not even say who called whom, because whichever side spoke
 next is written down as the client. D-001 leaves it out. A FIN, NULL, Xmas or ACK scan shows no `SYN` either
-and does count: each of its probes is one packet with nothing in it, and a conversation says something.
+and does count: each of its probes is one packet with nothing in it, and a conversation says something. One kind
+of empty packet does not count, the one that a service sends to a client: from a port below 32768 to one from
+there up. That is how a server gives up a connection which nobody used any more, or asks whether the client is
+still there.
 
 An `alert` record is written from the side of the packet that raised it, and its `direction` says which
 side that was. After `to_client` the packet was the server's, so the record's source is the
@@ -193,7 +196,7 @@ either threshold. Both thresholds are inclusive.
 | Both thresholds are absolute counts of distinct ports and hosts, not ratios of flows | `negative/lb-health-checks`: a load balancer probing 4 backends on 3 ports every two minutes; 60 flows, 12 targets, 4 hosts, 3 ports |
 | `min_flows` keeps a handful of unrelated connections from being weighed | `negative/service-discovery-within-threshold`: 8 hosts × 2 ports twice, 32 flows, well under both thresholds |
 | Only `flow` records count, and only per source: high-volume traffic to one service is one target | `negative/dns-client-bursts`: 300 DNS queries to the resolver |
-| A conversation that the sensor joined half-way is no attempt | twenty-five open connections to a database, the server of which speaks first (`tests/detectors/test_port_scan.py`) |
+| A conversation that the sensor joined half-way is no attempt | twenty-five open connections to a database, the server of which speaks first, or ends them because nobody used them (`tests/detectors/test_port_scan.py`) |
 | A port agreed on inside an FTP login is no attempt, and one that stays shut was never agreed on | a camera that stores its pictures over FTP, each on a port of its own, not all of which the sensor labels (the same file) |
 
 **Positive cases.** `vertical-40-ports` (one host, 40 ports, no replies), `horizontal-30-hosts-445`
@@ -208,12 +211,21 @@ than 20 ports and fewer than 15 hosts) is not detected, and neither is one that 
 a distributed scan from many sources is not detected
 (each source is tallied alone); a scan that spoofs its source address is attributed to the spoofed address.
 A sweep of outside hosts that *all* answer looks like browsing and is not reported, and neither is malware
-that talks to dozens of living peers. The other way round, an honest machine with many dead contacts can trip
-the rule: a device whose list of time servers is out of date, a resolver whose name servers are gone, a mail
-server with many dead recipients. So can every machine in use while the line to the outside is down, because
-then no door opens. Leaving out a machine that nobody answers would leave out worms: in 63 of the 68 alerts on a
-recorded one nothing outside had answered it either. A device that stores many files over FTP with encryption can
-trip the rule too, because the sensor cannot read which ports were agreed on.
+that talks to dozens of living peers. A FIN, NULL, Xmas or ACK scan that comes from the port of a service, which
+some do to get past a firewall, is judged on the ports below 32768 alone.
+
+The other way round, some honest machines trip the rule:
+
+- **one whose work is to visit its neighbours:** monitoring, a backup server, a vulnerability scanner. Inside the
+  network a door counts whether it opens or not, and fifteen neighbours on one port in ten minutes are enough;
+- **one with many dead contacts:** a device whose list of time servers is out of date, a resolver whose name
+  servers are gone, a mail server with many dead recipients;
+- **every machine in use while the line to the outside is down,** because then no door opens. Leaving out a machine
+  that nobody answers would leave out worms: in 63 of the 68 alerts on a recorded one nothing outside had answered
+  it either;
+- **a device that stores many files over FTP with encryption,** because the sensor cannot read which ports were
+  agreed on.
+
 These are recorded rather than patched: each would need a different rule or a longer window and its own
 false-positive study.
 

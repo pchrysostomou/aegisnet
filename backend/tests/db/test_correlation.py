@@ -242,6 +242,61 @@ async def test_an_open_case_is_as_severe_as_its_alert_has_become(sessions) -> No
     assert (await _stored(sessions), await _cases(sessions)) == before
 
 
+async def _somebody_waits(engine: AsyncEngine) -> None:
+    """Until a statement waits for a row that another one holds. A role sees only its own."""
+    waits = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE usename = current_user AND wait_event_type = 'Lock'"
+    )
+    async with asyncio.timeout(20), engine.connect() as connection:
+        while not (await connection.execute(waits)).scalar_one():
+            await connection.rollback()
+            await asyncio.sleep(0.02)
+
+
+async def test_an_alert_whose_case_is_closed_while_a_sweep_waits_for_it_stays_as_it_was_judged(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    """Another sweep has the alert in its hands. The case was open when this one came to it, and
+    is closed by the time it is its turn."""
+    alerts = SqlAlertStore(sessions)
+    correlation = CorrelationService(SqlIncidentStore(sessions), alerts, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case], [judged] = await _cases(sessions), await _stored(sessions)
+
+    async with sessions() as other_sweep, other_sweep.begin():
+        await other_sweep.execute(text("SELECT id FROM alerts FOR UPDATE"))
+        later = replace(_grown(900, 4), last_seen=T0 + timedelta(minutes=9))
+        waiting = asyncio.create_task(alerts.create_many([later], NOW))
+        await _somebody_waits(app_engine)
+        await _close(sessions, case, IncidentStatus.closed_benign, NOW)
+    assert await waiting == 0
+    assert await _stored(sessions) == [judged]
+
+
+async def test_a_case_that_is_closed_while_it_waits_to_be_described_again_stays_as_it_was_judged(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    await alerts.create_many([_grown(900, 4)], NOW)
+
+    async with sessions() as analyst, analyst.begin():
+        await analyst.execute(
+            text("UPDATE incidents SET status = 'closed_benign', closed_at = :now"), {"now": NOW}
+        )
+        waiting = asyncio.create_task(incidents.follow_alerts(NOW))
+        await _somebody_waits(app_engine)
+    assert await waiting == 0
+    [case] = await _cases(sessions)
+    assert (case.status, case.severity) == (IncidentStatus.closed_benign, 3)
+    detail = await incidents.get(case.id)
+    assert detail is not None and len(detail.timeline) == 1
+
+
 async def test_the_open_case_follows_its_alert_and_takes_what_happens_next(sessions) -> None:  # type: ignore[no-untyped-def]
     alerts = SqlAlertStore(sessions)
     correlation = CorrelationService(SqlIncidentStore(sessions), alerts, clock=lambda: NOW)

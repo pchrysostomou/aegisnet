@@ -79,6 +79,32 @@ def test_a_conversation_joined_half_way_is_told_from_a_probe(
     assert joined_half_way(flow) is half_way, why
 
 
+@pytest.mark.parametrize(
+    ("src_port", "dest_port", "half_way", "why"),
+    [
+        (1433, 50_012, True, "a database gives up a connection that was quiet for an hour"),
+        (22, 32_768, True, "the lowest port that Linux gives a client"),
+        (40_000, 445, False, "an ACK scan"),
+        (53, 443, False, "one that pretends to be a name server"),
+        (53, 32_767, False, "something may listen there"),
+        (40_000, 50_012, False, "nothing says which of the two is the service"),
+        (None, 50_012, False, "the port was not written down"),
+    ],
+)
+def test_an_empty_packet_from_a_service_to_a_client_is_no_probe(
+    src_port: int | None, dest_port: int, half_way: bool, why: str
+) -> None:
+    flow = replace(
+        SILENCE,
+        tcp_flags_toserver=0,
+        tcp_flags_toclient=0,
+        src_port=src_port,
+        dest_port=dest_port,
+    )
+    assert joined_half_way(flow) is half_way, why
+    assert not joined_half_way(replace(flow, tcp_flags_toserver=0x02)), "a SYN opens something"
+
+
 def test_an_empty_packet_weighs_more_over_ipv6() -> None:
     flow = replace(
         flow_row(WINDOW_START, "2001:db8::7", "2001:db8::9", 23),

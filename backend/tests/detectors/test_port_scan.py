@@ -130,8 +130,19 @@ def test_an_old_conversation_is_no_attempt_and_a_scan_without_an_opening_is() ->
     assert detector.run(_window([replace(row, **talk) for row in unopened])) == []
 
     probe = {"pkts_toserver": 1, "bytes_toserver": 54, "pkts_toclient": 1, "bytes_toclient": 54}
-    [hit] = detector.run(_window([replace(row, **probe) for row in unopened]))
+    probes = [replace(row, **probe) for row in unopened]
+    [hit] = detector.run(_window(probes))
     assert hit.evidence["distinct_dest_ports"] == 25, "a FIN, NULL, Xmas or ACK scan"
+
+    # The database gives up twenty-five connections that nobody used for an hour.
+    assert detector.run(_window([replace(row, src_port=1433) for row in probes])) == []
+    # A scan that comes from the port of a service to get past a firewall loses the high ports.
+    disguised = [
+        replace(row, src_port=53, dest_port=port)
+        for row, port in zip(probes, [*range(1, 23), 50_001, 50_002, 50_003], strict=True)
+    ]
+    [hit] = detector.run(_window(disguised))
+    assert hit.evidence["distinct_dest_ports"] == 22
 
 
 FILE_PORTS = [50_000 + 13 * index for index in range(25)]

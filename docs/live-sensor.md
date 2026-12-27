@@ -130,9 +130,10 @@ all of them do.
 
 **No alert does not mean that nothing is wrong.** On recordings of 54 infected computers the rules named 26.
 
-**An alert comes a minute or two after the traffic.** Suricata writes a connection down a minute after it is over,
-and one that has no end, as with UDP, after five silent minutes. Then the sender looks once a minute. The pattern
-has to be complete as well, and for D-004 that is ten calls within one hour of the clock.
+**An alert comes a minute or two after the traffic.** Suricata writes a connection down a minute after it is over.
+One that has no end, as with UDP, it writes down after five silent minutes, and a TCP connection that nobody ends
+after ten. Then the sender looks once a minute. The pattern has to be complete as well, and for D-004 that is ten
+calls within one hour of the clock.
 
 ## 6. Good to know
 

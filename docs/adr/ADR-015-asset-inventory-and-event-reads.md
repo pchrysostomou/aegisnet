@@ -61,5 +61,9 @@ whose networks are replaced by a `PATCH`.
 - Negative: the overlap check reads every active network before a write. At lab scale
   that is a few hundred rows; a large inventory would want the GiST overlap query inside
   the transaction instead.
+- Negative: the check and the write are two steps. Two requests that give the same address to
+  two machines within the same few milliseconds are both accepted. The precedence above then
+  still names one of the two, always the same, and the next change to the address of either is
+  refused until one of them has another.
 - Negative: the hermetic coverage gate now excludes the SQL stores and the worker, which
   the database suite and the stack exercise instead; `docs/STATUS.md` records both numbers.

@@ -851,6 +851,7 @@ set aside and the infected device as one that the rules were designed with. That
 | Passwords over SSH | 15:51:00 | 15:51:40, the same |
 | Passwords over FTP to a real server, by programs that ask for encryption first | 20:44:06 | 20:44:42, D-002, severity 3 with 11 failures. In the end all 30 are in the one alert, with severity 4 |
 | The scan | 18:00:10 | 18:01:56, D-001, severity 3 with 43 ports. A minute later 96 ports and severity 4, and in the end all 451 in the one alert |
+| Passwords over SSH, guessed by the machine that had scanned | 18:10:05 | 18:10:56, D-002, severity 3, in the case of the scan |
 | A machine that asks for a page every few seconds with the right password | 15:36:30 | none |
 | 25 logins at that FTP server with the right password | 20:42:59 | none |
 | The camera | 17:44:13 | none |
@@ -892,7 +893,7 @@ raised 18 of them. The nineteenth had been raised before its hour was over, and 
   from one time server to the next. That is not corrected, and the rule's
   [known limitations](detection-rules.md#d-001-port-scan) say why.
 
-**Once more with the last version.** A third review asked for corrections after those seven hours. With them in place
+**Once more after that.** A third review asked for corrections after those seven hours. With them in place
 the same sensor heard fifteen names that a real FTP server refused before it had seen a password, 25 logins that it
 accepted, and a scan of 90 ports. The refused names were a case after 40 seconds and the scan after two and a half
 minutes. The logins were none.

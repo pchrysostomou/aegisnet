@@ -30,7 +30,7 @@ from aegisnet.domain.enums import (
     SampleRole,
     SourceType,
 )
-from aegisnet.domain.ports import AlertFilter, BatchProvenance, NewAlert
+from aegisnet.domain.ports import AlertFilter, BatchProvenance, EventQuery, NewAlert
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.detection_service import DetectionService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
@@ -59,8 +59,7 @@ PROVENANCE = BatchProvenance(
 )
 
 
-@pytest.fixture(autouse=True)
-async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
+async def _empty_tables(migrator_engine: AsyncEngine) -> None:
     async with migrator_engine.begin() as connection:
         for table in (
             "alert_events",
@@ -76,7 +75,15 @@ async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
             "assets",
         ):
             await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
+
+
+@pytest.fixture(autouse=True)
+async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
+    """Before each test, and after the last one: the suite ends by undoing every migration, and
+    Zeek batches left behind stand in the way of that."""
+    await _empty_tables(migrator_engine)
     yield
+    await _empty_tables(migrator_engine)
 
 
 @pytest.fixture
@@ -270,7 +277,43 @@ async def test_the_sweep_runs_end_to_end_on_postgres(sessions, service: Detectio
     assert len(detail.events) == 20 and len(detail.assets) == 1
     runs = [r for r in await service.list_runs(limit=10) if r.rule_id == "D-001"]
     assert [r.alerts_created for r in runs] == [0, 1]
-    assert [r.version for r in await service.list_rules()] == [1, 1, 1, 2, 1]
+    assert [r.version for r in await service.list_rules()] == [2, 1, 1, 3, 1]
+
+
+async def test_a_connection_is_loaded_with_its_end_and_whether_anybody_answered(sessions) -> None:  # type: ignore[no-untyped-def]
+    """Neither is a column. Both are read out of the stored record, so what an earlier version
+    imported answers too, and a record that has something else there says nothing."""
+    start = WINDOW_START.isoformat()
+    record = {"timestamp": start, "event_type": "flow", "proto": "TCP", "dest_port": 23}
+    record |= {"src_ip": "10.0.0.1", "dest_ip": "192.0.2.1"}
+    flow = {"start": start, "end": "2026-09-01T10:00:03.500000+0000"}
+    refused = {"tcp_flags_ts": "02", "tcp_flags_tc": "14"}
+    alert = {"signature": "s", "signature_id": 1, "category": "c", "severity": 1}
+    records = [
+        record | {"src_port": 1, "flow": flow, "tcp": refused},
+        record | {"src_port": 2, "flow": {"start": start}},
+        record | {"src_port": 3, "flow": flow | {"end": "soon"}, "tcp": {"tcp_flags_ts": "SYN"}},
+        record | {"src_port": 4, "flow": {"start": start}, "tcp": ["02", "14"]},
+        record
+        | {"src_port": 5, "flow": flow, "tcp": refused, "event_type": "alert", "alert": alert},
+    ]
+    ingest = IngestService(
+        SqlIngestStore(sessions), limits_from_settings(make_settings()), clock=lambda: T0
+    )
+    summary = await ingest.ingest([json.dumps(one) for one in records], PROVENANCE)
+    assert summary.counts.stored == 5
+    store = SqlEventReadStore(sessions)
+    loaded, _ = await store.load(WINDOW_START, WINDOW_END, max_events=10)
+    assert {
+        row.src_port: (row.flow_end, row.tcp_flags_toserver, row.tcp_flags_toclient)
+        for row in loaded
+    } == {
+        1: (WINDOW_START + timedelta(seconds=3.5), 0x02, 0x14),
+        **dict.fromkeys((2, 3, 4, 5), (None, None, None)),
+    }
+    assert all(row.payload is None for row in loaded), "a sweep never carries the record itself"
+    page = await store.query(EventQuery(WINDOW_START, WINDOW_END))
+    assert all(row.flow_end is None for row in page.items), "a reader is not given half an answer"
 
 
 async def test_matching_sensor_evidence_never_changes_detector_inputs(

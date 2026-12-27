@@ -1,4 +1,5 @@
-"""D-001 port scan: thresholds, the connection-count guard, samples, purity."""
+"""D-001 port scan: thresholds, the connection-count guard, what counts outside the network,
+samples, purity."""
 
 from __future__ import annotations
 
@@ -25,10 +26,21 @@ SCANNER = "10.10.0.99"
 
 
 def _rows(
-    targets: list[tuple[str, int]], *, src: str = SCANNER, answered: bool = False
+    targets: list[tuple[str, int]],
+    *,
+    src: str = SCANNER,
+    answered: bool = False,
+    refused: bool = False,
 ) -> list[EventRow]:
     return [
-        flow_row(WINDOW_START + timedelta(seconds=i), src, host, port, answered=answered)
+        flow_row(
+            WINDOW_START + timedelta(seconds=i),
+            src,
+            host,
+            port,
+            answered=answered,
+            refused=refused,
+        )
         for i, (host, port) in enumerate(targets)
     ]
 
@@ -64,6 +76,47 @@ def test_many_connections_to_one_target_never_count() -> None:
     detector = PortScanDetector()
     busy = _rows([("10.10.0.20", 22)] * 500, src="10.10.0.31", answered=True)
     assert detector.run(_window(busy)) == []
+
+
+def test_browsing_is_not_a_scan_and_a_worm_is() -> None:
+    """A page opens connections to dozens of servers. The first version called each person who
+    browsed a scanner: 25 alerts in four hours on three ordinary computers."""
+    detector = PortScanDetector()
+    servers = [(f"198.51.100.{1 + index}", 443) for index in range(60)]
+    browsing = _rows(servers * 4, answered=True) + _rows([("203.0.113.9", 443)] * 5)
+    assert detector.run(_window(browsing)) == []
+    inside = [(f"10.10.0.{1 + index}", 445) for index in range(60)]
+    [hit] = detector.run(_window(_rows(inside, answered=True)))
+    assert hit.evidence["distinct_dest_hosts"] == 60, "nobody browses sixty of their neighbours"
+    assert hit.confidence == 0.5
+
+    for outcome in ({}, {"refused": True}):
+        [hit] = detector.run(_window(_rows([(host, 23) for host, _ in servers], **outcome)))
+        assert hit.evidence["distinct_dest_hosts"] == 60 and hit.confidence == 1.0
+
+
+def test_a_server_that_answered_once_is_no_part_of_a_scan() -> None:
+    """Outside, a target counts when every attempt at it failed. What the evidence and the
+    samples hold is the scan, not the browsing that went on beside it."""
+    detector = PortScanDetector()
+    dead = _rows([(f"203.0.113.{1 + index}", 23) for index in range(30)])
+    alive = _rows([(f"198.51.100.{1 + index}", 443) for index in range(40)] * 2, answered=True)
+    flaky = _rows([("192.0.2.80", 80)] * 9) + _rows([("192.0.2.80", 80)], answered=True)
+    [hit] = detector.run(_window(dead + alive + flaky))
+    assert hit.evidence["distinct_targets"] == hit.evidence["flows"] == hit.event_count == 30
+    assert hit.evidence["sample_dest_ports"] == [23]
+    assert {sample.event_id for sample in hit.samples} <= {row.id for row in dead}
+
+
+def test_a_scan_has_the_shape_of_one() -> None:
+    """One port on many hosts, or many ports on one. A file-sharing client reaches hundreds of
+    peers, each on a port of its own, and a third of them are gone."""
+    detector = PortScanDetector()
+    peers = [(f"203.0.113.{1 + index % 250}", 20_000 + index) for index in range(200)]
+    assert detector.run(_window(_rows(peers))) == []
+    [hit] = detector.run(_window(_rows([*peers, *((h, 6881) for h, _ in peers[:15])])))
+    assert hit.evidence["distinct_dest_hosts"] == 15 and hit.evidence["distinct_dest_ports"] == 2
+    assert hit.evidence["sample_dest_ports"][0] == 6881, "the port that was scanned comes first"
 
 
 def test_min_flows_and_non_flow_events_are_respected() -> None:
@@ -115,7 +168,7 @@ def test_the_detector_is_pure_and_order_independent() -> None:
 
 def test_the_spec_describes_the_rule() -> None:
     spec = PortScanDetector().spec
-    assert spec.rule_id == "D-001" and spec.version == 1 and spec.base_severity == 3
+    assert spec.rule_id == "D-001" and spec.version == 2 and spec.base_severity == 3
     assert spec.window_seconds == 600
     assert spec.params == {"distinct_ports": 20, "distinct_hosts": 15, "min_flows": 20}
     assert "distinct (host, port)" in spec.description and spec.mitre_hint

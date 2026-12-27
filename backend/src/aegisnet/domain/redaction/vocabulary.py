@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Final, get_args
 
-from aegisnet.domain.detectors.beaconing import Pattern
+from aegisnet.domain.detectors.beaconing import EarlierPattern, Pattern
 from aegisnet.domain.detectors.dns_anomaly import Signal
 
 # Every name Suricata gives a protocol it recognised: `src/app-layer.c` in its 7.0 and 8.0
@@ -30,6 +30,6 @@ VOCABULARIES: Final[Mapping[str, frozenset[str]]] = {
     "app_proto": APP_PROTOCOLS,
     # The rules' own words, read from the types the rules are checked against: a word added to
     # a rule is known here without anybody copying it.
-    "pattern": frozenset(get_args(Pattern)),
+    "pattern": frozenset((*get_args(Pattern), *get_args(EarlierPattern))),
     "signals": frozenset(get_args(Signal)),
 }

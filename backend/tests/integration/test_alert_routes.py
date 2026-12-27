@@ -99,7 +99,7 @@ def test_rules_and_runs(
     assert rules.status_code == 200, rules.text
     assert [r["rule_id"] for r in rules.json()] == ["D-001", "D-002", "D-003", "D-004", "D-005"]
     rule = rules.json()[0]
-    assert rule["version"] == 1 and rule["enabled"] is True
+    assert rule["version"] == 2 and rule["enabled"] is True
     assert rule["params"]["distinct_ports"] == 20
     assert client.get(f"{DETECTIONS}/runs", headers=viewer_headers).status_code == 403
     runs = client.get(f"{DETECTIONS}/runs", params={"limit": 5}, headers=analyst_headers)

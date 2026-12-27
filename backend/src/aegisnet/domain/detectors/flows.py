@@ -1,0 +1,42 @@
+"""What a flow record says about the other end of a conversation.
+
+Two rules ask whether a connection got anywhere: a scan is mostly attempts that did not
+(D-001), and so is malware whose server is gone (D-004). Counting packets cannot answer it,
+because a refusal is a packet too, and neither can sizes, because a health check that opens and
+closes a connection weighs as little as a refusal does. The sensor knows: it writes the union of
+the TCP flags it saw in each direction, and a side that never got past SYN was never let in.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Final
+
+from aegisnet.domain.ports import EventRow
+
+SYN: Final = 0x02
+CONGESTION: Final = 0x40 | 0x80
+"""ECE and CWR. A first packet may carry them to offer congestion notification."""
+_FLAGS: Final = re.compile(r"[0-9A-Fa-f]{1,2}")
+
+
+def parse_tcp_flags(value: object) -> int | None:
+    """Suricata writes the union as two hexadecimal digits. Anything else is unknown."""
+    if isinstance(value, str) and _FLAGS.fullmatch(value):
+        return int(value, 16)
+    return None
+
+
+def is_unanswered(event: EventRow) -> bool:
+    """Whether an attempt to talk got nowhere: silence, or nothing but a refusal.
+
+    For TCP the client sent SYN and never anything else, and no SYN came back. A connection
+    the sensor joined half-way has no SYN at all and is not an attempt, and one whose replies
+    take a road the sensor does not see shows the client's later packets, so it is not
+    mistaken for a failure either. Where there are no flags to read (UDP, or a sensor that
+    leaves them out), nothing came back at all. A record without counters says nothing.
+    """
+    sent, received = event.tcp_flags_toserver, event.tcp_flags_toclient
+    if sent is None or received is None:
+        return event.pkts_toclient == 0
+    return sent & ~CONGESTION == SYN and not received & SYN

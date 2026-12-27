@@ -1,0 +1,5 @@
+case_id: D-004-neg-probe-that-opens-and-closes
+rule_id: D-004
+expected: no_detection
+window: { start: "2026-09-01T10:00:00Z", end: "2026-09-01T11:00:00Z" }
+notes: "Availability checks at uneven moments, each a handshake and a goodbye with no data: as few packets and bytes as a refusal, and answered every time."

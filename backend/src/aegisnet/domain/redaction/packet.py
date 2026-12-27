@@ -45,6 +45,7 @@ NUMERIC_KEYS: Final[frozenset[str]] = frozenset(
         "distinct_targets",
         "signature_ids",
         "connections",
+        "unanswered_connections",
         "mean_interval_seconds",
         "jitter",
         "regular_share",

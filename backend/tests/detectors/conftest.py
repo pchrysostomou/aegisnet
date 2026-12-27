@@ -33,9 +33,12 @@ def flow_row(
     dport: int,
     *,
     answered: bool = False,
+    refused: bool = False,
     event_type: EventType = EventType.flow,
     event_id: UUID | None = None,
 ) -> EventRow:
+    """One TCP connection as the sensor describes it: answered, turned away or met by silence."""
+    sent, received = (0x1B, 0x1B) if answered else (0x02, 0x14) if refused else (0x02, 0x00)
     return EventRow(
         id=event_id or uuid4(),
         batch_id=BATCH,
@@ -50,9 +53,9 @@ def flow_row(
         proto="TCP",
         app_proto=None,
         bytes_toserver=60,
-        bytes_toclient=800 if answered else 0,
+        bytes_toclient=800 if answered else 60 if refused else 0,
         pkts_toserver=1,
-        pkts_toclient=6 if answered else 0,
+        pkts_toclient=6 if answered else 1 if refused else 0,
         dns_query=None,
         dns_rrtype=None,
         dns_rcode=None,
@@ -63,6 +66,9 @@ def flow_row(
         sig_signature_id=None,
         sig_severity=None,
         payload=None,
+        flow_end=when,
+        tcp_flags_toserver=sent,
+        tcp_flags_toclient=received,
     )
 
 

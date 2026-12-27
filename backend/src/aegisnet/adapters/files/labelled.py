@@ -18,8 +18,10 @@ import yaml
 
 from aegisnet.domain.detectors import Baseline, Entity, EventWindow
 from aegisnet.domain.detectors.evaluation import Expectation
-from aegisnet.domain.enums import EntityType
+from aegisnet.domain.detectors.flows import parse_tcp_flags
+from aegisnet.domain.enums import EntityType, EventType
 from aegisnet.domain.eve.normalizer import normalize_lines
+from aegisnet.domain.eve.schema import parse_suricata_time
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.ports import EventRow
 
@@ -64,6 +66,13 @@ class LabelledCase:
         )
 
 
+def _said(event: NormalizedEvent, part: str, name: str) -> str | None:
+    """One text inside a flow's record; ``None`` for every other kind of event."""
+    inside = event.payload.get(part) if event.event_type is EventType.flow else None
+    value = inside.get(name) if isinstance(inside, dict) else None
+    return value if isinstance(value, str) else None
+
+
 def row_from_normalized(event: NormalizedEvent, *, batch_id: UUID = EVALUATION_BATCH) -> EventRow:
     """What the SQL store would hand back, with a deterministic id from the event hash."""
     return EventRow(
@@ -93,6 +102,9 @@ def row_from_normalized(event: NormalizedEvent, *, batch_id: UUID = EVALUATION_B
         sig_signature_id=event.sig_signature_id,
         sig_severity=event.sig_severity,
         payload=None,
+        flow_end=parse_suricata_time(_said(event, "flow", "end")),
+        tcp_flags_toserver=parse_tcp_flags(_said(event, "tcp", "tcp_flags_ts")),
+        tcp_flags_toclient=parse_tcp_flags(_said(event, "tcp", "tcp_flags_tc")),
     )
 
 

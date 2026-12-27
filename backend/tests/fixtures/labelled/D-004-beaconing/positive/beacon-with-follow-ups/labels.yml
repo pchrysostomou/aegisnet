@@ -1,0 +1,7 @@
+case_id: D-004-pos-beacon-with-follow-ups
+rule_id: D-004
+expected: detection
+expected_entity: { type: src_ip, value: "10.10.0.55" }
+expected_min_severity: 3
+window: { start: "2026-09-01T10:00:00Z", end: "2026-09-01T11:00:00Z" }
+notes: "A check-in every five minutes with a second connection half a minute after each, and six more in the first ten minutes. No two neighbouring gaps agree; the timer is in every third connection."

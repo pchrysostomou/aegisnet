@@ -268,6 +268,12 @@ class EventRow:
     payload: dict[str, Any] | None
     source_type: SourceType = SourceType.suricata_eve
     source_label: str = ""
+    flow_end: datetime | None = None
+    """This and the two below come out of a flow's stored record, for the rules that ask when a
+    connection ended and whether anybody answered it. They are filled where a detection window
+    is loaded and ``None`` everywhere else."""
+    tcp_flags_toserver: int | None = None
+    tcp_flags_toclient: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

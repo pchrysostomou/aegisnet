@@ -55,10 +55,10 @@ def test_every_shipped_rule_has_at_least_three_positive_and_three_negative_cases
         rule = directory.parent.parent.name[:5]  # "D-001-port-scan" -> "D-001"
         by_rule.setdefault(rule, {"positive": 0, "negative": 0})[directory.parent.name] += 1
     assert by_rule == {
-        "D-001": {"positive": 3, "negative": 4},
+        "D-001": {"positive": 4, "negative": 6},
         "D-002": {"positive": 3, "negative": 4},
         "D-003": {"positive": 3, "negative": 3},
-        "D-004": {"positive": 6, "negative": 6},
+        "D-004": {"positive": 8, "negative": 9},
         "D-005": {"positive": 3, "negative": 4},
     }
 

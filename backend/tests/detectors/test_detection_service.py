@@ -115,7 +115,7 @@ async def test_a_sweep_syncs_the_registry_and_writes_an_alert_with_its_links(h: 
     assert [r.rule_id for r in await h.service.list_rules()] == ["D-001"]
     [alert] = h.alerts.rows.values()
     assert alert.entity_type is EntityType.src_ip and alert.entity_value == SCANNER
-    assert alert.rule_version == 1 and alert.event_count == 40
+    assert alert.rule_version == 2 and alert.event_count == 40
     # base 3, criticality 5, signal 40/20/3 = 0.667 -> 3 + 1 + 0.333 -> 4
     assert alert.severity == 4 and reproduce(alert.severity_rationale) == 4
     assert alert.severity_rationale["asset_criticality_source"] == "asset"
@@ -216,14 +216,14 @@ async def test_one_rule_raising_never_stops_the_others() -> None:
 
 async def test_rules_are_upserted_to_the_code_version(h: Harness) -> None:
     first = await h.service.sync_rules()
-    assert first["D-001"].version == 1 and first["D-001"].params["distinct_ports"] == 20
+    assert first["D-001"].version == 2 and first["D-001"].params["distinct_ports"] == 20
 
     class NewerScan(PortScanDetector):
-        version = 2
+        version = 3
 
     newer = DetectionService(h.rules, h.runs, h.alerts, h.events, h.assets, detectors=[NewerScan()])
     second = await newer.sync_rules()
-    assert second["D-001"].version == 2 and second["D-001"].id == first["D-001"].id
+    assert second["D-001"].version == 3 and second["D-001"].id == first["D-001"].id
 
 
 @pytest.mark.parametrize(

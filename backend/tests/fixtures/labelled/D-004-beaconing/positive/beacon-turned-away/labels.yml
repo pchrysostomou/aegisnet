@@ -1,7 +1,0 @@
-case_id: D-004-pos-beacon-turned-away
-rule_id: D-004
-expected: detection
-expected_entity: { type: src_ip, value: "10.10.0.52" }
-expected_min_severity: 3
-window: { start: "2026-09-01T10:00:00Z", end: "2026-09-01T11:00:00Z" }
-notes: "Twenty minutes of attempts at random intervals of one to eleven seconds, every one refused. A refusal is a packet, so counting packets would call these answered."

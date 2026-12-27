@@ -1,0 +1,7 @@
+case_id: D-002-pos-password-refused-by-a-camera
+rule_id: D-002
+expected: detection
+expected_entity: { type: src_ip, value: "10.10.0.69" }
+expected_min_severity: 3
+window: { start: "2026-09-01T10:00:00Z", end: "2026-09-01T10:10:00Z" }
+notes: "30 guesses at the password of a camera's web page in 45 seconds. The signature matches the camera's refusals, so each alert names the camera as its source; the one who guesses is at the other end."

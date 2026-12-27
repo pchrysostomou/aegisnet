@@ -268,12 +268,13 @@ class EventRow:
     payload: dict[str, Any] | None
     source_type: SourceType = SourceType.suricata_eve
     source_label: str = ""
-    flow_end: datetime | None = None
-    """This and the two below come out of a flow's stored record, for the rules that ask when a
-    connection ended and whether anybody answered it. They are filled where a detection window
-    is loaded and ``None`` everywhere else."""
     tcp_flags_toserver: int | None = None
+    """This and the two below come out of the stored record. They are filled where a detection
+    window is loaded and ``None`` everywhere else. A flow's flags say whether anybody answered."""
     tcp_flags_toclient: int | None = None
+    direction: str | None = None
+    """Of an alert, which side's packet raised it. After ``to_client`` it was the server's, and
+    ``src_ip`` is the server."""
 
 
 @dataclass(frozen=True, slots=True)

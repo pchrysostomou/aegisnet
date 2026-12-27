@@ -21,7 +21,6 @@ from aegisnet.domain.detectors.evaluation import Expectation
 from aegisnet.domain.detectors.flows import parse_tcp_flags
 from aegisnet.domain.enums import EntityType, EventType
 from aegisnet.domain.eve.normalizer import normalize_lines
-from aegisnet.domain.eve.schema import parse_suricata_time
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.ports import EventRow
 
@@ -66,10 +65,11 @@ class LabelledCase:
         )
 
 
-def _said(event: NormalizedEvent, part: str, name: str) -> str | None:
-    """One text inside a flow's record; ``None`` for every other kind of event."""
-    inside = event.payload.get(part) if event.event_type is EventType.flow else None
-    value = inside.get(name) if isinstance(inside, dict) else None
+def _said(event: NormalizedEvent, kind: EventType, *path: str) -> str | None:
+    """One text inside the record of an event of this kind; ``None`` for every other kind."""
+    value: object = event.payload if event.event_type is kind else None
+    for name in path:
+        value = value.get(name) if isinstance(value, dict) else None
     return value if isinstance(value, str) else None
 
 
@@ -102,9 +102,9 @@ def row_from_normalized(event: NormalizedEvent, *, batch_id: UUID = EVALUATION_B
         sig_signature_id=event.sig_signature_id,
         sig_severity=event.sig_severity,
         payload=None,
-        flow_end=parse_suricata_time(_said(event, "flow", "end")),
-        tcp_flags_toserver=parse_tcp_flags(_said(event, "tcp", "tcp_flags_ts")),
-        tcp_flags_toclient=parse_tcp_flags(_said(event, "tcp", "tcp_flags_tc")),
+        tcp_flags_toserver=parse_tcp_flags(_said(event, EventType.flow, "tcp", "tcp_flags_ts")),
+        tcp_flags_toclient=parse_tcp_flags(_said(event, EventType.flow, "tcp", "tcp_flags_tc")),
+        direction=_said(event, EventType.alert, "direction"),
     )
 
 

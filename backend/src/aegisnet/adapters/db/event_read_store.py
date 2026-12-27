@@ -24,7 +24,6 @@ from aegisnet.domain.assets import IPAddress, IPNetwork
 from aegisnet.domain.detectors.addresses import INTERNAL_NETWORKS
 from aegisnet.domain.detectors.flows import parse_tcp_flags
 from aegisnet.domain.enums import EventType, SourceType
-from aegisnet.domain.eve.schema import parse_suricata_time
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import EventQuery, EventReadStore, EventRow, EventStats, Page
 
@@ -59,13 +58,18 @@ COLUMNS = (
 )
 
 FROM_THE_RECORD = tuple(
-    case(
-        (Event.event_type == EventType.flow, func.jsonb_extract_path_text(Event.payload, *path))
-    ).label(path[-1])
-    for path in (("flow", "end"), ("tcp", "tcp_flags_ts"), ("tcp", "tcp_flags_tc"))
+    case((Event.event_type == kind, func.jsonb_extract_path_text(Event.payload, *path))).label(
+        path[-1]
+    )
+    for kind, path in (
+        (EventType.flow, ("tcp", "tcp_flags_ts")),
+        (EventType.flow, ("tcp", "tcp_flags_tc")),
+        (EventType.alert, ("direction",)),
+    )
 )
-"""When a connection ended and whether anybody answered it are not columns. They are read out of
-the stored record, so events imported before a rule asked for them answer too (ADR-043)."""
+"""Whether anybody answered a connection, and which side's packet raised an alert, are not
+columns. They are read out of the stored record, so events imported before a rule asked for them
+answer too (ADR-043)."""
 
 
 def _address(value: object) -> IPAddress | None:
@@ -106,9 +110,9 @@ def _row(row: Any, payload: dict[str, Any] | None, *, recorded: bool = False) ->
         sig_signature_id=row.sig_signature_id,
         sig_severity=row.sig_severity,
         payload=payload,
-        flow_end=parse_suricata_time(row.end) if recorded else None,
         tcp_flags_toserver=parse_tcp_flags(row.tcp_flags_ts) if recorded else None,
         tcp_flags_toclient=parse_tcp_flags(row.tcp_flags_tc) if recorded else None,
+        direction=row.direction if recorded else None,
     )
 
 

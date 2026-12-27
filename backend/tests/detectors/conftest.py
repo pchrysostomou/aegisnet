@@ -66,7 +66,6 @@ def flow_row(
         sig_signature_id=None,
         sig_severity=None,
         payload=None,
-        flow_end=when,
         tcp_flags_toserver=sent,
         tcp_flags_toclient=received,
     )

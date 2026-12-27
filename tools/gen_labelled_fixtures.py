@@ -22,7 +22,6 @@ import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from itertools import pairwise
 from pathlib import Path
 
 SEED = 20260905
@@ -99,7 +98,6 @@ class Renderer:
         bytes_out: int | None = None,
         bytes_in: int | None = None,
         refused: bool = False,
-        lasted: float | None = None,
     ) -> dict:
         self.next_flow_id += 1
         sport = self.rng.randint(32768, 60999)
@@ -120,7 +118,7 @@ class Renderer:
             if bytes_in is not None:
                 counters["bytes_toclient"] = bytes_in
                 counters["pkts_toclient"] = max(1, bytes_in // 1400)
-            age: float = self.rng.randint(1, 45)
+            age = self.rng.randint(1, 45)
         elif refused:
             counters = {
                 "pkts_toserver": 1,
@@ -141,7 +139,6 @@ class Renderer:
                 "reason": "timeout",
             }
             age = 0
-        age = age if lasted is None else lasted
         # `when` is when the conversation happened; the record is stamped `age` seconds later,
         # when Suricata's flow manager emits it. Real sensors work this way and this generator
         # did not, which is why the D-004 fixtures passed while D-004 could not read a real
@@ -162,7 +159,7 @@ class Renderer:
                 **counters,
                 "start": suricata_timestamp(when),
                 "end": suricata_timestamp(emitted),
-                "age": int(age),
+                "age": age,
                 "alerted": False,
             },
         }
@@ -194,10 +191,12 @@ class Renderer:
         category: str,
         *,
         app_proto: str = "ssh",
+        on_the_answer: bool = False,
     ) -> dict:
-        """A Suricata signature hit; the auth-failure indicators D-002 reads."""
+        """A Suricata signature hit; the auth-failure indicators D-002 reads. One that matched
+        the server's answer is written down from the server's side."""
         self.next_flow_id += 1
-        return {
+        record = {
             "timestamp": suricata_timestamp(when),
             "flow_id": self.next_flow_id,
             "in_iface": "lab0",
@@ -218,7 +217,14 @@ class Renderer:
                 "category": category,
                 "severity": 2,
             },
+            "direction": "to_server",
         }
+        if on_the_answer:
+            record["direction"] = "to_client"
+            for end in ("ip", "port"):
+                source, target = f"src_{end}", f"dest_{end}"
+                record[source], record[target] = record[target], record[source]
+        return record
 
     def dns(
         self,
@@ -472,6 +478,7 @@ WEB_FAIL = (
     "ET WEB_SERVER WordPress Login Failure - Brute Force",
     "Attempted User Privilege Gain",
 )
+REFUSED_PAGE = (9200003, "AEGISNET failed password, HTTP", "Unsuccessful User Privilege Gain")
 RDP_FAIL = (
     2001972,
     "ET SCAN RDP Brute Force Login Attempt",
@@ -497,6 +504,21 @@ def http_login_burst(r: Renderer) -> list[dict]:
     return [
         r.alert(when, "10.10.0.67", "10.10.0.30", 443, sid, sig, cat, app_proto="http")
         for when in spread(WINDOW_START + timedelta(minutes=3), 100, 60)
+    ]
+
+
+def password_refused_by_a_camera(r: Renderer) -> list[dict]:
+    return [
+        r.alert(
+            when,
+            "10.10.0.69",
+            "10.10.0.32",
+            80,
+            *REFUSED_PAGE,
+            app_proto="http",
+            on_the_answer=True,
+        )
+        for when in spread(WINDOW_START + timedelta(minutes=2), 45, 30)
     ]
 
 
@@ -683,46 +705,24 @@ def beacon_among_noise(r: Renderer) -> list[dict]:
 
 
 def spaced(
-    r: Renderer, src: str, dst: str, dport: int, gaps: list[float], **outcome: bool
+    r: Renderer, src: str, dst: str, dport: int, gaps: list[float], *, answered: bool = False
 ) -> list[dict]:
-    """Connections separated by exactly these gaps, all with the same outcome. The shapes below
-    are what command-and-control traffic looked like in recorded malware read through this
-    sensor (docs/evaluation.md §9)."""
+    """Connections separated by exactly these gaps. The three real shapes below are what
+    command-and-control traffic looked like in recorded malware, as Zeek wrote it down
+    (ADR-039): most check-ins go to a server that no longer answers."""
     when, records = WINDOW_START + timedelta(seconds=4), []
     for gap in [0.0, *gaps]:
         when += timedelta(seconds=gap)
-        records.append(r.flow(when, src, dst, dport, **{"answered": False, **outcome}))
+        records.append(r.flow(when, src, dst, dport, answered=answered))
     return records
 
 
-def beacon_waits_after_each_attempt(r: Renderer) -> list[dict]:
-    """A program that sleeps fifteen seconds once an attempt is over. Lost packets make an
-    attempt last nothing, one, three or seven seconds, and push the next one back by as much."""
-    when, records = WINDOW_START + timedelta(seconds=4), []
-    for _ in range(150):
-        lasted = r.rng.choice((0.2, 0.2, 1.2, 3.2, 7.2, 15.2))
-        flow = r.flow(when, "10.10.0.47", "198.51.100.47", 4554, answered=True, lasted=lasted)
-        records.append(flow)
-        when += timedelta(seconds=lasted + 15.0 + r.rng.uniform(-0.1, 0.1))
-    return records
-
-
-def beacon_with_follow_ups(r: Renderer) -> list[dict]:
-    """Asks for work every five minutes and connects again half a minute later to report. While
-    it settles in it asks for more. This is how the bot of CTU-13 scenario 54 talks."""
-    seconds = [r.rng.uniform(60, 560) for _ in range(6)]
-    for beat in range(12):
-        asks = 300 * beat + r.rng.uniform(0, 2)
-        seconds += [asks, asks + r.rng.uniform(33, 42)]
-    gaps = [later - earlier for earlier, later in pairwise(sorted(seconds))]
-    return spaced(r, "10.10.0.55", "198.51.100.55", 80, gaps, answered=True)
-
-
-def busy_client(r: Renderer) -> list[dict]:
-    """So many connections at random moments that one is always near where a beat would fall."""
-    moments = sorted(r.rng.uniform(0, HOUR - 10) for _ in range(150))
-    gaps = [later - earlier for earlier, later in pairwise(moments)]
-    return spaced(r, "10.10.0.56", "203.0.113.156", 443, gaps, answered=True)
+def beacon_unanswered_pairs(r: Renderer) -> list[dict]:
+    gaps = []
+    for _ in range(40):
+        first = r.rng.uniform(3.7, 3.9)
+        gaps += [first, 11.0 - first]
+    return spaced(r, "10.10.0.47", "198.51.100.47", 6667, gaps)
 
 
 def beacon_missed_check_ins(r: Renderer) -> list[dict]:
@@ -733,35 +733,6 @@ def beacon_missed_check_ins(r: Renderer) -> list[dict]:
 def beacon_through_timeouts(r: Renderer) -> list[dict]:
     waits = (2.5, 4.1, 7.2, 8.3, 16.6)
     return spaced(r, "10.10.0.49", "203.0.113.49", 8081, [r.rng.choice(waits) for _ in range(270)])
-
-
-def beacon_turned_away(r: Renderer) -> list[dict]:
-    waits = [float(r.rng.randint(1, 11)) for _ in range(200)]
-    return spaced(r, "10.10.0.52", "198.51.100.52", 57722, waits, refused=True)
-
-
-def page_that_does_not_load(r: Renderer) -> list[dict]:
-    """Two visits to a dead site: a browser asks many times at once, a person gives up."""
-    gaps = [r.rng.uniform(0.2, 6) for _ in range(17)] + [1500.0]
-    return spaced(
-        r, "10.10.0.53", "203.0.113.153", 443, gaps + [r.rng.uniform(0.2, 6) for _ in range(12)]
-    )
-
-
-def probe_that_opens_and_closes(r: Renderer) -> list[dict]:
-    """An availability check at uneven moments: a handshake and a goodbye, no data. By packets
-    and bytes it is as slight as a refusal, and it is answered every time."""
-    when, records = WINDOW_START + timedelta(seconds=6), []
-    for _ in range(60):
-        flow = r.flow(when, "10.10.0.54", "198.51.100.154", 8443, answered=True, lasted=0.1)
-        sizes = {"pkts_toserver": 4, "pkts_toclient": 3, "bytes_toserver": 236}
-        flow["flow"].update(sizes, bytes_toclient=180)
-        flow["tcp"].update(tcp_flags="13", tcp_flags_ts="13", tcp_flags_tc="13")
-        records.append(flow)
-        when += timedelta(seconds=r.rng.uniform(5, 110))
-        if when >= WINDOW_START + timedelta(seconds=HOUR - 5):
-            break
-    return records
 
 
 def dashboard_watched_in_bursts(r: Renderer) -> list[dict]:
@@ -1004,6 +975,19 @@ CASES: list[Case] = [
     Case(
         "D-002",
         "positive",
+        "password-refused-by-a-camera",
+        (
+            "30 guesses at the password of a camera's web page in 45 seconds. The signature "
+            "matches the camera's refusals, so each alert names the camera as its source; the "
+            "one who guesses is at the other end."
+        ),
+        password_refused_by_a_camera,
+        ("src_ip", "10.10.0.69"),
+        3,
+    ),
+    Case(
+        "D-002",
+        "positive",
         "spray-two-services-with-noise",
         (
             "12 SSH and 12 RDP failure alerts from one source in a minute, among 40 informational "
@@ -1143,27 +1127,13 @@ CASES: list[Case] = [
     Case(
         "D-004",
         "positive",
-        "beacon-waits-after-each-attempt",
+        "beacon-unanswered-pairs",
         (
-            "A program that sleeps fifteen seconds after each attempt ends. The attempts last from "
-            "nothing to fifteen seconds, so only the pauses between them are regular."
+            "A check-in every 11 seconds to a server that never answers. Each attempt is retried "
+            "once, so the sensor files two connections per beat and no single gap is regular."
         ),
-        beacon_waits_after_each_attempt,
+        beacon_unanswered_pairs,
         ("src_ip", "10.10.0.47"),
-        3,
-        window_seconds=HOUR,
-    ),
-    Case(
-        "D-004",
-        "positive",
-        "beacon-with-follow-ups",
-        (
-            "A check-in every five minutes with a second connection half a minute after each, and "
-            "six more in the first ten minutes. No two neighbouring gaps agree; the timer is in "
-            "every third connection."
-        ),
-        beacon_with_follow_ups,
-        ("src_ip", "10.10.0.55"),
         3,
         window_seconds=HOUR,
     ),
@@ -1185,24 +1155,11 @@ CASES: list[Case] = [
         "positive",
         "beacon-through-timeouts",
         (
-            "Thirty-five minutes of attempts that nobody answers, separated by a mixture of five "
-            "timeouts. There is no rhythm to find; there is a door that never opens."
+            "Thirty minutes of connection attempts separated by a mixture of five timeouts. No "
+            "gap repeats, but the stream never pauses and never speeds up."
         ),
         beacon_through_timeouts,
         ("src_ip", "10.10.0.49"),
-        3,
-        window_seconds=HOUR,
-    ),
-    Case(
-        "D-004",
-        "positive",
-        "beacon-turned-away",
-        (
-            "Twenty minutes of attempts at random intervals of one to eleven seconds, every one "
-            "refused. A refusal is a packet, so counting packets would call these answered."
-        ),
-        beacon_turned_away,
-        ("src_ip", "10.10.0.52"),
         3,
         window_seconds=HOUR,
     ),
@@ -1212,7 +1169,7 @@ CASES: list[Case] = [
         "dashboard-watched-in-bursts",
         (
             "Someone refreshing a dashboard: five bursts of about 25 requests with minutes of "
-            "silence between them. Enough connections, but no beat."
+            "silence between them. Enough connections, but no beat and no steady stream."
         ),
         dashboard_watched_in_bursts,
         window_seconds=HOUR,
@@ -1220,43 +1177,10 @@ CASES: list[Case] = [
     Case(
         "D-004",
         "negative",
-        "page-that-does-not-load",
-        (
-            "A dead web site visited twice in half an hour: 31 attempts that nobody answers, in "
-            "two bursts. The hard negative: counting failed attempts alone would flag it."
-        ),
-        page_that_does_not_load,
-        window_seconds=HOUR,
-    ),
-    Case(
-        "D-004",
-        "negative",
-        "probe-that-opens-and-closes",
-        (
-            "Availability checks at uneven moments, each a handshake and a goodbye with no data: "
-            "as few packets and bytes as a refusal, and answered every time."
-        ),
-        probe_that_opens_and_closes,
-        window_seconds=HOUR,
-    ),
-    Case(
-        "D-004",
-        "negative",
-        "busy-client",
-        (
-            "150 connections to one address at random moments of the hour. The hard negative: a "
-            "search for a timer that does not mind the crowd finds one in it."
-        ),
-        busy_client,
-        window_seconds=HOUR,
-    ),
-    Case(
-        "D-004",
-        "negative",
         "traffic-that-ramps-up",
         (
-            "260 connections to one address that arrive faster and faster over the hour: a busy "
-            "client, on no timer."
+            "260 connections to one address that arrive faster and faster over the hour: never "
+            "silent, but not steady either."
         ),
         traffic_that_ramps_up,
         window_seconds=HOUR,

@@ -3,22 +3,11 @@ import { beaconEndpoint } from "@/lib/beacon-evidence";
 import { formatUtc, Timestamp } from "./timestamp";
 
 const numbers = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
-type Rhythm = Readonly<{ says: string; interval?: string; share?: string }>;
-const intervals = "Intervals close to the usual one";
-/** What the rule recognised, and what its two measurements are measurements of. A pattern without
- * a beat has no share. Alerts raised by version 1 of the rule carry no pattern; the last two are
- * what version 2 also said. */
-const rhythms = new Map<unknown, Rhythm>([
-  ["regular", { says: "Evenly spaced connections", share: intervals }],
-  ["regular_pauses", {
-    says: "The same pause after each connection ends", interval: "Mean pause", share: "Pauses close to the usual one",
-  }],
-  ["regular_among_others", {
-    says: "A steady beat with other connections in between", interval: "Mean interval of the beat", share: "Connections on the beat",
-  }],
-  ["unanswered", { says: "Attempts that go on although nobody answers" }],
-  ["regular_pairs", { says: "Evenly spaced pairs of connections", share: intervals }],
-  ["steady_rate", { says: "A steady stream of connections with no fixed interval" }],
+/** What the rule recognised. Alerts raised by version 1 of the rule carry no pattern. */
+const rhythms = new Map<unknown, string>([
+  ["regular", "Evenly spaced connections"],
+  ["regular_pairs", "Evenly spaced pairs of connections"],
+  ["steady_rate", "A steady stream of connections with no fixed interval"],
 ]);
 
 function amount(value: unknown, suffix = "") {
@@ -44,8 +33,7 @@ export function BeaconEvidence({ alert }: Readonly<{ alert: Alert }>) {
   const recorded: unknown[] = Array.isArray(evidence.beaconing_destinations) ? evidence.beaconing_destinations : [];
   const others = new Set(recorded.map(beaconEndpoint).filter((dest): dest is string => !!dest && dest !== primary));
   const rhythm = rhythms.get(evidence.pattern);
-  const onBeat = rhythm?.share && share(evidence.regular_share);
-  const unanswered = evidence.unanswered_connections;
+  const onBeat = evidence.pattern === "steady_rate" ? undefined : share(evidence.regular_share);
   const hour = measured(evidence);
   return (
     <section aria-labelledby="periodic-heading">
@@ -53,10 +41,9 @@ export function BeaconEvidence({ alert }: Readonly<{ alert: Alert }>) {
       <dl className="facts">
         <div><dt>Primary destination</dt><dd className="mono">{primary ?? "Unavailable"}</dd></div>
         <div><dt>Connections to primary destination</dt><dd>{amount(evidence.connections)}</dd></div>
-        {unanswered !== undefined && <div><dt>Unanswered or refused</dt><dd>{amount(unanswered)}</dd></div>}
-        <div><dt>{rhythm?.interval ?? "Mean interval"}</dt><dd>{amount(evidence.mean_interval_seconds, " s")}</dd></div>
-        {rhythm && <div><dt>Rhythm</dt><dd>{rhythm.says}</dd></div>}
-        {onBeat && <div><dt>{rhythm.share}</dt><dd>{onBeat}</dd></div>}
+        <div><dt>Mean interval</dt><dd>{amount(evidence.mean_interval_seconds, " s")}</dd></div>
+        {rhythm && <div><dt>Rhythm</dt><dd>{rhythm}</dd></div>}
+        {onBeat && <div><dt>Intervals close to the usual one</dt><dd>{onBeat}</dd></div>}
         {hour && <div><dt>Measured over</dt><dd className="mono">{hour}</dd></div>}
         <div><dt>Last contact</dt><dd><Timestamp value={alert.last_seen} /></dd></div>
         {others.size > 0 && (

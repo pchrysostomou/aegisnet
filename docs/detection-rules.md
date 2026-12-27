@@ -8,9 +8,9 @@ metric before and after ([`evaluation.md`](evaluation.md) §4).
 | Rule | What it sees | Version | Base severity | Window |
 |---|---|---|---|---|
 | [D-001](#d-001-port-scan) | one source that tries many ports on one host, or one port on many hosts | 2 | 3 | 10 min |
-| [D-002](#d-002-auth-failure-burst) | many authentication failures from one source in a burst | 1 | 3 | 10 min |
+| [D-002](#d-002-auth-failure-burst) | many authentication failures from one source in a burst | 2 | 3 | 10 min |
 | [D-003](#d-003-dns-anomaly-or-possible-tunnelling) | DNS that looks like a tunnel or a domain generator | 1 | 3 | 10 min |
-| [D-004](#d-004-periodic-beaconing) | one host that calls one outside address on a timer, or goes on calling although nobody answers | 3 | 4 | 1 h |
+| [D-004](#d-004-periodic-beaconing) | one host that calls one outside address at a machine's rhythm | 2 | 4 | 1 h |
 | [D-005](#d-005-outbound-volume-anomaly) | an asset that sends far more than is normal for it | 1 | 3 | 1 h |
 
 ## Shared contract
@@ -62,8 +62,12 @@ This is not a detail. Before it was fixed, D-004 measured the flow manager's emi
 schedule and could not see a beacon that was regular to the millisecond — on real sensor
 output, in the lab, which is where it was found (`docs/evaluation.md` §9).
 
-The end of a connection is read from the same record (`flow.end`), and so is whether anybody
-answered it. The sensor writes down which TCP flags it saw in each direction, and
+The same section records the other half: a DNS record's direction comes from its own `type`,
+not from whether it carries an `rcode`, because EVE v3 puts an `rcode` on requests too.
+
+## Whether anybody answered, and who spoke (ADR-043)
+
+The sensor writes down which TCP flags it saw in each direction of a connection, and
 `detectors/flows.py` reads them:
 
 | Sent | Came back | What happened |
@@ -76,12 +80,15 @@ answered it. The sensor writes down which TCP flags it saw in each direction, an
 The first two are **unanswered**. Counting packets or bytes instead gets this wrong: a refusal is a
 packet, and a connection that was opened and closed without a word weighs as little as one. Without
 flags, which is the case for UDP and for records that carry none, a flow is unanswered when no
-packet came back. The end and the flags are not columns. The sweep reads the three values out of the
-stored record, so events imported by an earlier version answer too
-([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
+packet came back. D-001 asks this question.
 
-The same section records the other half: a DNS record's direction comes from its own `type`,
-not from whether it carries an `rcode`, because EVE v3 puts an `rcode` on requests too.
+An `alert` record is written from the side of the packet that raised it, and its `direction` says which
+side that was. After `to_client` the packet was the server's answer, so the record's source is the
+server and its destination the client. D-002 asks this one.
+
+Neither the flags nor the direction are columns. The sweep reads the three values out of the stored
+record, so events imported by an earlier version answer too
+([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
 
 ## When a sweep runs without being asked (ADR-020)
 
@@ -152,7 +159,7 @@ count depends on where they are:
 - **inside the network** ([internal addresses](#d-004-periodic-beaconing)) every target counts,
   answered or not. Few machines have a reason to visit many of their neighbours;
 - **outside it** a target counts only when *every* attempt at it was
-  [unanswered](#what-when-means-to-a-rule-adr-022). Reaching servers that answer is what browsing is.
+  [unanswered](#whether-anybody-answered-and-who-spoke-adr-043). Reaching servers that answer is what browsing is.
 
 From the targets that count, take the most hosts any one port was tried on and the most ports any
 one host was tried on. A source fires when it has at least `min_flows` flows to them and reaches
@@ -198,14 +205,17 @@ false-positive study.
 ## D-002 Auth-failure burst
 
 **Behaviour detected.** One source produces many authentication-failure indicators, and they come
-as a burst rather than a trickle.
+as a burst rather than a trickle. The source is whoever tried to log in. Most signatures of a failed
+login match the server's refusal, and version 1 took such an alert at its word and named the server:
+the machine that was being attacked
+([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
 
 | | |
 |---|---|
-| Rule id / version | `D-002` / 1 |
+| Rule id / version | `D-002` / 2 |
 | Base severity | 3 |
 | Window | 600 s |
-| Entity | `src_ip` (the source of the failures) |
+| Entity | `src_ip` (whoever tried to log in) |
 | Events considered | Suricata `alert` records whose signature or category contains one of the configured patterns, matched case-insensitively (`brute`, `login fail`, `authentication fail`, `auth fail`, `invalid user`, `failed password`, `password guess`, `privilege gain`). Suricata is the sensor of record for auth failures: AegisNet keeps no column for an HTTP status or an SSH outcome |
 | MITRE hint | T1110 Brute Force (informational only) |
 
@@ -217,7 +227,9 @@ as a burst rather than a trickle.
 | `burst_seconds` | 120 | the densest span of this length must hold all `failures` (1 to 3600) |
 | `signature_patterns` | the eight above | lower-cased substrings, 1 to 32 entries of at most 64 characters |
 
-**Algorithm.** Tally matching alerts per source in time order. A source fires when it has at least
+**Algorithm.** Tally matching alerts per source in time order. The source of an alert and its target
+are the record's own, except after `"direction": "to_client"`: then the two are
+[the other way round](#whether-anybody-answered-and-who-spoke-adr-043). A source fires when it has at least
 `failures` indicators **and** the densest `burst_seconds` span among them holds at least
 `failures` (a two-pointer sweep over the sorted times).
 
@@ -238,15 +250,20 @@ as a burst rather than a trickle.
 | The count is absolute | `negative/fat-finger-three-then-success`: three failures, then a normal session; `negative/eight-failures-under-threshold`: a real burst, under the count |
 | Only alerts whose text reads like an auth failure count | `negative/unrelated-alerts-volume`: 100 informational alerts from one source |
 
-**Positive cases.** `ssh-brute-200-in-90s`, `http-login-failures-60`, `spray-two-services-with-noise`
+**Positive cases.** `ssh-brute-200-in-90s`, `http-login-failures-60`, `password-refused-by-a-camera`
+(30 refusals by a camera's web page, each of which names the camera as its source; version 1 blames
+the camera) and `spray-two-services-with-noise`
 (12 SSH and 12 RDP failures inside a minute from one source, among 70 unrelated records from other
 hosts; the targets are aggregated per source so a spray is one alert, not two). All label
 `expected_min_severity: 3`.
 
-**Known limitations (version 1).** The rule sees what Suricata's ruleset labels; a service whose
-failures produce no signature is invisible to it. A slow attack with more than about thirteen
-seconds between failures never bursts. Distributed attempts from many sources against one account are not
-correlated (each source is tallied alone).
+**Known limitations (version 2).** The rule sees what the sensor's signatures label; a service whose
+failures raise no alert is invisible to it, and a sensor without signatures gives it nothing to read.
+[`infra/sensor/aegisnet.rules`](../infra/sensor/aegisnet.rules) has signatures for failed logins over
+HTTP, FTP and Telnet and for repeated SSH sessions, and [`live-sensor.md`](live-sensor.md) installs them.
+An alert that carries no `direction` is read from its own source and destination. A slow attack with more
+than about thirteen seconds between failures never bursts. Distributed attempts from many sources against
+one account are not correlated (each source is tallied alone).
 
 ## D-003 DNS anomaly or possible tunnelling
 
@@ -313,16 +330,17 @@ the resolver, which is correct for the entity but hides the origin behind it.
 
 ## D-004 Periodic beaconing
 
-**Behaviour detected.** One host contacts one outside destination the way a machine does: on a
-timer, or by trying again and again although nobody answers. Both are what command-and-control
-traffic looks like in recorded malware, read through the sensor this project uses. Version 3 was
-written against those recordings
-([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md),
-[measurements](evaluation.md#9-t3--what-the-isolated-lab-found-2026-09-05)).
+**Behaviour detected.** One host contacts one outside destination at a machine's rhythm: the shape
+of a command-and-control check-in. Version 2 was written against recorded malware traffic, where
+version 1 recognised almost nothing
+([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)). Read by this
+project's own sensor, it names 23 of 54 infected computers it had never seen, and 3 of 18 clean ones
+([measurements](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)). A version 3 was written, judged on the same recordings and
+[not adopted](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md#d-004-version-3-tried-and-not-adopted).
 
 | | |
 |---|---|
-| Rule id / version | `D-004` / 3 |
+| Rule id / version | `D-004` / 2 |
 | Base severity | 4 |
 | Window | 3600 s |
 | Entity | `src_ip` (the beaconing host) |
@@ -334,15 +352,14 @@ written against those recordings
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `min_connections` | 10 | connections from one host to one `address:port` in the window (3 to 100 000), and beats a timer among other connections must have |
+| `min_connections` | 10 | beats from one host to one `address:port` in the window (3 to 100 000) |
 | `min_interval_seconds` | 5 | the typical gap must be at least this; a burst is not a beacon |
 | `max_jitter` | 0.15 | how far the gaps may vary |
 | `min_regular_share` | 0.8 | the share of gaps that must lie within `max_jitter` of the median gap when their deviation as a whole is too large |
-| `among_others_min_share` | 0.33 | the share of all the connections that must belong to a timer among others: a check-in may open two or three |
-| `among_others_max_missed` | 0.1 | the share of its beats such a timer may skip |
-| `unanswered_min_attempts` | 15 | attempts that got nowhere |
-| `unanswered_min_slots` | 3 | different five-minute slots in which they must fall |
-| `unanswered_min_share` | 0.3 | the share of the host's connections to that destination they must be |
+| `steady_slot_seconds` | 300 | the slot length of the steady-stream test |
+| `steady_min_slots` | 6 | full slots the stream must last, none of them empty |
+| `steady_min_connections` | 20 | connections per slot, on average |
+| `steady_max_variation` | 0.25 | standard deviation of the counts per slot over their mean, at most |
 | `allowed_ports` | 53, 67, 68, 123, 1900, 5353 | destination ports that are periodic by nature (DNS, DHCP, NTP, SSDP, mDNS) |
 | `allowed_app_protos` | dns, dhcp, ntp, mdns | the same, by Suricata's application protocol |
 | `allowed_destinations` | none | addresses or networks from `BEACON_ALLOWED_DESTINATIONS`: a push service, a vendor's update endpoint |
@@ -352,38 +369,26 @@ written against those recordings
 link-local, carrier-grade NAT, unspecified, multicast and reserved space. The RFC 5737
 documentation ranges the synthetic corpus uses are deliberately external.
 
-**Algorithm.** Group flows by source and `address:port`, skipping excluded destinations. A group of
-at least `min_connections` is a beacon when it passes one of four tests, tried in this order:
+**Algorithm.** Group flows by source and `address:port`, skipping excluded destinations. A group is
+a beacon when it passes one of three tests, tried in this order:
 
 | Pattern | Test | What produces it |
 |---|---|---|
-| `regular` | the gaps from the start of one connection to the start of the next deviate by at most 15 % of their mean, or at least 80 % of them lie within 15 % of the median gap | a timer. The second form is for a timer that misses beats: a lost check-in moves the deviation a long way and the median not at all |
-| `regular_pauses` | the same, for the pauses from the *end* of one connection to the start of the next | a program that sleeps once an attempt is over. An attempt that lasted eight seconds moves the next by eight |
-| `regular_among_others` | at least ten connections follow one another at one interval through 80 % of the time the server was contacted, skip at most one beat in ten, and are at least a third of all the connections | a check-in that opens a second connection half a minute later, or two programs that talk to one server |
-| `unanswered` | at least 15 attempts in three or more five-minute slots got [no answer or a refusal](#what-when-means-to-a-rule-adr-022), and they are at least 30 % of the connections | a bot that outlived its server and goes on knocking. There is no rhythm to find, and none is claimed |
-
-In the third test a beat has to fall within half of `max_jitter` of the mean gap between *all* the
-connections, so the busier the hour the nearer it has to be, and below one second the test does not
-apply. A tolerance measured from the interval itself finds a timer in nearly every hour that holds a
-hundred connections at random moments.
+| `regular` | the gaps deviate by at most 15 % of their mean, or at least 80 % of them lie within 15 % of the median gap | a timer. The second form is for a timer that misses beats: a lost check-in moves the deviation a long way and the median not at all |
+| `regular_pairs` | the same for the time from each connection to the next but one, with the bound divided by √2. A pair counts as one beat | a program that connects twice each time, so the gaps alternate. The rule was written on the records of Zeek, which also files the retransmission of an unanswered attempt as a second connection. Suricata does not |
+| `steady_rate` | at least six full five-minute slots, none empty, 20 or more connections in each on average, and counts that vary by at most 25 % | attempts separated by a mixture of timeouts. No gap repeats, but the stream never pauses and never speeds up |
 
 Beacons to neighbouring addresses on one port are one relationship, because cloud services answer
 from several. The destination with the lowest jitter leads and up to three are listed.
 
-- `signal_strength = min(1, n / threshold / 3)`, where `n` is the connections, the beats or the
-  failed attempts that the test counted.
-- `confidence` is 1.0 for a perfect clock, or for a server that never answered, and falls to 0.5 at
-  the bound of the test that was passed. For a timer among others it is 0.5 plus half the share of
-  the connections that keep the time.
-- Evidence: `destination`, `connections`, `unanswered_connections`, `pattern`,
-  `mean_interval_seconds`, `jitter`, `regular_share` (the share of gaps near the median; for a timer
-  among others, the share of connections on the beat), `bytes_out`, `app_proto`, up to three
+- `signal_strength = min(1, beats / min_connections / 3)`.
+- `confidence` is 1.0 for a perfect clock and 0.5 at the bound of the test that was passed. A
+  steady stream is always 0.5.
+- Evidence: `destination`, `connections`, `pattern`, `mean_interval_seconds`, `jitter`,
+  `regular_share` (the share of gaps near the median), `bytes_out`, `app_proto`, up to three
   `beaconing_destinations`, two of the thresholds (`threshold_connections`, `max_jitter`),
   `window_start`, `window_end`. Samples: the first and last flow to the leading destination plus up
   to 18 evenly spaced ones; `event_count` covers every beaconing destination of the relationship.
-
-Alerts raised by version 2 are kept as they are. Two of the words they can carry, `regular_pairs`
-and `steady_rate`, belong to tests that no longer exist.
 
 **One alert a day.** The alert keeps the evidence of the hour that raised it, and its `last_seen`
 moves forward while the beacon goes on. After an analyst closes its case as a false positive or as
@@ -396,35 +401,38 @@ benign, the relationship stays quiet for the rest of that UTC day; `BEACON_ALLOW
 |---|---|
 | Internal destinations never count | `negative/monitoring-heartbeat-internal`: a 30-second heartbeat to an internal collector, perfectly regular. Regularity alone would flag it |
 | Periodic protocols are excluded by port and application protocol | `negative/ntp-sync-every-minute` |
-| The jitter bound, and a timer needs ten beats | `negative/update-check-jittered`: intervals alternating between three and seven minutes average five, but vary by 40 %. Every other connection is ten minutes after the last, and an hour holds only six of those. The same alternation at a faster pace is reported |
+| The jitter bound, and a pair counts as one beat | `negative/update-check-jittered`: intervals alternating between three and seven minutes average five, but vary by 40 %. Taken in pairs they are perfectly regular, but an hour holds only four pairs and the rule needs ten. The same alternation at a faster pace is reported |
 | The typical gap must be at least `min_interval_seconds` | a rapid burst of connections is D-001's or D-002's business, not a beacon (`tests/detectors/test_beaconing.py`) |
-| A timer among others has to be nearer to its beat in a busier hour | `negative/busy-client`: 150 connections at random moments, in which a tolerance of 5 % of the interval finds ten beats |
-| Failed attempts have to be spread over the hour | `negative/page-that-does-not-load`: a dead web site visited twice, 31 attempts in two bursts |
-| Only the sensor's flags say that nobody answered | `negative/probe-that-opens-and-closes`: availability checks that shake hands and leave, as slight as a refusal and answered every time |
-| Irregular traffic to one address is not a beacon | `negative/browsing-irregular`, `negative/dashboard-watched-in-bursts`, `negative/traffic-that-ramps-up` |
+| Irregular traffic to one address is not a beacon | `negative/browsing-irregular` |
+| A steady stream has no empty slot | `negative/dashboard-watched-in-bursts`: four bursts of 25 requests and one request more, with three to nine minutes of silence between them |
+| A steady stream keeps its rate | `negative/traffic-that-ramps-up`: 261 connections that arrive faster and faster over 36 minutes |
 
 **Positive cases.** `beacon-60s-low-jitter` (58 connections, 2 % jitter), `beacon-5min-tls` (11
 connections five minutes apart), `beacon-among-noise` (a 45-second beacon buried in a hundred
-irregular web flows from the same host to forty hosts), `beacon-missed-check-ins` (a one-minute
-beacon that loses four), `beacon-waits-after-each-attempt` (fifteen seconds of sleep after attempts
-that last from nothing to fifteen seconds), `beacon-with-follow-ups` (a check-in every five minutes
-with a second connection after each and six more besides), `beacon-through-timeouts` (35 minutes of
-attempts that nobody answers, through five different timeouts) and `beacon-turned-away` (20 minutes
-of attempts that are all refused). All label `expected_min_severity: 3`.
+irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs` (a check-in every
+11 seconds to a dead server), `beacon-missed-check-ins` (a one-minute beacon that loses four) and
+`beacon-through-timeouts` (35 minutes of attempts through five different timeouts). All label
+`expected_min_severity: 3`.
 
-**Known limitations (version 3).**
+**Known limitations (version 2).**
 
 - **Rhythm does not say who is on the other end.** A push service or a cloud keep-alive passes the
-  same tests as a command-and-control server. Listing those services is the operator's part.
-- **Neither does silence.** A vendor's cloud that was switched off, or a firewall that drops what a
-  device sends, looks like a dead command-and-control server. So does a file-sharing client whose
-  peers have gone.
+  same tests as a command-and-control server. On eight days of a network of household devices the
+  rule raised 10 to 15 alerts a day, all of them benign. Listing those services is the operator's
+  part.
+- **Ten connections in an hour are the least it can judge.** 364 of the 479 hours in which a bot of
+  five unseen botnets talked to one of its servers held fewer. Malware that rotates through many servers
+  is slow towards each of them.
 - A beacon slower than one connection per six minutes does not reach ten in every hour, and one slower
-  than six minutes and forty seconds never does. Malware that rotates through many servers is slow
-  towards each of them.
-- One connection that is kept open all day is one flow. This rule has nothing to count in it.
-- An attacker who varies the interval by more than 15 % at a low rate, towards a server that answers,
-  evades it, and so does one who spreads check-ins over several networks.
+  than six minutes and forty seconds never does.
+- Three shapes of recorded malware are missed below the steady-stream rate: a program that sleeps for
+  a fixed time after each attempt *ends*, a timer with other connections to the same server in between,
+  and endless attempts at a dead server with no rhythm in them. Version 3 looked for all three. On unseen
+  malware that gained two hours in 479, and it cost five more false alarms in four days.
+- Command and control without a rhythm, such as the bot in capture 39-1 that moves between five
+  IRC servers at no fixed interval, is not this rule's subject.
+- An attacker who varies the interval by more than 15 % at a low rate evades it, and so does one
+  who spreads check-ins over several networks.
 
 ## D-005 Outbound volume anomaly
 

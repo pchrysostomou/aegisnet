@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -44,6 +45,21 @@ def alert_row(
             "sig_severity": 2,
         }
     )
+
+
+def from_the_servers_side(rows: list[EventRow]) -> list[EventRow]:
+    """The same failures as a signature that matches the refusal has them written down."""
+    return [
+        replace(
+            row,
+            src_ip=row.dest_ip,
+            src_port=row.dest_port,
+            dest_ip=row.src_ip,
+            dest_port=row.src_port,
+            direction="to_client",
+        )
+        for row in rows
+    ]
 
 
 def _window(rows: list[EventRow]) -> EventWindow:
@@ -135,6 +151,30 @@ def test_targets_and_categories_are_aggregated_per_source_and_bounded() -> None:
     assert all(len(str(v)) <= 128 for v in hit.evidence.values() if not isinstance(v, list))
 
 
+def test_the_one_who_guesses_is_named_whichever_side_the_signature_matched() -> None:
+    """A refusal is the server's packet, so Suricata writes the server down as the source. Both
+    ways of writing it are one burst by one source against one target."""
+    detector = AuthBurstDetector()
+    asked = [replace(row, direction="to_server") for row in _burst(6, 30)]
+    refused = from_the_servers_side(_burst(6, 30, start=WINDOW_START + timedelta(seconds=40)))
+    [hit] = detector.run(_window(asked + refused))
+    assert hit.entity.value == ATTACKER and hit.event_count == 12
+    assert hit.evidence["sample_targets"] == ["10.10.0.20:22"]
+    # An alert that does not say which side it saw is read as it always was.
+    [unsaid] = detector.run(_window([replace(row, direction=None) for row in _burst(12, 60)]))
+    assert unsaid.entity.value == ATTACKER
+
+
+def test_an_alert_with_half_its_addresses_is_not_guessed_at() -> None:
+    detector = AuthBurstDetector()
+    refused = from_the_servers_side(_burst(12, 60))
+    assert detector.run(_window([replace(row, dest_ip=None) for row in refused])) == []
+    [hit] = detector.run(_window([replace(row, src_ip=None) for row in refused]))
+    assert hit.entity.value == ATTACKER and hit.evidence["distinct_targets"] == 0
+    [hit] = detector.run(_window([replace(row, src_port=None) for row in refused]))
+    assert hit.evidence["sample_targets"] == ["10.10.0.20"]
+
+
 def test_the_detector_is_pure_and_sorted_by_source() -> None:
     detector = AuthBurstDetector(AuthBurstParams(failures=5, burst_seconds=60))
     rows = _burst(6, 30, src="10.10.0.9") + _burst(6, 30, src="10.10.0.2")
@@ -146,6 +186,7 @@ def test_the_detector_is_pure_and_sorted_by_source() -> None:
 
 def test_the_spec_describes_the_rule() -> None:
     spec = AuthBurstDetector().spec
-    assert spec.rule_id == "D-002" and spec.base_severity == 3 and spec.window_seconds == 600
+    assert spec.rule_id == "D-002" and spec.version == 2
+    assert spec.base_severity == 3 and spec.window_seconds == 600
     assert spec.params["failures"] == 10 and spec.params["burst_seconds"] == 120
     assert "brute" in spec.params["signature_patterns"] and spec.mitre_hint

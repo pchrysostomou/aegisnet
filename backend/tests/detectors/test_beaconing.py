@@ -1,6 +1,5 @@
-"""D-004 beaconing: the timer it looks for, the door that never opens, what it tells apart, the
-outbound guard and the allow-lists. The shapes come from malware recorded packet by packet and
-read through the project's own sensor (docs/evaluation.md §9)."""
+"""D-004 beaconing: the three rhythms it recognises, what it tells apart, the outbound guard
+and the allow-lists. The three rhythms come from recorded malware (docs/evaluation.md §9)."""
 
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ from aegisnet.domain.detectors import (
     EventWindow,
     is_internal,
 )
-from aegisnet.domain.detectors.beaconing import among_others_rhythm, interval_stats
+from aegisnet.domain.detectors.beaconing import interval_stats
 from aegisnet.domain.enums import EventType
 from aegisnet.domain.ports import EventRow
 from tests.detectors.conftest import WINDOW_START, flow_row
@@ -61,15 +60,6 @@ def _beacon(
     return rows
 
 
-def _attempts(gaps: Sequence[float], *, refused: bool = False) -> list[EventRow]:
-    """Attempts at a server that is silent or turns them away."""
-    when, rows = WINDOW_START + timedelta(seconds=1), []
-    for gap in (0.0, *gaps):
-        when += timedelta(seconds=gap)
-        rows.append(flow_row(when, HOST, C2, 8080, refused=refused, event_id=uuid4()))
-    return rows
-
-
 def _window(rows: list[EventRow]) -> EventWindow:
     return EventWindow(WINDOW_START, WINDOW_END, tuple(rows))
 
@@ -103,12 +93,10 @@ def test_params_are_bounded_and_normalised() -> None:
         {"allowed_ports": (70000,)},
         {"min_regular_share": 0.5},
         {"min_regular_share": 1.0},
-        {"among_others_min_share": 0.0},
-        {"among_others_max_missed": 0.5},
-        {"unanswered_min_attempts": 2},
-        {"unanswered_min_slots": 0},
-        {"unanswered_min_slots": 13},
-        {"unanswered_min_share": 0.0},
+        {"steady_slot_seconds": 30},
+        {"steady_min_slots": 2},
+        {"steady_min_connections": 2},
+        {"steady_max_variation": 0.0},
     ):
         with pytest.raises(DetectionError):
             BeaconingParams(**bad)  # type: ignore[arg-type]
@@ -151,87 +139,21 @@ def test_internal_destinations_allowed_ports_protocols_and_networks_are_excluded
     assert len(inclusive.run(_window(_beacon(30, 60, dst="10.10.0.60", dport=9100)))) == 1
 
 
-def test_a_timer_that_starts_when_the_last_connection_ends() -> None:
-    """IoT-23 49-1: a bot that sleeps 15 s once an attempt is over. Lost packets make attempts
-    last up to 15 s, so the starts keep no time at all: nine hours, none of them recognised."""
-    rng = Random(5)
-    when, rows = WINDOW_START + timedelta(seconds=1), []
-    for _ in range(120):
-        lasted = rng.choice((0.0, 0.0, 1.0, 3.0, 7.0, 15.0))
-        rows.append(replace(_flow(when), flow_end=when + timedelta(seconds=lasted)))
-        when += timedelta(seconds=lasted + 15)
-    [hit] = BeaconingDetector().run(_window(rows))
-    assert hit.evidence["pattern"] == "regular_pauses" and hit.confidence == 1.0
-    assert hit.evidence["mean_interval_seconds"] == 15.0 and hit.evidence["connections"] == 120
-
-    unknown = [replace(row, flow_end=None) for row in rows]
-    assert BeaconingDetector().run(_window(unknown)) == [], "without the ends there is no timer"
-    overlapping = [
-        replace(row, flow_end=row.event_time + timedelta(minutes=10)) for row in rows[:60]
-    ]
-    assert BeaconingDetector().run(_window(overlapping)) == [], "no pause, no timer"
+def test_a_beat_of_two_connections_is_one_check_in_to_a_silent_server() -> None:
+    """IoT-23 36-1: every 11.0 s, refused or unanswered, filed as two connections 3.8 s and
+    7.2 s apart. Version 1 saw an alternation and said nothing for 25 hours out of 25."""
+    [hit] = BeaconingDetector().run(_window(_spaced([3.8, 7.2] * 40)))
+    assert hit.evidence["pattern"] == "regular_pairs"
+    assert hit.evidence["mean_interval_seconds"] == 11.0 and hit.evidence["connections"] == 81
+    assert hit.confidence > 0.95
 
 
-def _among(others: int, *, beats: list[int] | None = None, seed: int = 4) -> list[EventRow]:
-    """A check-in every 300 s, and other connections to the same server wherever they fall."""
-    rng, start = Random(seed), WINDOW_START + timedelta(seconds=20)
-    seconds = [300.0 * index + rng.uniform(-1, 1) for index in (beats or range(12))]
-    seconds += [rng.uniform(0, 3300) for _ in range(others)]
-    return [_flow(start + timedelta(seconds=second)) for second in sorted(seconds)]
-
-
-def test_a_check_in_that_opens_a_second_connection_is_still_a_timer() -> None:
-    """CTU-13 scenario 54: a bot asks its server for work every 300 s and connects again half a
-    minute later to report. The gaps say 35, 265, 35, 265, and a few stray connections were
-    enough to hide it: version 2 recognised 2 of its 14 hours."""
-    [hit] = BeaconingDetector().run(_window(_spaced([35.0, 265.0] * 11 + [35.0])))
-    assert hit.evidence["pattern"] == "regular_among_others" and hit.confidence == 0.75
-    assert hit.evidence["mean_interval_seconds"] == 300.0 and hit.evidence["jitter"] == 0.0
-    assert hit.evidence["regular_share"] == 0.5 and hit.evidence["connections"] == 24
-
-    [hit] = BeaconingDetector().run(_window(_among(18)))
-    assert hit.evidence["pattern"] == "regular_among_others" and hit.evidence["connections"] == 30
-    assert abs(hit.evidence["mean_interval_seconds"] - 300) < 1 and hit.confidence == 0.7
-
-
-@pytest.mark.parametrize(
-    ("others", "beats", "found", "why"),
-    [
-        (18, [*range(5), *range(6, 12)], True, "one beat of twelve is missing"),
-        (18, [*range(4), 5, 6, *range(8, 12)], False, "two beats of twelve are missing"),
-        (24, None, True, "one connection in three keeps the time"),
-        (26, None, False, "fewer than one in three do"),
-        (18, list(range(9)), False, "nine beats are too few, and they end with the hour half over"),
-    ],
-)
-def test_how_much_of_the_hour_the_timer_has_to_account_for(
-    others: int, beats: list[int] | None, found: bool, why: str
-) -> None:
-    results = BeaconingDetector().run(_window(_among(others, beats=beats)))
-    assert [hit.evidence["pattern"] for hit in results] == ["regular_among_others"] * found, why
-
-
-def test_a_busy_hour_is_not_searched_for_coincidences() -> None:
-    """With 120 connections an hour some connection is always near the next beat, whatever the
-    period. A tolerance of 5 % of the period found a timer in 145 of 150 such hours; one that
-    shrinks as the hour fills up found none in ten thousand."""
-    rng, detector = Random(20261227), BeaconingDetector()
-    for connections in (30, 60, 120, 240, 400):
-        for _ in range(12):
-            moments = sorted(rng.uniform(0, 3599) for _ in range(connections))
-            rows = [_flow(WINDOW_START + timedelta(seconds=moment)) for moment in moments]
-            assert detector.run(_window(rows)) == [], connections
-
-
-def test_the_search_ends_whatever_the_parameters_allow() -> None:
-    """Each beat has to be later than the one before it. Written without that, the search went
-    round and round between two connections and a sweep never came back."""
-    rng, found = Random(9), 0
-    loosest = BeaconingParams(max_jitter=1.0, among_others_max_missed=0.49, min_connections=3)
-    for _ in range(60):
-        starts = sorted(rng.choice((rng.uniform(0, 3600), 600.0)) for _ in range(40))
-        found += among_others_rhythm(starts, loosest) is not None
-    assert found
+def test_a_pair_has_to_be_as_regular_as_a_single_beat() -> None:
+    """Adding two independent gaps together hides jitter: 20 % on each becomes 14 % on the
+    pair. The bound is tightened by the same factor, so that is still not a beacon."""
+    rng = Random(7)
+    noisy = [60 * rng.choice((0.8, 1.2)) for _ in range(50)]
+    assert BeaconingDetector().run(_window(_spaced(noisy))) == []
 
 
 def test_a_few_missed_check_ins_do_not_hide_a_beacon() -> None:
@@ -248,36 +170,22 @@ def test_a_few_missed_check_ins_do_not_hide_a_beacon() -> None:
     assert BeaconingDetector().run(_window(_spaced(gaps))) == [], "a quarter missing is no beat"
 
 
-def test_a_door_that_never_opens_is_a_beacon_without_a_rhythm() -> None:
-    """IoT-23 7-1 and 34-1: the server is gone, and the bot goes on for hours at random."""
+def test_a_stream_that_never_pauses_is_a_beacon_through_mixed_timeouts() -> None:
+    """IoT-23 48-1: a bot calling a dead server through several timeouts, for hours."""
     rng = Random(11)
-    waits = [rng.choice((2.5, 4.0, 7.2, 8.3, 16.6)) for _ in range(120)]
+    timeouts = [rng.choice((2.5, 4.0, 7.2, 8.3, 16.6)) for _ in range(330)]
     detector = BeaconingDetector()
-    for refused in (False, True):
-        [hit] = detector.run(_window(_attempts(waits, refused=refused)))
-        assert hit.evidence["pattern"] == "unanswered" and hit.confidence == 1.0
-        assert hit.evidence["unanswered_connections"] == hit.evidence["connections"] == 121
-    assert detector.run(_window(_spaced(waits))) == [], "the same waits, and a server that answers"
+    [hit] = detector.run(_window(_spaced(timeouts)))
+    assert hit.evidence["pattern"] == "steady_rate" and hit.confidence == 0.5
 
-    assert detector.run(_window(_attempts([60.0 * rng.uniform(1, 5) for _ in range(13)]))) == []
-    burst = _attempts([rng.uniform(0.1, 9) for _ in range(40)])
-    assert detector.run(_window(burst)) == [], "a page that will not load, asked for in one go"
-
-
-def test_a_server_that_sometimes_answers_is_still_a_door_mostly_shut() -> None:
-    rng = Random(3)
-    waits = [rng.uniform(5, 50) for _ in range(99)]
-    detector = BeaconingDetector()
-
-    def mixed(answered: int) -> list[EventRow]:
-        failed, spoken = _attempts(waits), _spaced(waits, dport=8080)
-        return [*spoken[:answered], *failed[answered:]]
-
-    [hit] = detector.run(_window(mixed(40)))
-    assert hit.evidence["unanswered_connections"] == 60 and hit.confidence == 0.6
-    [hit] = detector.run(_window(mixed(70)))
-    assert hit.evidence["unanswered_connections"] == 30 and hit.confidence == 0.5
-    assert detector.run(_window(mixed(71))) == [], "fewer than three in ten"
+    paused = [*timeouts[:120], 700.0, *timeouts[120:240]]
+    assert detector.run(_window(_spaced(paused))) == [], "one silent slot"
+    short = timeouts[:150]
+    assert sum(short) < 1800 and detector.run(_window(_spaced(short))) == [], "under half an hour"
+    ramp = [24 * (0.99**index) for index in range(230)]
+    assert detector.run(_window(_spaced(ramp))) == [], "a rate that keeps climbing"
+    sparse = [rng.choice((9.0, 31.0)) for _ in range(150)]
+    assert detector.run(_window(_spaced(sparse))) == [], "too few connections to call a stream"
 
 
 def test_each_relationship_is_its_own_alert_and_a_neighbouring_address_is_not() -> None:
@@ -336,6 +244,5 @@ def test_purity_and_the_spec() -> None:
     assert detector.run(_window(rows)) == detector.run(_window(list(reversed(rows))))
     spec = detector.spec
     assert spec.rule_id == "D-004" and spec.window_seconds == 3600 and spec.base_severity == 4
-    assert spec.version == 3 and spec.params["unanswered_min_attempts"] == 15
     assert spec.params["min_connections"] == 10 and 123 in spec.params["allowed_ports"]
     assert any(r.event_type is EventType.flow for r in rows)

@@ -1,5 +1,0 @@
-case_id: D-004-neg-busy-client
-rule_id: D-004
-expected: no_detection
-window: { start: "2026-09-01T10:00:00Z", end: "2026-09-01T11:00:00Z" }
-notes: "150 connections to one address at random moments of the hour. The hard negative: a search for a timer that does not mind the crowd finds one in it."

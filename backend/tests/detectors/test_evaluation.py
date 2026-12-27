@@ -45,7 +45,7 @@ pytestmark = pytest.mark.unit
 CORPUS = REPO_ROOT / "samples" / "synthetic" / "benign-baseline-01.ndjson"
 DOC = REPO_ROOT / "docs" / "evaluation.md"
 BUCKET = datetime(2026, 9, 1, 10, tzinfo=UTC)
-VERSIONS = {"D-001": 2, "D-002": 1, "D-003": 1, "D-004": 3, "D-005": 1}
+VERSIONS = {"D-001": 2, "D-002": 2, "D-003": 1, "D-004": 2, "D-005": 1}
 SCANNER = Entity(EntityType.src_ip, "10.10.0.99")
 OTHER = Entity(EntityType.src_ip, "10.10.0.5")
 
@@ -149,7 +149,7 @@ def test_the_committed_cases_all_meet_their_labels_and_the_document_is_current()
     """
     report = run_evaluation(LABELLED, CORPUS)
     assert report.failures == ()
-    assert len(report.outcomes) == 47 and report.corpus_events == 2000
+    assert len(report.outcomes) == 43 and report.corpus_events == 2000
     assert {m.rule_id for m in report.metrics} == {"D-001", "D-002", "D-003", "D-004", "D-005"}
     assert all(m.precision == m.recall == 1.0 for m in report.metrics)
     document = DOC.read_text(encoding="utf-8")

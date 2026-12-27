@@ -2,7 +2,9 @@
 
 - Status: accepted; amended by
   [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (the worker correlates
-  the interval it has just swept)
+  the interval it has just swept) and [ADR-045](ADR-045-what-was-accepted-is-imported.md) (only the hours
+  that a file's lines fall in are swept, and a fourth periodic actor). The scheduled sweep begins at a full hour
+  since v2.2.0; the note is in its section
 - Date: 2026-09-05
 - Milestone: 2 (Chunk 12); revisits ADR-010 (decision D-10, flag F-11)
 
@@ -46,6 +48,12 @@ a no-op instead of a duplicate. The broker carries `PeriodiqMiddleware` with
 that is skipped, so a worker that was down for an hour does not replay six stale ticks; the
 next tick's lookback covers the gap.
 
+*(Amended in v2.2.0: the interval begins at the full hour at or before `end − lookback`. It used to begin
+wherever sixty minutes back happened to be. D-004 and D-005 judge whole hours of the clock, so at twenty past ten
+they were shown the hour from nine without its first twenty minutes, as if that were all of it. A call that breaks a
+rhythm may have been in the part that was missing, and on eight days of a house that alone raised false alerts:
+[ADR-044](ADR-044-an-alert-grows-with-what-it-describes.md#an-hour-that-is-not-over-yet) has the count.)*
+
 ### A completed batch queues its own sweep
 
 When a batch completes with stored events, the side that finished it queues
@@ -59,7 +67,8 @@ events sit.
 
 *(Amended in v2.2.0: the span is that of every good line in the file, not only of the lines the batch
 stored. An import that was cut off had stored lines that no rule had looked at, and the repeat found
-nothing but duplicates among them and queued no sweep over their hours.)*
+nothing but duplicates among them and queued no sweep over their hours. The hours between the first and the
+last line in which nothing happened are left out: [ADR-045](ADR-045-what-was-accepted-is-imported.md).)*
 
 ### `make eval` writes the first metrics table and a test pins it
 

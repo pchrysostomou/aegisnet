@@ -14,12 +14,14 @@ to collide with. The tests themselves are async and use short-lived engines.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -49,6 +51,18 @@ def alembic_config(settings: Settings) -> Config:
     config.attributes["app_role"] = settings.postgres_app_user
     config.attributes["retention_role"] = settings.postgres_retention_user
     return config
+
+
+async def somebody_waits(engine: AsyncEngine, *, how_many: int = 1) -> None:
+    """Until a statement waits for a row that another one holds. A role sees only its own."""
+    waits = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE usename = current_user AND wait_event_type = 'Lock'"
+    )
+    async with asyncio.timeout(20), engine.connect() as connection:
+        while (await connection.execute(waits)).scalar_one() < how_many:
+            await connection.rollback()
+            await asyncio.sleep(0.02)
 
 
 @pytest.fixture(scope="session")

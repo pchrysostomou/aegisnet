@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import errno
+import os
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -80,7 +82,7 @@ def test_sync_ingest_stores_the_lines_cleans_the_spool_and_audits(
     assert entry.detail["sweeps_queued"] == 1
 
 
-def test_a_file_that_is_sent_again_is_swept_over_every_hour_it_covers(
+def test_a_file_that_is_sent_again_is_swept_over_every_hour_of_its_lines(
     client: TestClient, wiring: FakeWiring, service_headers: dict[str, str]
 ) -> None:
     """What an import that was cut off had stored is a duplicate the second time. No rule has
@@ -97,7 +99,7 @@ def test_a_file_that_is_sent_again_is_swept_over_every_hour_it_covers(
         "duplicate": 3,
         "rejected": 0,
     }
-    assert wiring.sweeps == [(TEN, TEN + 3 * HOUR)]
+    assert wiring.sweeps == [(TEN, TEN + HOUR), (TEN + 2 * HOUR, TEN + 3 * HOUR)]
 
 
 async def test_the_post_ingest_sweep_can_be_switched_off(tmp_path: Path) -> None:
@@ -128,6 +130,8 @@ def test_async_ingest_spools_the_body_and_hands_the_name_to_the_worker(
     [(actor, queued_id, spool_name, label)] = wiring.enqueued
     assert actor == "import_upload" and queued_id == batch_id and label == "sensor-a"
     assert wiring.spool.open(spool_name).read_bytes() == BODY
+    # from the file alone the worker finds the batch, if the message to it is lost (ADR-045)
+    assert wiring.spool.batch_of(spool_name) == batch_id
     poll = client.get(accepted["poll_url"], headers=admin_headers)
     assert poll.status_code == 200 and poll.json()["status"] == "received"
     entry = wiring.audit_store.entries[-1]
@@ -180,6 +184,41 @@ def test_bodies_past_the_cap_are_refused_and_never_spooled(
     refusals = [e for e in wiring.audit_store.entries if e.action == "ingest.refused"]
     assert [e.detail["reason"] for e in refusals] == ["body_too_large", "body_too_large"]
     assert refusals[0].detail["declared"] == len(too_big) and refusals[0].actor_token_id
+
+
+@pytest.mark.parametrize(
+    ("fault", "status", "code"),
+    [
+        pytest.param(errno.ENOSPC, 503, "service_unavailable", id="the disk is full"),
+        pytest.param(errno.EDQUOT, 503, "service_unavailable", id="the share of it is used up"),
+        pytest.param(errno.EIO, 500, "internal_error", id="the disk is broken"),
+    ],
+)
+def test_an_upload_that_finds_no_room_for_its_file_may_come_again(
+    client: TestClient,
+    wiring: FakeWiring,
+    service_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fault: int,
+    status: int,
+    code: str,
+) -> None:
+    """The file comes before the batch, and on one machine its disk is the database's."""
+
+    def refuse(_descriptor: int) -> None:
+        raise OSError(fault, os.strerror(fault))
+
+    monkeypatch.setattr(os, "fsync", refuse)
+    with caplog.at_level("ERROR"):
+        response = _post(client, service_headers, BODY)
+
+    assert (response.status_code, response.json()["error"]["code"]) == (status, code)
+    assert ("retry-after" in response.headers) == (status == 503)
+    assert "disk" not in response.text and "space" not in response.text
+    named = [r.__dict__["remedy"] for r in caplog.records if r.getMessage() == "upload_disk_full"]
+    assert ["SPOOL_DIR" in remedy for remedy in named] == [True] * (status == 503)
+    assert _spooled(wiring) == [] and wiring.enqueued == [] and wiring.ingest_store.batches == {}
 
 
 def test_sync_mode_is_capped_by_lines(

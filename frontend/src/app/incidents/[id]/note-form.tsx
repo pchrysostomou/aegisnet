@@ -1,16 +1,14 @@
 "use client";
 
-import { useActionState } from "react";
-
-import { idle } from "./action-state";
 import { writeNote } from "./actions";
+import { useCaseForm } from "./use-case-form";
 
 /** Notes are never edited or deleted, which is why the form says so before it is used rather
  * than after (ADR-024). */
 export function NoteForm({ id }: { id: string }) {
-  const [state, action, pending] = useActionState(writeNote, idle);
+  const { state, pending, form } = useCaseForm(writeNote);
   return (
-    <form action={action} className="note-form" aria-labelledby="note-heading">
+    <form {...form} className="note-form" aria-labelledby="note-heading">
       <h3 id="note-heading" className="control-heading">
         Write a note
       </h3>
@@ -24,7 +22,8 @@ export function NoteForm({ id }: { id: string }) {
         What you found. Markdown for emphasis, lists and `code`; links are not rendered. A note
         cannot be edited or deleted once written.
       </label>
-      <textarea id="body" name="body" rows={5} maxLength={8000} required />
+      {/* Read-only on its way, because what is added then would be emptied with the rest. */}
+      <textarea id="body" name="body" rows={5} maxLength={8000} readOnly={pending} required />
       <button type="submit" disabled={pending}>
         {pending ? "Saving…" : "Add note"}
       </button>

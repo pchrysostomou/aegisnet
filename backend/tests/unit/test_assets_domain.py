@@ -76,6 +76,12 @@ def test_network_spec_parses_strict_cidrs() -> None:
     assert NetworkSpec.model_validate({"cidr": "2001:db8::/64"}).cidr.version == 6
 
 
+def test_an_address_loses_the_name_of_the_card_it_was_read_from() -> None:
+    """The database gives it back without one, and the two would not be the same address."""
+    for cidr in ("fe80::1%en0/128", "fe80::1%en0", ip_network("fe80::1%en0/128")):
+        assert NetworkSpec.model_validate({"cidr": cidr}).cidr == ip_network("fe80::1/128")
+
+
 def test_patch_tracks_which_fields_were_supplied() -> None:
     patch = AssetPatch.model_validate({"criticality": 5, "tags": ["Core"]})
     assert patch.changes() == {"criticality": 5, "tags": ["core"]}

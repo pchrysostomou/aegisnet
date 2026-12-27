@@ -46,6 +46,13 @@ function loginUrl(request: NextRequest, pathname: string, expired: boolean): URL
   return login;
 }
 
+/** Whether this is a form of the page being sent. It goes on to its action also when the session
+ * is over: the script that sent it cannot follow a redirect, and the page with everything typed on
+ * it would be lost. The action asks the API, is refused like anybody else, and says so. */
+function isForm(request: NextRequest): boolean {
+  return request.method === "POST" && request.headers.has("next-action");
+}
+
 /** The cookie header for the onward request: every cookie the browser sent, with this app's
  * two replaced by the new pair. Built from parsed pairs, so the browser's raw header is
  * never spliced into an outgoing one. */
@@ -104,7 +111,10 @@ export async function proxy(request: NextRequest) {
   if (request.cookies.has(ACCESS_COOKIE)) return NextResponse.next();
 
   const session = request.cookies.get(SESSION_COOKIE)?.value;
-  if (!session) return NextResponse.redirect(loginUrl(request, pathname, false));
+  if (!session) {
+    if (isForm(request)) return NextResponse.next();
+    return NextResponse.redirect(loginUrl(request, pathname, false));
+  }
 
   let renewed: SessionCookie[];
   try {
@@ -112,7 +122,9 @@ export async function proxy(request: NextRequest) {
   } catch (error) {
     if (!(error instanceof ApiError && error.isUnauthenticated)) return unavailable();
     // A refresh token the API will not honour is a session that is over — including the case
-    // where it was replayed and the API revoked the whole chain on purpose.
+    // where it was replayed and the API revoked the whole chain on purpose. The cookies stay until
+    // the next page is asked for, because taking them away here would draw this one again.
+    if (isForm(request)) return NextResponse.next();
     const response = NextResponse.redirect(loginUrl(request, pathname, true));
     response.cookies.delete(ACCESS_COOKIE);
     response.cookies.delete(SESSION_COOKIE);

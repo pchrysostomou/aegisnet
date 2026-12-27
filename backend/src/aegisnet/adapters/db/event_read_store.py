@@ -15,13 +15,14 @@ from typing import Any
 from typing import cast as type_cast
 from uuid import UUID
 
-from sqlalchemy import Select, cast, exists, func, or_, select, tuple_
+from sqlalchemy import Select, case, cast, exists, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import CIDR, INET
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aegisnet.adapters.db.models import AssetNetwork, Event, IngestBatch
 from aegisnet.domain.assets import IPAddress, IPNetwork
 from aegisnet.domain.detectors.addresses import INTERNAL_NETWORKS
+from aegisnet.domain.detectors.flows import parse_tcp_flags
 from aegisnet.domain.enums import EventType, SourceType
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import EventQuery, EventReadStore, EventRow, EventStats, Page
@@ -56,6 +57,20 @@ COLUMNS = (
     Event.sig_severity,
 )
 
+FROM_THE_RECORD = tuple(
+    case((Event.event_type == kind, func.jsonb_extract_path_text(Event.payload, *path))).label(
+        path[-1]
+    )
+    for kind, path in (
+        (EventType.flow, ("tcp", "tcp_flags_ts")),
+        (EventType.flow, ("tcp", "tcp_flags_tc")),
+        (EventType.alert, ("direction",)),
+    )
+)
+"""Whether anybody answered a connection, and which side's packet raised an alert, are not
+columns. They are read out of the stored record, so events imported before a rule asked for them
+answer too (ADR-043)."""
+
 
 def _address(value: object) -> IPAddress | None:
     if value is None:
@@ -64,7 +79,8 @@ def _address(value: object) -> IPAddress | None:
     return ip_address(text.split("/")[0]) if "/" in text else ip_address(text)
 
 
-def _row(row: Any, payload: dict[str, Any] | None) -> EventRow:
+def _row(row: Any, payload: dict[str, Any] | None, *, recorded: bool = False) -> EventRow:
+    """``recorded`` when the row was selected with ``FROM_THE_RECORD``."""
     return EventRow(
         id=row.id,
         batch_id=row.batch_id,
@@ -94,6 +110,9 @@ def _row(row: Any, payload: dict[str, Any] | None) -> EventRow:
         sig_signature_id=row.sig_signature_id,
         sig_severity=row.sig_severity,
         payload=payload,
+        tcp_flags_toserver=parse_tcp_flags(row.tcp_flags_ts) if recorded else None,
+        tcp_flags_toclient=parse_tcp_flags(row.tcp_flags_tc) if recorded else None,
+        direction=row.direction if recorded else None,
     )
 
 
@@ -160,9 +179,10 @@ class SqlEventReadStore(EventReadStore):
         self, start: datetime, end: datetime, *, max_events: int
     ) -> tuple[tuple[EventRow, ...], bool]:
         """The window loader for the detection sweep (``EventWindowStore``): oldest first,
-        payload never read, one row past the cap to learn whether the cap was hit."""
+        nothing of the payload but the three fields named above, and one row past the cap to
+        learn whether the cap was hit."""
         statement = (
-            select(*COLUMNS)
+            select(*COLUMNS, *FROM_THE_RECORD)
             .select_from(Event)
             .join(IngestBatch)
             .where(IngestBatch.source_type == SourceType.suricata_eve)
@@ -173,7 +193,7 @@ class SqlEventReadStore(EventReadStore):
         async with self._sessions() as session:
             rows = (await session.execute(statement)).all()
         truncated = len(rows) > max_events
-        return tuple(_row(row, None) for row in rows[:max_events]), truncated
+        return tuple(_row(row, None, recorded=True) for row in rows[:max_events]), truncated
 
     async def hourly_outbound_bytes(
         self, networks: Sequence[IPNetwork], start: datetime, end: datetime

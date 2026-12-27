@@ -20,7 +20,9 @@ whose networks are replaced by a `PATCH`.
    and `seed` check the new CIDRs against every network of every *other* active asset
    (`domain.assets.find_overlaps`) and inside the request itself
    (`find_internal_overlaps`); a hit raises `NetworkOverlapError` naming the pair. One
-   asset may hold nested networks of its own (a `/24` and a `/32` inside it).
+   asset may hold nested networks of its own (a `/24` and a `/32` inside it). *(Amended in
+   2.2.0: so is an asset that is activated again, because somebody else may have its
+   address by then.)*
 2. **Resolution implements the full precedence anyway**: longest prefix, then
    `is_primary`, then the oldest asset, then the lowest id. It is the SQL store's
    `ORDER BY` and the pure `resolve_ip` in the domain; the database suite inserts
@@ -30,7 +32,11 @@ whose networks are replaced by a `PATCH`.
    creates the new ones atomically and patches the existing ones in place (fields and
    networks). `make seed` runs it on `samples/assets/lab-assets.yml`, which is confined
    to the samples directory exactly like a dataset (T-1.6). Bulk creation is atomic and
-   capped at 500 entries.
+   capped at 500 entries. *(Amended in 2.2.0, when a list of one's own machines began to be
+   seeded again after every change: an address goes to whoever the file gives it to. Two
+   machines may swap theirs, and one that the file does not name loses an address that it
+   does, and is retired if it has no other. Any other overlap is still refused, before
+   anything is written.)*
 4. **Revision `0002_asset_network_delete_grant`** grants the runtime role DELETE on
    `asset_networks` only. `audit_log` and `events` stay append-only for that role; the
    grants matrix test names the one exception.
@@ -55,5 +61,9 @@ whose networks are replaced by a `PATCH`.
 - Negative: the overlap check reads every active network before a write. At lab scale
   that is a few hundred rows; a large inventory would want the GiST overlap query inside
   the transaction instead.
+- Negative: the check and the write are two steps. Two requests that give the same address to
+  two machines within the same few milliseconds are both accepted. The precedence above then
+  still names one of the two, always the same, and the next change to the address of either is
+  refused until one of them has another.
 - Negative: the hermetic coverage gate now excludes the SQL stores and the worker, which
   the database suite and the stack exercise instead; `docs/STATUS.md` records both numbers.

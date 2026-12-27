@@ -252,7 +252,7 @@ jobs:
             'http://127.0.0.1:8000/api/v1/audit?limit=5' | grep -q '"ingest.batch_created"'
           echo "ACCESS=$access" >> "$GITHUB_ENV"
 
-      - name: The completed batch queued its own sweep (ADR-020) and the scheduler registered all three periodic actors
+      - name: The completed batch queued its own sweep (ADR-020) and the scheduler registered all four periodic actors
         run: |
           set -euo pipefail
           runs=""
@@ -272,6 +272,7 @@ jobs:
           grep -q 'scheduled_sweep@detection' scheduler.log
           grep -q 'nightly_baselines@detection' scheduler.log
           grep -q 'nightly_retention@detection' scheduler.log
+          grep -q 'resume_uploads@ingest' scheduler.log
 
       - name: Queue a detection sweep over HTTP and watch the worker record every rule
         run: |

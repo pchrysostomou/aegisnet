@@ -27,7 +27,7 @@ timeline, the brief and the notes.</sub></p>
   stores the evidence it was derived from and the arithmetic behind its severity. There is no
   model in the detection path.
 - **The security model is tested rather than described.** `THREAT_MODEL.md` maps each of its
-  thirty-seven threats to the tests that hold the mitigation up, and a checker in the suite fails
+  thirty-eight threats to the tests that hold the mitigation up, and a checker in the suite fails
   when a test is renamed, a row is deleted or a status claims more than its evidence.
 - **Least privilege is in the grants.** The runtime database role cannot run DDL, cannot edit
   the audit log or a stored brief, and cannot delete what the retention policy deletes — that
@@ -43,11 +43,10 @@ timeline, the brief and the notes.</sub></p>
 
 ## What it does not claim
 
-Accuracy on a real network. The synthetic evaluation reports per-rule precision and recall, and only
-the beaconing rule has been measured on real malware: on public captures it was not designed on it
-recognises 55 of 212 labelled hours, and on a network of household devices it raises 10 to 12 benign
-alerts a day. How the other four rules do against real attacks is an open question.
-[Results and denominators](evaluation.md)
+Accuracy on a real network. On recordings that nobody here had opened before, the rules name 26 of 54
+infected computers and 3 of 18 clean ones, and a house full of ordinary devices costs 14 to 19 alerts a
+day until its services are listed. The rules for failed logins and for unusual volume have never met a
+real attack. [Results and denominators](evaluation.md)
 
 ## Try it
 
@@ -59,6 +58,6 @@ make create-user EMAIL=admin@example.test ROLE=admin     # prompts for a passwor
 ```
 
 Then sign in at <http://127.0.0.1:3000>. [`demo-script.md`](demo-script.md) walks through it in three
-minutes. [`STATUS.md`](STATUS.md) says what was verified and what was not,
+minutes, and [`live-sensor.md`](live-sensor.md) connects a network of your own. [`STATUS.md`](STATUS.md) says what was verified and what was not,
 [`evaluation.md`](evaluation.md) holds the measurements, and the
 [evidence log](history/status-log.md#evidence) the rest up to 2026-12-25.

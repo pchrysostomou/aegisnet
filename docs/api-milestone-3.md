@@ -50,7 +50,8 @@ entries, in the order they happened), `timeline_truncated`, and `allowed_transit
   "detail": { "from": "new", "to": "triaging" }, "alert_id": null, "actor_user_id": "…", "created_at": "…" }
 ```
 `entry_type` is one of `alert_fired`, `observation`, `status_change`, `note_added`,
-`brief_generated`, `report_exported`, `asset_linked`.
+`brief_generated`, `report_exported`, `asset_linked`. An `observation` is a remark of the correlation: the case
+was opened beside one that was already closed, or it became more severe because one of its alerts grew.
 
 **`GET /api/v1/incidents/{id}/timeline?limit=&cursor=`** — `incidents.read` · the whole story,
 oldest first, keyset-paginated. This is how a case longer than the detail's 200 entries is read.

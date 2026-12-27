@@ -2,9 +2,10 @@
 
 All run as the runtime role. The alert insert relies on the UNIQUE ``dedup_key``: a
 re-sweep over the same window hands the store keys it already holds, and
-``ON CONFLICT DO NOTHING`` keeps the original rows, their evidence and their links. What may
-move is ``last_seen``, because D-004 tells a relationship once a day and the alert has to say
-that the beacon is still going (ADR-039).
+``ON CONFLICT DO NOTHING`` keeps the original rows and their links. What may change about them is
+``last_seen``, because D-004 tells a relationship once a day and the alert has to say that the
+beacon is still going (ADR-039), and what was measured, because a sweep that runs every minute
+meets a scan at its first twenty ports and not at its last thousand (ADR-044).
 """
 
 from __future__ import annotations
@@ -12,10 +13,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from itertools import batched
+from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -50,6 +52,10 @@ from aegisnet.domain.ports import (
     Page,
     RuleRecord,
 )
+
+ALERTS_AT_ONCE: Final = 100
+"""A transaction holds the alerts that it has written until it ends, and whoever wants to close the
+case of one of them waits for that. A hundred take less than a second, a thousand took eight."""
 
 
 def _rule(row: DetectionRule) -> RuleRecord:
@@ -120,42 +126,30 @@ class SqlRuleStore:
         mitre_hint: str | None,
         now: datetime,
     ) -> RuleRecord:
+        said: dict[str, Any] = {
+            "name": name,
+            "version": version,
+            "base_severity": base_severity,
+            "window_seconds": window_seconds,
+            "params": params,
+            "description": description,
+            "mitre_hint": mitre_hint,
+        }
+        # The first two sweeps of a new installation can both find no rules and both write them.
+        first = (
+            pg_insert(DetectionRule)
+            .values(rule_id=rule_id, updated_at=now, **said)
+            .on_conflict_do_nothing(index_elements=["rule_id"])
+        )
         async with self._sessions() as session, session.begin():
+            await session.execute(first)
             row = (
                 await session.execute(select(DetectionRule).where(DetectionRule.rule_id == rule_id))
-            ).scalar_one_or_none()
-            if row is None:
-                row = DetectionRule(
-                    rule_id=rule_id,
-                    name=name,
-                    version=version,
-                    base_severity=base_severity,
-                    window_seconds=window_seconds,
-                    params=params,
-                    description=description,
-                    mitre_hint=mitre_hint,
-                    updated_at=now,
-                )
-                session.add(row)
-            else:
-                changed = (
-                    row.name != name
-                    or row.version != version
-                    or row.base_severity != base_severity
-                    or row.window_seconds != window_seconds
-                    or dict(row.params) != params
-                    or row.description != description
-                    or row.mitre_hint != mitre_hint
-                )
-                if changed:
-                    row.name = name
-                    row.version = version
-                    row.base_severity = base_severity
-                    row.window_seconds = window_seconds
-                    row.params = params
-                    row.description = description
-                    row.mitre_hint = mitre_hint
-                    row.updated_at = now
+            ).scalar_one()
+            if any(getattr(row, field) != value for field, value in said.items()):
+                for field, value in said.items():
+                    setattr(row, field, value)
+                row.updated_at = now
             await session.flush()
             return _rule(row)
 
@@ -230,6 +224,35 @@ class SqlDetectorRunStore:
         return tuple(_run(row, rule_id) for row, rule_id in rows)
 
 
+def _measured(alert: NewAlert) -> dict[str, Any]:
+    """What one run of a rule measured, and how bad that is. These belong together: a severity
+    that its own rationale and evidence do not reproduce could not be explained to anybody."""
+    return {
+        "rule_version": alert.rule_version,
+        "severity": alert.severity,
+        "confidence": Decimal(str(round(alert.confidence, 2))),
+        "severity_rationale": alert.severity_rationale,
+        "evidence": alert.evidence,
+        "event_count": alert.event_count,
+    }
+
+
+async def hold_alerts(session: AsyncSession, which: ColumnElement[bool]) -> None:
+    """Wait for whoever is writing to these alerts, and keep everybody else from it until this
+    transaction ends. Whoever needs several takes them in the order of their keys. Two that each
+    hold what the other one is waiting for would never finish, and PostgreSQL would cancel one.
+
+    The lock leaves the key of an alert free, so a row that refers to it can still be written.
+    Whoever puts alerts into a case therefore waits here for them, and not in the order in which
+    that INSERT names them."""
+    await session.execute(
+        select(Alert.id)
+        .where(which)
+        .order_by(Alert.dedup_key.collate("C"))
+        .with_for_update(key_share=True)
+    )
+
+
 async def _insert(
     session: AsyncSession, rule_id: UUID, alert: NewAlert, now: datetime
 ) -> UUID | None:
@@ -240,19 +263,14 @@ async def _insert(
             pg_insert(Alert)
             .values(
                 rule_id=rule_id,
-                rule_version=alert.rule_version,
                 dedup_key=key,
-                severity=alert.severity,
-                confidence=Decimal(str(round(alert.confidence, 2))),
-                severity_rationale=alert.severity_rationale,
                 entity_type=alert.entity_type,
                 entity_value=alert.entity_value,
                 first_seen=alert.first_seen,
                 last_seen=alert.last_seen,
-                evidence=alert.evidence,
-                event_count=alert.event_count,
                 status=AlertStatus.open,
                 created_at=now,
+                **_measured(alert),
             )
             .on_conflict_do_nothing(index_elements=["dedup_key"])
             .returning(Alert.id)
@@ -260,34 +278,84 @@ async def _insert(
         alert_id = (await session.execute(statement)).scalar_one_or_none()
         if alert_id is not None:
             return alert_id
-        key = await _seen_again(session, key, alert.last_seen)
+        key = await _seen_again(session, key, alert)
     return None
 
 
-async def _seen_again(session: AsyncSession, key: str, last_seen: datetime) -> str | None:
+async def _seen_again(session: AsyncSession, key: str, alert: NewAlert) -> str | None:
     """An alert under ``key`` is stored already. While its case is open, or it has none yet,
-    this only says the activity goes on. Once an analyst has confirmed the threat and closed
-    the case, the same activity after that moment is news: the answer is the key that raises it
-    again. A case closed as a false positive or as benign has been judged and stays quiet."""
-    stored = (
-        await session.execute(
-            select(Incident.case_number, Incident.status, Incident.closed_at)
-            .select_from(Alert)
-            .outerjoin(IncidentAlert, IncidentAlert.alert_id == Alert.id)
-            .outerjoin(Incident, Incident.id == IncidentAlert.incident_id)
-            .where(Alert.dedup_key == key)
+    the activity goes on and the stored alert grows with it. Once an analyst has confirmed the
+    threat and closed the case, the same activity after that moment is news: the answer is the
+    key that raises it again. A case closed as a false positive or as benign has been judged and
+    stays quiet."""
+    # A statement reads the case as it was when the statement began. So whoever has the alert is
+    # waited for first: another sweep, or an analyst who is closing its case.
+    await hold_alerts(session, Alert.dedup_key == key)
+    judged = (
+        select(IncidentAlert.alert_id)
+        .join(Incident, Incident.id == IncidentAlert.incident_id)
+        .where(IncidentAlert.alert_id == Alert.id, Incident.closed_at.is_not(None))
+        .exists()
+    )
+    await session.execute(
+        update(Alert)
+        .where(Alert.dedup_key == key, Alert.last_seen < alert.last_seen, ~judged)
+        .values(last_seen=alert.last_seen)
+    )
+    # The conditions are in the statement, so of two sweeps at once the larger finding stays.
+    await session.execute(
+        update(Alert)
+        .where(
+            Alert.dedup_key == key,
+            Alert.event_count < alert.event_count,
+            Alert.severity <= alert.severity,
+            ~judged,
         )
-    ).one_or_none()
-    if stored is None or stored.closed_at is None:
+        .values(**_measured(alert))
+    )
+    confirmed: str | None = (
         await session.execute(
-            update(Alert)
-            .where(Alert.dedup_key == key, Alert.last_seen < last_seen)
-            .values(last_seen=last_seen)
+            select(Incident.case_number)
+            .join(IncidentAlert, IncidentAlert.incident_id == Incident.id)
+            .join(Alert, Alert.id == IncidentAlert.alert_id)
+            .where(
+                Alert.dedup_key == key,
+                Incident.status == IncidentStatus.closed_true_positive,
+                Incident.closed_at < alert.last_seen,
+            )
         )
-        return None
-    if stored.status is IncidentStatus.closed_true_positive and stored.closed_at < last_seen:
-        return f"{key}:after={stored.case_number}"
-    return None
+    ).scalar_one_or_none()
+    return None if confirmed is None else f"{key}:after={confirmed}"
+
+
+async def _raise(session: AsyncSession, rule_id: UUID, alert: NewAlert, now: datetime) -> bool:
+    """Whether it is a new alert, which gets its samples and assets as well."""
+    alert_id = await _insert(session, rule_id, alert, now)
+    if alert_id is None:
+        return False
+    if alert.samples:
+        await session.execute(
+            pg_insert(AlertEvent)
+            .values(
+                [
+                    {"alert_id": alert_id, "event_id": event_id, "role": role}
+                    for event_id, role in alert.samples
+                ]
+            )
+            .on_conflict_do_nothing()
+        )
+    if alert.assets:
+        await session.execute(
+            pg_insert(AlertAsset)
+            .values(
+                [
+                    {"alert_id": alert_id, "asset_id": asset_id, "role": role}
+                    for asset_id, role in alert.assets
+                ]
+            )
+            .on_conflict_do_nothing()
+        )
+    return True
 
 
 class SqlAlertStore:
@@ -295,38 +363,13 @@ class SqlAlertStore:
         self._sessions = session_factory
 
     async def create_many(self, alerts: Sequence[NewAlert], now: datetime) -> int:
-        if not alerts:
-            return 0
         created = 0
-        async with self._sessions() as session, session.begin():
-            rules = await _rule_ids(session)
-            for alert in alerts:
-                alert_id = await _insert(session, rules[alert.rule_id], alert, now)
-                if alert_id is None:
-                    continue
-                created += 1
-                if alert.samples:
-                    await session.execute(
-                        pg_insert(AlertEvent)
-                        .values(
-                            [
-                                {"alert_id": alert_id, "event_id": event_id, "role": role}
-                                for event_id, role in alert.samples
-                            ]
-                        )
-                        .on_conflict_do_nothing()
-                    )
-                if alert.assets:
-                    await session.execute(
-                        pg_insert(AlertAsset)
-                        .values(
-                            [
-                                {"alert_id": alert_id, "asset_id": asset_id, "role": role}
-                                for asset_id, role in alert.assets
-                            ]
-                        )
-                        .on_conflict_do_nothing()
-                    )
+        in_order = sorted(alerts, key=lambda alert: alert.dedup_key)  # see hold_alerts
+        for some in batched(in_order, ALERTS_AT_ONCE):
+            async with self._sessions() as session, session.begin():
+                rules = await _rule_ids(session)
+                for alert in some:
+                    created += await _raise(session, rules[alert.rule_id], alert, now)
         return created
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]:

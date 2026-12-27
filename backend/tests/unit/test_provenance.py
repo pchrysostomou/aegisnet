@@ -82,7 +82,7 @@ def test_uncommitted_bytes_have_no_commit_and_are_refused(repository: Path) -> N
     table measured from bytes that are not at the commit the table names."""
     (repository / "corpus.ndjson").write_text('{"a": 3}\n', encoding="utf-8")
 
-    with pytest.raises(ProvenanceError, match="uncommitted"):
+    with pytest.raises(ProvenanceError, match=r"uncommitted changes \(corpus\.ndjson\)"):
         corpus_commit(repository, (repository / "corpus.ndjson",))
 
 

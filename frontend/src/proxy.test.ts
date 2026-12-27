@@ -17,6 +17,13 @@ function request(cookies: Record<string, string>, url = QUEUE): NextRequest {
 
 const idle = () => request({ aegisnet_session: `spent-${session}`, theme: "dark" });
 
+/** A form of a page being sent, as Next's own script sends it. */
+function form(cookies: Record<string, string>, method = "POST"): NextRequest {
+  const { headers } = request(cookies);
+  headers.set("next-action", "0123456789abcdef");
+  return new NextRequest(QUEUE, { method, headers });
+}
+
 /** An API that takes a refresh token once, like the real one. */
 function api(status = 200) {
   let used = false;
@@ -114,6 +121,33 @@ describe("a session whose access token has run out", () => {
     expect(responses.map(written)).toEqual([{}, {}]);
     api();
     expect(written(await proxy(idle()))).toEqual(RENEWED);
+  });
+});
+
+describe("a form that is sent when the session is over", () => {
+  it("reaches its action, which can say so without losing the page", async () => {
+    api(401);
+    const nobody: Record<string, string> = {};
+    for (const cookies of [nobody, { aegisnet_session: `spent-${session}` }]) {
+      const response = await proxy(form(cookies));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("location")).toBeNull();
+      // A cookie that is taken away makes Next draw the page again, and that is the sign-in page.
+      expect(written(response)).toEqual({});
+    }
+  });
+
+  it("is a request that writes, and nothing else gets past with its header", async () => {
+    const response = await proxy(form({}, "GET"));
+    expect(response.headers.get("location")).toBe("http://localhost:3000/login?next=%2Fincidents");
+  });
+
+  it("is renewed or told to wait like every other request", async () => {
+    api(503);
+    expect((await proxy(form({ aegisnet_session: `spent-${session}` }))).status).toBe(503);
+    api();
+    const response = await proxy(form({ aegisnet_session: `spent-${session}` }));
+    expect(written(response)).toEqual(RENEWED);
   });
 });
 

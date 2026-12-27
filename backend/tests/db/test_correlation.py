@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from aegisnet.adapters.db import detection_store
 from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlRuleStore
 from aegisnet.adapters.db.incident_store import SqlIncidentStore
 from aegisnet.adapters.db.session import make_session_factory
@@ -32,6 +33,7 @@ from aegisnet.domain.ports import (
 )
 from aegisnet.services.correlation_service import CorrelationService
 from aegisnet.workers import actors
+from tests.db.conftest import somebody_waits
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
 
@@ -180,6 +182,230 @@ async def test_an_alert_seen_again_moves_on_without_becoming_a_second_one(sessio
     [stored] = await _stored(sessions)
     assert stored.last_seen == again.last_seen
     assert replace(stored, last_seen=first.last_seen) == first, "nothing else about it changed"
+
+
+def _grown(count: int, severity: int) -> NewAlert:
+    return replace(
+        _alert("D-001", 0, severity),
+        event_count=count,
+        evidence={"flows": count},
+        severity_rationale={"result": severity, "count": count},
+    )
+
+
+async def test_an_alert_takes_over_what_a_later_sweep_measured_and_never_shrinks(sessions) -> None:  # type: ignore[no-untyped-def]
+    """Swept every minute, a scan is met at its first twenty ports (ADR-044). Several sweeps may
+    see it at the same moment, each as far as it had come, and may finish in any order."""
+    alerts = SqlAlertStore(sessions)
+    assert await alerts.create_many([_grown(20, 3)], NOW) == 1
+    [met] = await _stored(sessions)
+
+    finds = [_grown(count, 3 if count < 60 else 4) for count in (45, 900, 30, 60, 500)]
+    assert await asyncio.gather(*(alerts.create_many([find], NOW) for find in finds)) == [0] * 5
+
+    [stored] = await _stored(sessions)
+    assert (stored.event_count, stored.severity, stored.evidence) == (900, 4, {"flows": 900})
+    assert stored.severity_rationale == {"result": 4, "count": 900}
+    assert (stored.id, stored.first_seen, stored.created_at) == (
+        met.id,
+        met.first_seen,
+        met.created_at,
+    )
+
+    # More events that amount to less are not the better description.
+    assert await alerts.create_many([_grown(901, 3)], NOW) == 0
+    assert await _stored(sessions) == [stored]
+
+
+async def test_an_open_case_is_as_severe_as_its_alert_has_become(sessions) -> None:  # type: ignore[no-untyped-def]
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+
+    await alerts.create_many([_grown(900, 4)], NOW)
+    assert await incidents.follow_alerts(NOW) == 1
+    assert await incidents.follow_alerts(NOW) == 0, "nothing grew since, so nothing is written"
+
+    [case] = await _cases(sessions)
+    assert (case.severity, case.severity_rationale["member_max"]) == (4, 4)
+    detail = await incidents.get(case.id)
+    assert detail is not None
+    assert [(entry.entry_type, entry.alert_id is None) for entry in detail.timeline] == [
+        (TimelineEntryType.alert_fired, False),
+        (TimelineEntryType.observation, True),
+    ]
+
+    # Judged as it was: neither the alert nor its case moves after the closure.
+    await _close(sessions, case, IncidentStatus.closed_benign, NOW)
+    before = (await _stored(sessions), await _cases(sessions))
+    await alerts.create_many([_grown(5000, 5)], NOW)
+    assert await incidents.follow_alerts(NOW) == 0
+    assert (await _stored(sessions), await _cases(sessions)) == before
+
+
+@pytest.mark.parametrize("rules", [("D-001", "D-005"), ("D-005", "D-001")])
+async def test_a_sweep_and_a_correlation_that_need_the_same_alerts_take_turns(
+    sessions, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, rules: tuple[str, str]
+) -> None:  # type: ignore[no-untyped-def]
+    """A sweep has them in the order that its rule found them in, and a correlation in the order
+    in which they were first seen. PostgreSQL cancels one of the two when each of them holds an
+    alert that the other one is waiting for."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    found = {"D-001": _alert("D-001", 9), "D-005": _alert("D-005", 1)}
+    for rule in ("D-005", "D-001"):  # stored in neither of the two orders
+        await alerts.create_many([found[rule]], NOW)
+    seen_again, linking = detection_store._seen_again, []
+
+    async def then_the_correlation_begins(session, key, alert):  # type: ignore[no-untyped-def]
+        told = await seen_again(session, key, alert)
+        if not linking:
+            linking.append(asyncio.create_task(correlation.correlate(T0, T0 + timedelta(hours=1))))
+            await somebody_waits(app_engine)
+        return told
+
+    monkeypatch.setattr(detection_store, "_seen_again", then_the_correlation_begins)
+    grown = [replace(found[rule], event_count=50) for rule in rules]
+    assert await alerts.create_many(grown, NOW) == 0
+    await linking[0]
+    [case] = await _cases(sessions)
+    assert case.distinct_rule_count == 2
+    assert {alert.event_count for alert in await _stored(sessions)} == {50}
+
+
+async def test_a_sweep_waits_for_a_case_that_is_being_closed(
+    sessions, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    """The case was open when the sweep came to its alert, and is closed by the time that it is
+    the sweep's turn."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case], [judged] = await _cases(sessions), await _stored(sessions)
+    append_one, sweeps = SqlIncidentStore._append_one, []
+
+    async def while_a_sweep_begins(self, *args, **options) -> None:  # type: ignore[no-untyped-def]
+        await append_one(self, *args, **options)
+        later = replace(_grown(900, 4), last_seen=T0 + timedelta(minutes=9))
+        sweeps.append(asyncio.create_task(alerts.create_many([later], NOW)))
+        await somebody_waits(app_engine)
+
+    monkeypatch.setattr(SqlIncidentStore, "_append_one", while_a_sweep_begins)
+    await _close(sessions, case, IncidentStatus.closed_benign, NOW)
+    assert await sweeps[0] == 0
+    assert await _stored(sessions) == [judged]
+
+
+async def test_a_case_that_is_closed_while_a_sweep_writes_is_judged_with_what_it_wrote(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    """No correlation comes back to a closed case, so it has to be as severe as its alert when
+    it is closed. The timeline says so before it says that somebody closed it."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case] = await _cases(sessions)
+
+    async with sessions() as sweep, sweep.begin():
+        later = {"later": T0 + timedelta(minutes=9)}
+        await sweep.execute(text("UPDATE alerts SET severity = 4, last_seen = :later"), later)
+        closing = asyncio.create_task(
+            _close(sessions, case, IncidentStatus.closed_true_positive, NOW)
+        )
+        await somebody_waits(app_engine)
+    await closing
+    detail = await incidents.get(case.id)
+    assert detail is not None and detail.incident.window_end == later["later"]
+    assert (detail.incident.severity, detail.alerts[0].severity) == (4, 4)
+    assert [line.entry_type for line in detail.timeline] == [
+        TimelineEntryType.alert_fired,
+        TimelineEntryType.observation,
+        TimelineEntryType.status_change,
+    ]
+
+
+async def test_a_note_that_is_written_while_its_case_is_being_closed_is_kept(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    """The closure waits for a sweep, and the note for the closure. What the sweep wrote makes the
+    case more severe, and a closure that locked it for that more strongly than before would then
+    wait for the note."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case] = await _cases(sessions)
+    noted = NewTimelineEntry(
+        occurred_at=NOW, entry_type=TimelineEntryType.note_added, summary="noted"
+    )
+
+    async with sessions() as sweep, sweep.begin():
+        await sweep.execute(text("UPDATE alerts SET severity = 4"))
+        closing = asyncio.create_task(
+            _close(sessions, case, IncidentStatus.closed_true_positive, NOW)
+        )
+        await somebody_waits(app_engine)
+        writing = asyncio.create_task(
+            incidents.add_note(
+                case.id, body="Called the owner.", author_id=None, entry=noted, now=NOW
+            )
+        )
+        await somebody_waits(app_engine, how_many=2)
+    await asyncio.gather(closing, writing)
+    [closed] = await _cases(sessions)
+    assert (closed.status, closed.severity) == (IncidentStatus.closed_true_positive, 4)
+    notes = await incidents.list_notes(case.id, limit=10, cursor=None)
+    assert [note.body for note in notes.items] == ["Called the owner."]
+
+
+async def test_an_alert_whose_case_is_closed_before_it_gets_there_opens_another(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    """The correlation read the case as open, and waits while an analyst closes it. Without a case
+    nobody would see the alert until a correlation of the same hours came by again."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    hour = (T0, T0 + timedelta(hours=1))
+    await alerts.create_many([_alert("D-001", 0)], NOW)
+    await correlation.correlate(*hour)
+    await alerts.create_many([_alert("D-002", 5)], NOW)
+
+    async with sessions() as analyst, analyst.begin():
+        await analyst.execute(
+            text("UPDATE incidents SET status = 'closed_benign', closed_at = :now"), {"now": NOW}
+        )
+        filing = asyncio.create_task(correlation.correlate(*hour))
+        await somebody_waits(app_engine)
+    outcome = await filing
+    assert (outcome.cases_opened, outcome.cases_extended, outcome.alerts_correlated) == (1, 0, 1)
+    closed, opened = await _cases(sessions)
+    assert (closed.status, closed.title) == (IncidentStatus.closed_benign, f"D-001 on {HOST}")
+    assert (opened.status, opened.title) == (IncidentStatus.new, f"D-002 on {HOST}")
+
+
+async def test_a_case_that_is_closed_while_it_waits_to_be_described_again_stays_as_it_was_judged(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    await alerts.create_many([_grown(900, 4)], NOW)
+
+    async with sessions() as analyst, analyst.begin():
+        await analyst.execute(
+            text("UPDATE incidents SET status = 'closed_benign', closed_at = :now"), {"now": NOW}
+        )
+        waiting = asyncio.create_task(incidents.follow_alerts(NOW))
+        await somebody_waits(app_engine)
+    assert await waiting == 0
+    [case] = await _cases(sessions)
+    assert (case.status, case.severity) == (IncidentStatus.closed_benign, 3)
+    detail = await incidents.get(case.id)
+    assert detail is not None and len(detail.timeline) == 1
 
 
 async def test_the_open_case_follows_its_alert_and_takes_what_happens_next(sessions) -> None:  # type: ignore[no-untyped-def]

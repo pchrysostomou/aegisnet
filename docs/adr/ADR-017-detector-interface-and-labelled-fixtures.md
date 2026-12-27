@@ -1,6 +1,8 @@
 # ADR-017 — Detector interface, evidence bounds and labelled fixtures
 
-- Status: accepted
+- Status: accepted; amended by
+  [ADR-043](ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) (what a
+  detection window carries)
 - Date: 2026-09-05
 - Milestone: 2, Chunk 8
 
@@ -38,7 +40,10 @@ first chunk had to fix the contract every later rule is written against.
    `docs/detection-rules.md` as the reason for a guard.
 6. **D-001 counts distinct targets, not connections.** The unit is the `(host, port)` pair per
    source; thresholds are absolute counts of distinct ports and distinct hosts; unanswered flows raise
-   confidence. That is the guard the backup-client hard negative demanded.
+   confidence. That is the guard the backup-client hard negative demanded. *(Amended by
+   [ADR-043](ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md): the ports are those tried on
+   one host and the hosts those tried on one port, and outside the network only targets that never
+   answered count.)*
 
 ## Consequences
 

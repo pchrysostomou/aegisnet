@@ -49,7 +49,8 @@ questions had no recorded answer:
    The actor re-resolves the dataset by id, runs the same service against the existing
    batch, and marks it `failed` if the registry refuses. The actor does not retry: ingest
    is idempotent so a re-run is always safe, but a failed batch should be visible as
-   `failed` rather than silently re-attempted against a permanent registry error.
+   `failed` rather than silently re-attempted against a permanent registry error. *(An upload is
+   different, because its file is the only copy: [ADR-045](ADR-045-what-was-accepted-is-imported.md).)*
 6. **Batch-level limits fail the batch; per-line limits never do.** Exceeding
    `INGEST_MAX_LINES` marks the batch `failed`, keeps the valid events already stored and
    raises `IngestLimitExceededError`. Every per-line problem is one `ingest_rejects` row.

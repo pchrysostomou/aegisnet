@@ -11,6 +11,7 @@ record without exposing anything to the caller.
 
 from __future__ import annotations
 
+import errno
 from typing import Any, Final
 
 from fastapi import FastAPI, Request, status
@@ -22,7 +23,12 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as NoFreeConnectionError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from aegisnet.adapters.db.engine import DatabaseUnreachableError, not_migrated
+from aegisnet.adapters.db.engine import (
+    DISK_FULL,
+    DatabaseUnreachableError,
+    not_migrated,
+    sqlstate_of,
+)
 from aegisnet.adapters.files.registry import (
     ChecksumMismatchError,
     DatasetNotFoundError,
@@ -166,14 +172,14 @@ STATEMENT_TIMEOUT_SQLSTATE: Final = "57014"
 
 async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """A statement the database gave up on is a `503`, not a `500`, and so is one whose
-    connection was lost, or that found the tables of another version.
+    connection was lost, that found the tables of another version, or no room on the disk.
 
     Every other driver error keeps the generic 500 path, delegated to explicitly rather than
     re-raised so nothing depends on middleware ordering. The distinction is worth drawing
     because each means something else to the caller: a cancelled statement is a query that asked
     for too much, so a narrower one may work; a lost connection says to send the same one again;
-    missing tables wait for whoever runs AegisNet; and anything else is a fault that no
-    repetition will cure.
+    missing tables and a full disk wait for whoever runs AegisNet; and anything else is a fault
+    that no repetition will cure.
 
     Nothing about the statement reaches the response or the log line. The engine is built with
     `hide_parameters=True`, so the bound values are not in the exception's string form either.
@@ -192,14 +198,36 @@ async def database_error_handler(request: Request, exc: Exception) -> JSONRespon
             "The database does not have this version's tables yet.",
             headers={"Retry-After": "30"},
         )
-    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
-    if sqlstate != STATEMENT_TIMEOUT_SQLSTATE:
+    if sqlstate_of(exc) == DISK_FULL:
+        return _no_room(request, exc, "database_disk_full", "make room on the disk of the database")
+    if sqlstate_of(exc) != STATEMENT_TIMEOUT_SQLSTATE:
         return await unhandled_exception_handler(request, exc)
     logger.warning("statement_timeout", extra=_where(request))
     return _respond(
         status.HTTP_503_SERVICE_UNAVAILABLE,
         "service_unavailable",
         "The database gave up on that query. Ask for a narrower window or page.",
+    )
+
+
+NO_ROOM: Final = frozenset({errno.ENOSPC, errno.EDQUOT})
+
+
+async def file_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """An upload is a file before it is a row, and that file can find the disk full as well."""
+    if getattr(exc, "errno", None) not in NO_ROOM:
+        return await unhandled_exception_handler(request, exc)
+    remedy = "make room for the uploads: in SPOOL_DIR, and in /tmp for a multipart one"
+    return _no_room(request, exc, "upload_disk_full", remedy)
+
+
+def _no_room(request: Request, exc: Exception, event: str, remedy: str) -> JSONResponse:
+    logger.error(event, extra={**_where(request), "remedy": remedy}, exc_info=exc)
+    return _respond(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "service_unavailable",
+        "AegisNet cannot store anything at the moment. Try again later.",
+        headers={"Retry-After": "60"},
     )
 
 
@@ -402,6 +430,7 @@ def register_error_handlers(app: FastAPI) -> None:
         app.add_exception_handler(too_large, payload_too_large_handler)
     app.add_exception_handler(UploadTimeoutError, upload_timeout_handler)
     app.add_exception_handler(DBAPIError, database_error_handler)
+    app.add_exception_handler(OSError, file_error_handler)
     for unreachable in (
         DatabaseUnreachableError,
         NoFreeConnectionError,

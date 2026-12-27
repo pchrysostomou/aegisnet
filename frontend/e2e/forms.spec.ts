@@ -1,0 +1,113 @@
+import { expect, test } from "./fixtures";
+
+/**
+ * What somebody typed outlives everything that can go wrong with sending it.
+ *
+ * Only a browser can show this. React empties a form when its action is over, and a request that
+ * nobody answers used to replace the page, so every unit test passed while the note was gone.
+ */
+const NOTE = "Called the owner. The device is a camera, and it has been taken off the network.";
+
+test.describe("on a case", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/incidents");
+    await page.getByRole("link", { name: /AEG-/ }).first().click();
+  });
+
+  test("a note stays in its box until it is stored", async ({ page, context }) => {
+    const form = page.getByRole("form", { name: "Write a note" });
+    const box = form.getByLabel(/What you found/);
+    const add = form.getByRole("button", { name: "Add note" });
+    const said = form.getByRole("alert");
+
+    await test.step("when the API refuses it", async () => {
+      const tooLong = "x".repeat(8001);
+      await box.evaluate((field) => field.removeAttribute("maxlength"));
+      await box.fill(tooLong);
+      await add.click();
+      await expect(said).toBeVisible();
+      await expect(box).toHaveValue(tooLong);
+    });
+
+    await box.fill(NOTE);
+    await test.step("when nobody answers", async () => {
+      await context.setOffline(true);
+      await add.click();
+      await expect(said).toContainText("did not answer");
+      await expect(box).toHaveValue(NOTE);
+      await context.setOffline(false);
+    });
+
+    await test.step("when the session is over", async () => {
+      const { cookies } = await context.storageState();
+      await context.clearCookies();
+      await add.click();
+      await expect(said).toContainText("Your session has ended");
+      await expect(box).toHaveValue(NOTE);
+      // What signing in again in another tab does for this one.
+      await context.addCookies(cookies);
+    });
+
+    const notes = page.locator("ol.notes > li").filter({ hasText: NOTE });
+    const before = await notes.count();
+    await test.step("and nothing is added to it on its way", async () => {
+      let arrive = () => {};
+      const onItsWay = new Promise<void>((resolve) => (arrive = resolve));
+      await page.route("**/incidents/*", async (route) => {
+        await onItsWay;
+        await route.continue();
+      });
+      await add.click();
+      await expect(form.getByRole("button", { name: "Saving…" })).toBeDisabled();
+      await expect(box).not.toBeEditable();
+      arrive();
+    });
+    await expect(notes).toHaveCount(before + 1);
+    await expect(box).toHaveValue("");
+    await expect(said).toHaveCount(0);
+  });
+
+  test("a move that failed can be tried again as it was, and one that worked is over", async ({
+    page,
+    context,
+  }) => {
+    const form = page.getByRole("form", { name: "Move this case" });
+    const status = form.getByLabel("New status");
+    const why = form.getByLabel(/Why/);
+    const move = form.getByRole("button", { name: "Move" });
+
+    await status.selectOption("closed_benign");
+    await why.fill("the owner's own backup");
+    await context.setOffline(true);
+    await move.click();
+    await expect(form.getByRole("alert")).toContainText("did not answer");
+    await expect(status).toHaveValue("closed_benign");
+    await expect(why).toHaveValue("the owner's own backup");
+
+    await context.setOffline(false);
+    await move.click();
+    await expect(page.getByText("Closed because: the owner's own backup")).toBeVisible();
+    await expect(status).toHaveValue("");
+    await expect(why).toHaveCount(0);
+    await expect(move).toBeDisabled();
+
+    // Open again, so that the case is there for the other tests and for the next run.
+    await status.selectOption("investigating");
+    await move.click();
+    await expect(page.locator(".case-head .badge.status").first()).toHaveText("investigating");
+  });
+});
+
+test.describe("signing in", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("a wrong password is asked for again, and the address is not", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill("nobody@example.test");
+    await page.getByLabel("Password").fill("not a password of anybody");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.locator("form [role=alert]")).toContainText("not accepted");
+    await expect(page.getByLabel("Email")).toHaveValue("nobody@example.test");
+    await expect(page.getByLabel("Password")).toHaveValue("");
+  });
+});

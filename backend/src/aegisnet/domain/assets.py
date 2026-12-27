@@ -93,6 +93,15 @@ class NetworkSpec(BaseModel):
                 raise ValueError("cidr must be a network with no host bits set") from error
         return value
 
+    @field_validator("cidr")
+    @classmethod
+    def _without_zone(cls, value: IPNetwork) -> IPNetwork:
+        """``fe80::1%en0/128`` as ``fe80::1/128``. The zone names a card of the machine on which
+        somebody looked the address up, and a column of type ``cidr`` has no place for it."""
+        if isinstance(value, IPv6Network):
+            return IPv6Network((int(value.network_address), value.prefixlen))
+        return value
+
 
 class AssetSpec(BaseModel):
     """What it takes to create an asset (``POST /api/v1/assets`` body, seed file entry)."""

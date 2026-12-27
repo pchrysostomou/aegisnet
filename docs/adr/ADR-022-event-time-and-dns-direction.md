@@ -1,6 +1,8 @@
 # ADR-022 — When an event happened, and which way a DNS record is pointing
 
-- Status: accepted
+- Status: accepted; amended by
+  [ADR-043](ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) (which way an
+  alert is pointing, and whether a connection was answered)
 - Date: 2026-09-06
 - Milestone: 2 follow-up (Chunk 14); fixes the two defects ADR-021's lab found
 

@@ -9,7 +9,7 @@ domain) holds in both directions (ADR-014). The ingest service writes through
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, fields
 from datetime import datetime
@@ -89,13 +89,14 @@ class BatchSummary:
 class ImportedBatch(BatchSummary):
     """A batch as the import that has just read its file knows it."""
 
-    covers: tuple[datetime, datetime] | None = None
-    """The first and the last event time among the good lines, new or already stored."""
+    hours: frozenset[datetime] = frozenset()
+    """The start of every hour in which something happened that its good lines tell of, whether
+    they were new or already stored."""
 
     @classmethod
-    def of(cls, batch: BatchSummary, covers: tuple[datetime, datetime] | None) -> ImportedBatch:
+    def of(cls, batch: BatchSummary, hours: Iterable[datetime]) -> ImportedBatch:
         known = {item.name: getattr(batch, item.name) for item in fields(batch)}
-        return cls(**known, covers=covers)
+        return cls(**known, hours=frozenset(hours))
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,12 +105,18 @@ class RejectedLine:
     reject: Reject
 
 
+OPEN_BATCH: Final = (IngestStatus.received, IngestStatus.normalizing)
+"""A batch that somebody still has to finish."""
+
+
 class IngestStore(Protocol):
     """Persistence for one ingest batch. Every method is one short transaction."""
 
-    async def open_batch(self, provenance: BatchProvenance, started_at: datetime) -> UUID: ...
+    async def open_batch(
+        self, provenance: BatchProvenance, started_at: datetime, batch_id: UUID | None = None
+    ) -> UUID: ...
 
-    async def mark_normalizing(self, batch_id: UUID) -> None: ...
+    async def mark_normalizing(self, batch_id: UUID, now: datetime) -> None: ...
 
     async def store_events(
         self, batch_id: UUID, events: Sequence[NormalizedEvent], ingested_at: datetime
@@ -117,11 +124,29 @@ class IngestStore(Protocol):
         """Insert, skipping any ``event_hash`` already present. Returns how many were new."""
         ...
 
-    async def store_rejects(self, batch_id: UUID, rejects: Sequence[RejectedLine]) -> None: ...
+    async def count_events(self, batch_id: UUID, start: datetime, end: datetime) -> int:
+        """How many events in ``[start, end)`` this batch was the first to bring."""
+        ...
+
+    async def store_rejects(self, batch_id: UUID, rejects: Sequence[RejectedLine]) -> None:
+        """Insert, skipping any line number that the batch has already."""
+        ...
 
     async def finish_batch(
         self, batch_id: UUID, status: IngestStatus, counts: BatchCounts, finished_at: datetime
     ) -> None: ...
+
+    async def abandon_batch(
+        self, batch_id: UUID, now: datetime, idle_since: datetime | None = None
+    ) -> bool:
+        """Mark a batch as failed if it is still open and, when ``idle_since`` is given, if nobody
+        has begun or gone on with it after that. Both are asked in the statement itself, because
+        somebody may be beginning or finishing it at this moment."""
+        ...
+
+    async def idle_batches(self, since: datetime) -> Sequence[UUID]:
+        """The open batches that nobody has begun or gone on with after ``since``."""
+        ...
 
     async def get_batch(self, batch_id: UUID) -> BatchSummary | None: ...
 
@@ -268,6 +293,13 @@ class EventRow:
     payload: dict[str, Any] | None
     source_type: SourceType = SourceType.suricata_eve
     source_label: str = ""
+    tcp_flags_toserver: int | None = None
+    """This and the two below come out of the stored record. They are filled where a detection
+    window is loaded and ``None`` everywhere else. A flow's flags say whether anybody answered."""
+    tcp_flags_toclient: int | None = None
+    direction: str | None = None
+    """Of an alert, which side's packet raised it. After ``to_client`` it was the server's, and
+    ``src_ip`` is the server."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -442,10 +474,12 @@ class AlertStore(Protocol):
         """Insert what is new by ``dedup_key`` with its sampled events and assets; returns
         how many rows were created.
 
-        An alert already stored keeps its evidence and its links, and its ``last_seen`` moves
-        on when this result saw it later. What an analyst decided about its case is respected:
-        after a closure as a false positive or as benign the alert stays as it was, and after a
-        closure as a true positive activity seen since then is raised as a new alert."""
+        An alert already stored keeps its links and its beginning. Its ``last_seen`` moves on
+        when this result saw it later, and it takes over what this result measured, severity
+        included, when that covers more events and is no milder (ADR-044). What an analyst
+        decided about its case is respected: after a closure as a false positive or as benign
+        the alert stays as it was, and after a closure as a true positive activity seen since
+        then is raised as a new alert."""
         ...
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]: ...
@@ -603,9 +637,10 @@ class IncidentStore(Protocol):
         ...
 
     async def follow_alerts(self, now: datetime) -> int:
-        """Move every open case's end on to the last time one of its alerts was seen, never
-        past the span a case may cover; returns how many cases moved. An alert that is still
-        going keeps its case current without a new alert having to say so."""
+        """Bring every open case up to its alerts; returns how many cases changed. Its end moves
+        on to the last time one of them was seen, never past the span a case may cover, and its
+        severity rises with theirs. An alert that is still going keeps its case current without
+        a new alert having to say so."""
         ...
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:

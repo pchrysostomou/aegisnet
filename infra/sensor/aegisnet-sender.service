@@ -1,0 +1,27 @@
+# Sends what Suricata writes to AegisNet, for as long as the machine runs (docs/live-sensor.md).
+
+[Unit]
+Description=Send the Suricata log to AegisNet
+Wants=network-online.target
+After=network-online.target suricata.service
+
+[Service]
+ExecStart=/usr/local/bin/aegisnet-sender /var/log/suricata/eve.json --label %H --notes %S/aegisnet-sender/place
+EnvironmentFile=/etc/aegisnet-sender.env
+Restart=always
+RestartSec=60
+
+# It reads one log, talks to one address and writes to one directory of its own, as a user that exists only
+# while it runs.
+DynamicUser=yes
+StateDirectory=aegisnet-sender
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+case_id: D-001-neg-browsing-dozens-of-servers
+rule_id: D-001
+expected: no_detection
+window: { start: "2026-09-01T10:00:00Z", end: "2026-09-01T10:10:00Z" }
+notes: "One person reading the news: 240 connections to 60 outside servers in ten minutes, two of which never answer. The hard negative: counting every server reached makes each person who browses a scanner."

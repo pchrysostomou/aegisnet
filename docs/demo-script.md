@@ -20,7 +20,7 @@ Quickstart says why, and [the transcript](fresh-clone-transcript.txt) what happe
 > It is a lab project, tried on synthetic data, on traffic from its own lab and on public captures.
 > **It makes no claim about detection accuracy on a live network** — `docs/evaluation.md` §8 says
 > exactly what the numbers are, and §9 what a real sensor's output broke the first time it met one
-> and how much recorded malware D-004 misses.
+> and how many infected computers the rules miss.
 
 ## 0:20 — One command builds the story
 
@@ -104,7 +104,7 @@ make export REF=AEG-2026-0001 > case.md
 > The exported report opens by saying that it is not redacted, and its limitations say that it is
 > evidence of what the detectors saw, not proof of what happened. The investigation-brief feature is off
 > by default and **no outbound API call has ever been made from this repository**. `THREAT_MODEL.md` §6
-> maps all thirty-seven threats to named passing tests, and a test parses that table so it cannot quietly
+> maps all thirty-eight threats to named passing tests, and a test parses that table so it cannot quietly
 > go stale.
 
 ---

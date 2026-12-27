@@ -4,6 +4,7 @@ labelled fixture ingested through the real pipeline."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -16,12 +17,17 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.asset_store import SqlAssetStore
-from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlDetectorRunStore, SqlRuleStore
+from aegisnet.adapters.db.detection_store import (
+    ALERTS_AT_ONCE,
+    SqlAlertStore,
+    SqlDetectorRunStore,
+    SqlRuleStore,
+)
 from aegisnet.adapters.db.event_read_store import SqlEventReadStore
 from aegisnet.adapters.db.ingest_store import SqlIngestStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.domain.assets import AssetSpec
-from aegisnet.domain.detectors import reproduce
+from aegisnet.domain.detectors import default_detectors, reproduce
 from aegisnet.domain.enums import (
     AlertAssetRole,
     DetectorRunStatus,
@@ -30,11 +36,12 @@ from aegisnet.domain.enums import (
     SampleRole,
     SourceType,
 )
-from aegisnet.domain.ports import AlertFilter, BatchProvenance, NewAlert
+from aegisnet.domain.ports import AlertFilter, BatchProvenance, EventQuery, NewAlert
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.detection_service import DetectionService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from tests.conftest import REPO_ROOT, make_settings
+from tests.db.conftest import somebody_waits
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
 
@@ -59,8 +66,7 @@ PROVENANCE = BatchProvenance(
 )
 
 
-@pytest.fixture(autouse=True)
-async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
+async def _empty_tables(migrator_engine: AsyncEngine) -> None:
     async with migrator_engine.begin() as connection:
         for table in (
             "alert_events",
@@ -76,7 +82,15 @@ async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
             "assets",
         ):
             await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
+
+
+@pytest.fixture(autouse=True)
+async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
+    """Before each test, and after the last one: the suite ends by undoing every migration, and
+    Zeek batches left behind stand in the way of that."""
+    await _empty_tables(migrator_engine)
     yield
+    await _empty_tables(migrator_engine)
 
 
 @pytest.fixture
@@ -148,6 +162,30 @@ async def test_rules_upsert_to_the_code_version_and_keep_the_operator_flag(sessi
     assert bumped.enabled is False and bumped.updated_at == T0 + timedelta(3)
     assert await store.set_enabled("D-404", True, T0) is None
     assert [r.rule_id for r in await store.list()] == ["D-001"]
+
+
+async def test_the_first_sweeps_of_a_new_installation_can_begin_together(sessions) -> None:  # type: ignore[no-untyped-def]
+    """The scheduled one and the one after the first import, for example. Neither finds a rule,
+    and the one that wrote its rules second was cancelled."""
+    store, rule = SqlRuleStore(sessions), default_detectors()[0].spec
+    written = await asyncio.gather(
+        *(
+            store.upsert(
+                rule_id=rule.rule_id,
+                name=rule.name,
+                version=rule.version,
+                base_severity=rule.base_severity,
+                window_seconds=rule.window_seconds,
+                params={},
+                description=rule.description,
+                mitre_hint=rule.mitre_hint,
+                now=T0,
+            )
+            for _ in range(5)
+        )
+    )
+    assert [stored.id for stored in await store.list()] == [written[0].id]
+    assert {stored.id for stored in written} == {written[0].id}
 
 
 async def test_alerts_dedup_at_the_database_and_link_their_samples_and_assets(sessions) -> None:  # type: ignore[no-untyped-def]
@@ -241,6 +279,55 @@ async def test_alerts_dedup_at_the_database_and_link_their_samples_and_assets(se
     assert links == 6  # two samples for each of the three alerts, none for the refused duplicate
 
 
+async def test_a_sweep_with_many_alerts_lets_go_of_the_first_ones(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    """Somebody who closes the case of one of them would have waited for all the others."""
+    rule = default_detectors()[0].spec
+    await SqlRuleStore(sessions).upsert(
+        rule_id=rule.rule_id,
+        name=rule.name,
+        version=rule.version,
+        base_severity=rule.base_severity,
+        window_seconds=rule.window_seconds,
+        params={},
+        description=rule.description,
+        mitre_hint=rule.mitre_hint,
+        now=T0,
+    )
+    store = SqlAlertStore(sessions)
+    alerts = [
+        NewAlert(
+            rule_id=rule.rule_id,
+            rule_version=rule.version,
+            dedup_key=f"k{number:04}",
+            severity=3,
+            confidence=0.5,
+            severity_rationale={},
+            entity_type=EntityType.src_ip,
+            entity_value="10.10.0.99",
+            first_seen=WINDOW_START,
+            last_seen=WINDOW_END,
+            evidence={},
+            event_count=1,
+            samples=(),
+            assets=(),
+        )
+        for number in range(ALERTS_AT_ONCE + 1)
+    ]
+    assert await store.create_many(alerts, T0) == len(alerts)
+    hold = text("SELECT id FROM alerts WHERE dedup_key = :key FOR UPDATE NOWAIT")
+
+    async with sessions() as somebody, somebody.begin():
+        await somebody.execute(hold, {"key": alerts[-1].dedup_key})
+        again = asyncio.create_task(store.create_many(alerts, T0))
+        await somebody_waits(app_engine)
+        async with sessions() as analyst:
+            await analyst.execute(hold, {"key": alerts[0].dedup_key})
+        assert not again.done()
+    assert await again == 0
+
+
 async def test_the_sweep_runs_end_to_end_on_postgres(sessions, service: DetectionService) -> None:  # type: ignore[no-untyped-def]
     await _ingest_fixture(sessions)
     await AssetService(SqlAssetStore(sessions)).create(
@@ -270,7 +357,45 @@ async def test_the_sweep_runs_end_to_end_on_postgres(sessions, service: Detectio
     assert len(detail.events) == 20 and len(detail.assets) == 1
     runs = [r for r in await service.list_runs(limit=10) if r.rule_id == "D-001"]
     assert [r.alerts_created for r in runs] == [0, 1]
-    assert [r.version for r in await service.list_rules()] == [1, 1, 1, 2, 1]
+    assert [r.version for r in await service.list_rules()] == [2, 2, 1, 2, 1]
+
+
+async def test_the_record_says_who_answered_and_whose_packet_raised_the_alert(sessions) -> None:  # type: ignore[no-untyped-def]
+    """Neither is a column. Both are read out of the stored record, so what an earlier version
+    imported answers too, and a record that has something else there says nothing."""
+    start = WINDOW_START.isoformat()
+    record = {"timestamp": start, "proto": "TCP", "dest_port": 23, "direction": "to_client"}
+    record |= {"src_ip": "10.0.0.1", "dest_ip": "192.0.2.1"}
+    flow = record | {"event_type": "flow", "flow": {"start": start}}
+    refused = {"tcp_flags_ts": "02", "tcp_flags_tc": "14"}
+    alert = record | {"event_type": "alert", "tcp": refused}
+    alert |= {"alert": {"signature": "s", "signature_id": 1, "category": "c", "severity": 1}}
+    records = [
+        flow | {"src_port": 1, "tcp": refused},
+        flow | {"src_port": 2},
+        flow | {"src_port": 3, "tcp": {"tcp_flags_ts": "SYN", "tcp_flags_tc": None}},
+        flow | {"src_port": 4, "tcp": ["02", "14"]},
+        alert | {"src_port": 5},
+        {name: value for name, value in alert.items() if name != "direction"} | {"src_port": 6},
+    ]
+    ingest = IngestService(
+        SqlIngestStore(sessions), limits_from_settings(make_settings()), clock=lambda: T0
+    )
+    summary = await ingest.ingest([json.dumps(one) for one in records], PROVENANCE)
+    assert summary.counts.stored == 6
+    store = SqlEventReadStore(sessions)
+    loaded, _ = await store.load(WINDOW_START, WINDOW_END, max_events=10)
+    assert {
+        row.src_port: (row.tcp_flags_toserver, row.tcp_flags_toclient, row.direction)
+        for row in loaded
+    } == {
+        1: (0x02, 0x14, None),
+        5: (None, None, "to_client"),
+        **dict.fromkeys((2, 3, 4, 6), (None, None, None)),
+    }
+    assert all(row.payload is None for row in loaded), "a sweep never carries the record itself"
+    page = await store.query(EventQuery(WINDOW_START, WINDOW_END))
+    assert all(row.tcp_flags_toserver is None and row.direction is None for row in page.items)
 
 
 async def test_matching_sensor_evidence_never_changes_detector_inputs(

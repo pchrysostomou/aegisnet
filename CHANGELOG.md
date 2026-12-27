@@ -4,11 +4,12 @@ All notable changes to AegisNet are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.2.0] — 2026-12-26
+## [2.2.0] — 2026-12-27
 
-The last release. D-004 was rebuilt on recorded malware, cases open by themselves, accounts have two-step
-sign-in, a brief is read before anybody sees it, and every document was checked against the code. To update an
-installation, run `git pull`, `make up` and `make migrate`; everything it holds stays.
+The last release. The rules were judged on malware and on clean computers that nobody here had seen before, and
+corrected where that showed them wrong. A guide connects a network of your own. Cases open by themselves,
+accounts have two-step sign-in, a brief is read before anybody sees it, and every document was checked against
+the code. To update an installation, run `git pull`, `make up` and `make migrate`; everything it holds stays.
 
 ### Added
 
@@ -17,16 +18,30 @@ installation, run `git pull`, `make up` and `make migrate`; everything it holds 
   dead server is retried and recorded as two connections, or goes through a mixture of timeouts.
   Version 2 accepts evenly spaced connections, evenly spaced pairs, and a stream that never pauses.
   The rule was committed before any other capture was scored. On fourteen captures it was not
-  designed on it recognises 55 of 212 hours, where version 1 recognised none. `docs/evaluation.md`
-  §9 has every capture, including the nine it misses.
+  designed on it recognises 94 of 212 hours when this project's own sensor reads them, and 55 in
+  the logs that Zeek made of them. A version 3 was tried afterwards and not kept, because it failed
+  a condition written down for it beforehand (ADR-043).
+- The rules were judged on 115 published recordings read by this project's own sensor, 67 of which
+  nobody had opened before. Of 54 infected computers the rules name 26, and of 18 clean ones 3.
+  `docs/evaluation.md` §9 names each of them, `tools/recordings.csv` says where they come from, and
+  `tools/measure_recordings.py` does the counting.
+- [`docs/live-sensor.md`](docs/live-sensor.md), for a network of your own: what to listen to, how to
+  install Suricata, and how its log reaches AegisNet. `tools/send_events.py` hands over what the
+  sensor writes, once a minute, and loses no line when AegisNet is away, when it is restarted itself
+  or when the log is rotated. `infra/sensor/` has it as a service, with an SSH tunnel for a sensor on
+  another machine and signatures of failed logins for D-002, because Suricata's package brings none.
+- A rehearsal of all of it: for seven hours a sensor that was set up with that guide listened to recorded
+  traffic at its own pace, while the parts of the system were stopped one after the other
+  (`docs/evaluation.md` §9).
 - `BEACON_ALLOWED_DESTINATIONS`: addresses and networks that machines contact on a timer for good
   reason, which D-004 passes over. A typo or a network wider than /8 (/16 for IPv6) stops the
   start-up.
 - Cases open by themselves. The worker correlates the interval after every sweep it runs; until now
   the incident queue stayed empty until somebody ran `make correlate`. Runs take turns under a
   PostgreSQL advisory lock, because four started together opened four cases for one host.
-- Five labelled D-004 cases: three rhythms seen in real traffic and two look-alikes. There are now
-  39 cases in all.
+- Nine labelled cases: three rhythms seen in real traffic and two look-alikes for D-004, a worm,
+  somebody who browses and a file-sharing client for D-001, and refusals that name the server for
+  D-002. There are now 43 in all.
 - Two-step sign-in (ADR-040). Each user can turn it on from the new account page with any
   authenticator app, and gets ten recovery codes for a lost phone. The secret in the phone is derived
   from `SECRET_KEY` and a random salt and never stored, so a copy of the database does not yield a
@@ -60,11 +75,20 @@ installation, run `git pull`, `make up` and `make migrate`; everything it holds 
 
 ### Changed
 
+- D-001 no longer takes somebody who browses for a scanner (version 2, ADR-043). Outside the network a
+  server counts only when no attempt at it was answered, and a scan is one port on many hosts or many
+  ports on one, not a pile of both. On 18 clean computers it raises nothing, where version 1 accused
+  14, and it still names all twelve recorded bots that scan. A conversation that the sensor joined half-way,
+  a server's last word on an idle connection and the ports of an FTP transfer are no attempts any more.
 - D-004 raises one alert per source, destination network and port per UTC day instead of one per
   source per hour, and the alert's `last_seen` moves forward while the connections go on. On two
   days of benign traffic that takes 160 alerts to 21. After a case is closed as a true positive,
   later activity raises a new alert; after a closure as benign or as a false positive it stays
   quiet for the rest of the day.
+- An alert grows with what it describes (ADR-044). Traffic that arrives live is swept every minute, so a rule
+  meets a scan at its first twenty ports, and the alert went on saying "twenty" at the severity of twenty.
+  It now takes over what a later sweep measured, as long as that is more, and an open case becomes as severe
+  as its alerts have become and says so in its timeline.
 - An interval that holds more than 200,000 events is swept in halves, down to single hours, and the rules
   find in the halves what they would have found in the whole. Until now every rule skipped it, and the day
   of two busy sensors was enough for that.
@@ -76,18 +100,18 @@ installation, run `git pull`, `make up` and `make migrate`; everything it holds 
 - An access token ends with its session, whether that ends by signing out, by a replayed refresh
   token or by a new password. It names the stored session it belongs to, so Redis is no longer asked
   who is signed in (ADR-042).
-- PostgreSQL that cannot be reached, and a job that cannot be queued, answer `503` with `Retry-After`
-  instead of `500`. The command line prints one line about it instead of a traceback.
+- PostgreSQL that cannot be reached, a disk that is full, and a job that cannot be queued answer `503`
+  with `Retry-After` instead of `500`. The command line prints one line about it instead of a traceback.
 - The log line of an unexpected error names the lines of this package that it came through. It still
   leaves out the error's own text.
-- `tools/compare_beacon_rules.py` compares version 1 of D-004 with version 2. The threshold
-  comparison of 2026-11-29 is reproduced with the tool at `v2.1.1`.
 - A claim that a brief calls `observed` is shown as a `reading` when it says more than an evidence
   packet can. Until now the model's word for it was enough. In the API, `kind` has this third value.
 - A brief has to be in English, which is the one language its rules can read.
 - The dashboard's cookies are marked `Secure` at every address except this machine's own. Browsers
   that do not keep such a cookie from `http://localhost`, among them older versions of Safari, could
   not sign in.
+- The picture on the sign-in page is drawn for this project. Nothing said whose the photograph was that
+  it replaces.
 - The README says near its top that the project is complete and no longer maintained. Its dependencies
   are frozen, so a new advisory against a pinned version is expected rather than a regression.
 - The documentation reads from outside the project. `docs/STATUS.md` is a one-page summary of what
@@ -108,6 +132,8 @@ installation, run `git pull`, `make up` and `make migrate`; everything it holds 
 
 ### Removed
 
+- `tools/compare_beacon_rules.py`, which scored D-004 on Zeek's logs. The numbers it gave stay in
+  `docs/evaluation.md`, with the commits that have the tool.
 - `.github/dependabot.yml`. The project is finished, so the grouped update pull requests it
   opened every Monday would only pile up unmerged. Dependabot *alerts* are a repository setting,
   not this file, and are unaffected. With no updater, R-10's original reason for keeping base
@@ -117,22 +143,40 @@ installation, run `git pull`, `make up` and `make migrate`; everything it holds 
 
 ### Fixed
 
+- D-002 accused the machine that was being attacked. Most signatures of a failed login match the
+  server's refusal, and Suricata then writes the server down as the source. Version 2 reads which way
+  the alert points and names whoever tried to log in, for alerts imported earlier as well.
 - The dashboard signed people out after a quiet quarter of an hour. A browser sends several requests
   at once, every one of them renewed the session by itself, and the API takes the second use of a
   refresh token for theft. The first request renews it for all of them now. An API that is
   restarting no longer signs anybody out either: the page says so and tries again.
+- A note that could not be saved was lost. The form was emptied whatever the answer was, and when there was
+  none, because the line was down or the session had ended, an error took the place of the page. What
+  somebody types on a case stays there until it is stored now, and a wrong password no longer costs the
+  address as well (ADR-042).
+- After a case had been moved, its form still offered the button that moves it, and the reason for a move
+  that was over. It starts afresh now.
 - With Redis stopped, every request of a signed-in user answered `500`, although the documents said
   that reads go on. They do now, and so do writing, renewing a session and signing out (ADR-042).
+- The first request after Redis was started again was refused, because it met a connection that the old
+  one had closed. It gets a second try on a new connection now.
 - A `500` asks the reader to quote its correlation id, and the id was missing from the body, the header
   and the log line. All three carry it.
 - An upload or an import that could not be queued left a batch that said `received` for ever. It is
-  closed as `failed`, and the uploaded file is removed.
+  closed as `failed`, and the uploaded file is removed. One that was cut off before it could say how it
+  ended is closed after a day.
 - An import that was cut off left lines behind that no rule ever looked at. Whoever sent the file again
   got them back as duplicates, and only the hours of the new lines were swept. A finished batch is swept
-  over every hour that its file covers now.
+  over every hour that its lines fall in now, and over no other.
+- The sweep of every ten minutes showed D-004 and D-005 the rest of an hour as if it were all of it, so a
+  rhythm that was broken early in that hour looked unbroken. It begins at a full hour now (ADR-044).
+- What was accepted could still be lost. When PostgreSQL went away during an import, when its disk was full, or
+  when Redis was restarted while uploads waited, the lines that were not stored yet were gone, although `202`
+  had told the sender that they could be forgotten. The file stays in the spool until its batch is finished
+  now, unless its own lines are at fault, and is taken up again (ADR-045).
 - A job whose worker was killed in the middle of it waited twelve minutes on average before it started
   again, because the queue looked for dead workers on one call in a thousand. It starts again within two
-  minutes now, and what it had stored counts as duplicates.
+  minutes now, and its batch then says what one reading would have said.
 - Whoever updated the code and forgot `make migrate` read on the sign-in page that the API could not be
   reached, and got a traceback on the command line. `make up`, the command line, the sign-in page and the
   log now say what to run, and the API answers `503 database_not_migrated` instead of `500`. An API that
@@ -167,6 +211,12 @@ installation, run `git pull`, `make up` and `make migrate`; everything it holds 
   gives the results.
 - `make brief` and `make export` left nothing in the audit log. They write the entry that the API
   writes, with `via: cli` in it.
+- `make seed` could not seed a file again in which a machine had another name than before, or two had swapped
+  their addresses. An address goes to whoever the file gives it to now (ADR-015).
+- An asset that was activated again took its old address back from whoever had it by then, and both of them
+  owned it. It is refused with a `409` now, until one of the two has another address.
+- Two sweeps at the same moment on a new installation both wrote the rules into the empty table, and one of the
+  two was lost. They take turns now.
 - A case with a timeline of more than twenty lines was cut to twenty for the model without a word
   about it. The packet says now that it was cut, and so does the brief made from it.
 - The incident queue said that it shows the newest activity first. It shows the newest case first.

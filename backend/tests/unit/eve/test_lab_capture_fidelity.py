@@ -101,7 +101,7 @@ def test_the_scan_and_the_auth_burst_are_found_in_the_real_capture() -> None:
         for rule in ("D-001", "D-002")
     }
     assert fired["D-001"] == ["203.0.113.20"], "the generator is the scanner"
-    assert fired["D-002"] == ["203.0.113.10"], "the target answered the failures"
+    assert fired["D-002"] == ["203.0.113.20"], "and the one who guessed, not the target's refusals"
 
 
 # ---------------------------------------------------------------- what does not

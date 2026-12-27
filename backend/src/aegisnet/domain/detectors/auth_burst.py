@@ -1,5 +1,10 @@
 """D-002 Auth-failure burst: repeated authentication-failure indicators from one source
-in a short span (PRD FR-4.2; specification in ``docs/detection-rules.md``)."""
+in a short span (PRD FR-4.2; specification in ``docs/detection-rules.md``).
+
+Version 2 (ADR-043) names whoever tried to log in. Most signatures of a failed login match the
+server's refusal, and Suricata writes such an alert down with the server as its source, so version
+1 accused the machine that was being attacked.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Final
 
+from aegisnet.domain.assets import IPAddress
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
     DetectionError,
@@ -67,6 +73,26 @@ def is_auth_failure(event: EventRow, patterns: tuple[str, ...]) -> bool:
     return any(pattern in text for pattern in patterns)
 
 
+def is_refusal(event: EventRow, patterns: tuple[str, ...]) -> bool:
+    """Whether the server's packet turned a login down. A web page that attacks a browser is the
+    server's packet as well, in the class "Attempted User Privilege Gain", but its signature says
+    nothing about a login, and there it is the server that attacks."""
+    if event.direction != "to_client":
+        return False
+    signature, category = (event.sig_signature or "").lower(), (event.sig_category or "").lower()
+    return "unsuccessful" in category or any(pattern in signature for pattern in patterns)
+
+
+def attempt(
+    event: EventRow, patterns: tuple[str, ...]
+) -> tuple[IPAddress | None, IPAddress | None, int | None]:
+    """Who tried to log in, on which host and at which port. A signature that matched the
+    server's refusal is written down from the server's side, with the server as the source."""
+    if is_refusal(event, patterns):
+        return event.dest_ip, event.src_ip, event.src_port
+    return event.src_ip, event.dest_ip, event.dest_port
+
+
 def densest_span(times: list[datetime], seconds: int) -> int:
     """The most events any ``seconds``-long span holds; ``times`` must be sorted."""
     best = 0
@@ -85,11 +111,10 @@ class _Tally:
     signature_ids: set[int] = field(default_factory=set)
     categories: set[str] = field(default_factory=set)
 
-    def add(self, event: EventRow) -> None:
+    def add(self, event: EventRow, host: IPAddress | None, port: int | None) -> None:
         self.events.append(event)
-        if event.dest_ip is not None:
-            port = "" if event.dest_port is None else f":{event.dest_port}"
-            self.targets.add(f"{event.dest_ip}{port}")
+        if host is not None:
+            self.targets.add(f"{host}" if port is None else f"{host}:{port}")
         if event.sig_signature_id is not None:
             self.signature_ids.add(event.sig_signature_id)
         if event.sig_category:
@@ -112,7 +137,7 @@ def _samples(events: list[EventRow]) -> tuple[EventSample, ...]:
 class AuthBurstDetector:
     rule_id: Final = "D-002"
     name: Final = "Auth-failure burst"
-    version: Final = 1
+    version: Final = 2
     base_severity: Final = 3
     window_seconds: Final = 600
     description: Final = (
@@ -142,9 +167,11 @@ class AuthBurstDetector:
         params = self.params
         per_source: dict[str, _Tally] = {}
         for event in window.events:
-            if event.src_ip is None or not is_auth_failure(event, params.signature_patterns):
+            if not is_auth_failure(event, params.signature_patterns):
                 continue
-            per_source.setdefault(str(event.src_ip), _Tally()).add(event)
+            source_ip, host, port = attempt(event, params.signature_patterns)
+            if source_ip is not None:
+                per_source.setdefault(str(source_ip), _Tally()).add(event, host, port)
 
         bucket = window_bucket(window.start, self.window_seconds)
         results: list[DetectionResult] = []

@@ -1,0 +1,28 @@
+# Signatures for D-002, the rule about bursts of failed logins (docs/live-sensor.md).
+#
+# Suricata comes without signatures. These raise one alert for each login that failed, wherever
+# that can be read off the wire. They only report: every action is `alert`, and none blocks.
+#
+# sid 9200001-9200099 belongs to this file. The lab uses 9100000-9199999.
+
+# Web pages and the pages of devices: a password was sent, and the answer was 401. An answer of
+# 401 to a request without a password is how a browser is asked for one, and is not counted. Only
+# the Basic method is read, because with Digest and NTLM a 401 is also a step of a login that
+# succeeds. A page with a form of its own answers as it likes, and is not covered either.
+alert http any any -> any any (msg:"AEGISNET request without a password"; flow:established,to_server; http.header; content:!"Authorization|3a 20|Basic "; nocase; flowbits:unset,aegisnet.password; flowbits:noalert; classtype:not-suspicious; sid:9200001; rev:2;)
+alert http any any -> any any (msg:"AEGISNET request with a password"; flow:established,to_server; http.header; content:"Authorization|3a 20|Basic "; nocase; flowbits:set,aegisnet.password; flowbits:noalert; classtype:not-suspicious; sid:9200002; rev:2;)
+alert http any any -> any any (msg:"AEGISNET failed password, HTTP"; flow:established,to_client; flowbits:isset,aegisnet.password; http.stat_code; content:"401"; classtype:unsuccessful-user; sid:9200003; rev:2;)
+
+# FTP: a login begins with a name, and the answer 530 ends it, at once or after the password. A server
+# without encryption gives the same answer to a program that asks for it, and FileZilla asks twice
+# before every login. That comes before the name, and is not counted. Both signatures read single
+# packets, because the stream is put together only after the answer has come.
+alert tcp-pkt any any -> any 21 (msg:"AEGISNET login begins, FTP"; flow:established,to_server; content:"USER "; nocase; flowbits:set,aegisnet.ftp; flowbits:noalert; classtype:not-suspicious; sid:9200007; rev:2;)
+alert tcp-pkt any 21 -> any any (msg:"AEGISNET failed password, FTP"; flow:established,to_client; flowbits:isset,aegisnet.ftp; content:"530"; startswith; flowbits:unset,aegisnet.ftp; classtype:unsuccessful-user; sid:9200004; rev:2;)
+
+# Telnet raises one alert for each connection, however many guesses were made in it.
+alert tcp any 23 -> any any (msg:"AEGISNET failed password, Telnet"; flow:established,to_client; content:"incorrect"; nocase; classtype:unsuccessful-user; sid:9200005; rev:1;)
+
+# SSH does not show whether a password was right. Each session is counted, because a program that
+# guesses passwords opens many. Remove this line if yours are opened by scripts all day.
+alert ssh any any -> any any (msg:"AEGISNET password guess or login, SSH"; flow:established,to_server; flowbits:isnotset,aegisnet.ssh; ssh.proto; content:"2"; startswith; flowbits:set,aegisnet.ssh; classtype:misc-activity; sid:9200006; rev:1;)

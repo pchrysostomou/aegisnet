@@ -1,12 +1,13 @@
 # AegisNet: project status
 
-**Complete · last version [v2.2.0](../CHANGELOG.md#220--2026-12-26), 2026-12-26 · no longer maintained**
+**Complete · last version [v2.2.0](../CHANGELOG.md#220--2026-12-27), 2026-12-27 · no longer maintained**
 
 AegisNet is finished. Every phase of the original [delivery plan](delivery-plan.md) shipped in v1.0.0
 (2026-09-06). Version 2.1.0 added native Zeek evidence, an independent measurement on real benign traffic
 and grouped beaconing alerts inside a case; 2.1.1 made the incident queue work on small screens. Version
-2.2.0 rebuilt the beaconing rule on recorded malware, files alerts into cases by itself, added two-step
-sign-in, reads a brief before anybody is shown it, and checked every document against the code.
+2.2.0 judged the rules on malware and clean computers they had never seen and corrected them, can be connected
+to a network of your own, files alerts into cases by itself, added two-step sign-in, reads a brief before
+anybody is shown it, and checked every document against the code.
 Dependencies are frozen, so a new advisory against a pinned version is expected rather than a regression.
 
 This page says what exists, what was verified and what was not. The working record up to 2026-12-25 is
@@ -28,6 +29,8 @@ trackers for each phase, and the decisions made along the way. What was measured
 | Repeated D-004 alerts grouped inside a case | v2.1.0 | [Evaluation](evaluation.md#reviewing-repeated-alerts-in-v21) |
 | The incident queue on small screens, and navigation within a case | v2.1.1 | [`CHANGELOG.md`](../CHANGELOG.md) |
 | D-004 rebuilt on recorded malware, and cases that open by themselves after every sweep the worker runs | v2.2.0 | [ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) |
+| The rules judged on 115 published recordings that our own sensor read, and D-001 and D-002 corrected | v2.2.0 | [ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) · [Evaluation](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27) |
+| What it takes to watch a network of your own: a guide, a sender, two services and signatures of failed logins | v2.2.0 | [Guide](live-sensor.md) |
 | Two-step sign-in with recovery codes, an account page, and password resets | v2.2.0 | [ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md) · [`SECURITY.md`](../SECURITY.md#authentication) |
 | Briefs that are read sentence by sentence before they are shown, with the evidence and its reading apart | v2.2.0 | [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) |
 | Sessions that end where they are stored, and an outage that says so instead of signing people out | v2.2.0 | [ADR-042](adr/ADR-042-a-session-ends-where-it-is-stored.md) |
@@ -42,7 +45,7 @@ All nine conditions were met. The evidence for each one is in the
   every push to `main`, on read-only root filesystems, and from a fresh clone.
 - One command ingests the documented sample dataset (`make demo-ingest`), and a second run adds
   nothing.
-- All five detectors have labelled positive and negative cases, 34 at v1.0.0 and 39 today, pinned to
+- All five detectors have labelled positive and negative cases, 34 at v1.0.0 and 43 today, pinned to
   the generator that renders them.
 - Unit, integration and database tests run in GitHub Actions, and so does the Compose stack.
 - A reviewer can reproduce the main demo from the README alone. The
@@ -70,12 +73,20 @@ All nine conditions were met. The evidence for each one is in the
   126,661 training and 63,917 held-out EVE events. D-005 judged 180 client-hours, abstained on
   four and raised no false alerts; version 1 of D-004 raised 50. A separate two-sensor lab capture
   matched all 60 flows and 12 DNS requests ([sensor evidence](sensor-evidence.md)).
-- **D-004 on real malware.** Version 1 recognised 1 of 34 labelled hours of command-and-control
-  contact in three public captures. Version 2 was designed on those and judged on fourteen others it
-  had never seen: 55 of 212 hours, where version 1 recognised none. On two further days of benign
-  traffic its alerts fell from 160 to 21, because it raises one per relationship and day; counted
-  alike it is no more selective
-  ([evaluation](evaluation.md#d-004-version-2-on-recorded-malware-2026-12-26)).
+- **Real malware and clean computers.** 115 published recordings were read by this project's own sensor. 67 of
+  them were set aside before anybody opened them, and scored once. Of 54 infected computers the rules name 26,
+  among them all twelve bots that scan, and of 18 clean ones 3. Before D-001 was corrected that was 33 and 14:
+  it took browsing for a scan. A house full of ordinary devices costs 14 to 19 alerts a day
+  ([evaluation](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)).
+- **D-004 on contact with command-and-control servers.** Version 1 recognised 1 of 34 labelled hours in three
+  public captures. Version 2 was designed on those. On fourteen others it recognises 94 of 212 hours, and on the
+  five recordings that were set aside 49 of 479, three quarters of which hold fewer than the ten connections
+  that the rule needs. A version 3 failed one of the conditions written down for it beforehand, and was not kept
+  ([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
+- **A rehearsal of a live network.** For seven hours recorded traffic was played back at its own pace to a sensor that
+  listened, set up with the [guide](live-sensor.md). The cases of an infected device, of a machine that guesses
+  passwords and of a slow scan opened by themselves, the slowest within four minutes, while the parts of the
+  system were stopped one after the other ([evaluation](evaluation.md#a-rehearsal-of-a-live-network-2026-12-27)).
 - **Steered and honest AI answers.** A filter reads what the model writes before an analyst does.
   It was tried on answers that other language models wrote to stand in for the real one, and each
   set was put to it before anybody had read it. The final version turned none of twelve honest
@@ -98,14 +109,20 @@ All nine conditions were met. The evidence for each one is in the
 
 ## What was not measured, and other limits
 
-- **Real attacks, for every rule but D-004.** The only attacks the other four have met are synthetic
-  cases and traffic scripted in the lab. D-004 has met one kind of real attack, Internet-of-Things
-  malware calling home, and misses about three hours out of four. No rule has run on a live network.
+- **More than half of real malware goes unnoticed.** No rule names 28 of the 54 infected computers above.
+  Sixteen of them never called one place ten times within an hour, and the other twelve did so without a
+  rhythm.
+- **It has not run on a live network of somebody's own.** The closest it came is a rehearsal: seven hours
+  of a real house and of an infected device, recorded, went out packet by packet at their own pace to a sensor that
+  listened live ([evaluation](evaluation.md#a-rehearsal-of-a-live-network-2026-12-27)). The [guide](live-sensor.md) is
+  for whoever wants to be the first.
+- **D-002 and D-005 have never met a real attack.** The failed logins and the unusual volumes that they have seen
+  were written by this project or scripted in its lab.
 - **Synthetic data shows that a rule matches its specification**, not that the specification
   matches a sensor. Only the output of a real sensor can show that, from the lab or from a recording,
   and it has to be looked at again for every new rule.
 - **Beaconing on legitimate periodic traffic.** A push service keeps time as well as malware does.
-  On a network of household devices D-004 raises 10 to 12 benign alerts a day until the operator
+  On a network of household devices D-004 raises 14 to 19 benign alerts a day until the operator
   lists those services in `BEACON_ALLOWED_DESTINATIONS`.
 - **Indirect prompt injection is contained, not eliminated.** Nothing an attacker writes in the
   traffic reaches the model. A page that it reads on a listed site is still somebody else's text,
@@ -131,8 +148,11 @@ All nine conditions were met. The evidence for each one is in the
 
 ## Maintenance after release
 
-- **2026-12-26, v2.2.0.** D-004 was rebuilt against recorded malware
-  ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)), alerts are filed into
+- **2026-12-27, v2.2.0.** D-004 was rebuilt against recorded malware
+  ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)). All five rules were then
+  judged on recordings nobody here had opened, which showed that D-001 took browsing for a scan and that D-002
+  named the machine under attack ([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
+  A guide and a sender connect a network of your own. Alerts are filed into
   cases after every sweep the worker runs instead of on request, and a case that grows no longer loses its
   severity. Accounts gained two-step sign-in, recovery codes and password resets
   ([ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md)). An evidence packet carries

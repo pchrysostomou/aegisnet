@@ -6,6 +6,9 @@ Version 2 (ADR-039) was written against real malware traffic, where version 1 re
 so one beat is recorded as two connections, or the gaps come from a handful of timeouts rather
 than from one timer. Regularity is therefore tested three ways, and one relationship raises one
 alert a day instead of one an hour.
+
+Those records were Zeek's. ADR-043 measures the rule on Suricata's, which are the ones it reads
+here, and says why a third version written for them was not adopted.
 """
 
 from __future__ import annotations
@@ -37,8 +40,8 @@ REPEAT_SECONDS: Final = 86_400
 """One alert per relationship per UTC day. The store moves the alert's ``last_seen`` while the
 beacon goes on, so the day is one row that stays current rather than twenty-four copies."""
 CONNECTIONS_PER_BEAT: Final = (1, 2)
-"""A beat is one connection, or two when the server does not answer: the sensor closes the first
-attempt and files the retransmission as a second connection."""
+"""A beat is one connection, or two: a program may try twice each time, and Zeek files the
+retransmission of an unanswered attempt as a second connection. Suricata does not."""
 NETWORK_PREFIX: Final = {4: 24, 6: 48}
 """Cloud services answer from neighbouring addresses. A relationship is with the network."""
 DEFAULT_ALLOWED_PORTS: Final = (53, 67, 68, 123, 1900, 5353)

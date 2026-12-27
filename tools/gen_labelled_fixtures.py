@@ -78,7 +78,8 @@ def suricata_timestamp(moment: datetime) -> str:
 
 class Renderer:
     """Deterministic EVE ``flow`` records. Unanswered flows are what a scan leaves behind:
-    packets to the server, nothing back, state ``new``."""
+    packets to the server, nothing back, state ``new``. A refused one is closed at once by a
+    bare reset, which is a packet too: only the flags tell it from an answer."""
 
     def __init__(self, seed: int) -> None:
         self.rng = random.Random(seed)  # noqa: S311 - reproducible fixtures, not secrets
@@ -96,6 +97,7 @@ class Renderer:
         app_proto: str | None = None,
         bytes_out: int | None = None,
         bytes_in: int | None = None,
+        refused: bool = False,
     ) -> dict:
         self.next_flow_id += 1
         sport = self.rng.randint(32768, 60999)
@@ -117,6 +119,16 @@ class Renderer:
                 counters["bytes_toclient"] = bytes_in
                 counters["pkts_toclient"] = max(1, bytes_in // 1400)
             age = self.rng.randint(1, 45)
+        elif refused:
+            counters = {
+                "pkts_toserver": 1,
+                "pkts_toclient": 1,
+                "bytes_toserver": 74,
+                "bytes_toclient": 60,
+                "state": "closed",
+                "reason": "timeout",
+            }
+            age = 0
         else:
             counters = {
                 "pkts_toserver": 1,
@@ -152,18 +164,20 @@ class Renderer:
             },
         }
         if proto == "TCP":
-            record["tcp"] = (
-                {
-                    "tcp_flags": "1b",
-                    "syn": True,
-                    "fin": True,
-                    "psh": True,
-                    "ack": True,
-                    "state": "closed",
-                }
+            # The union of the flags seen, whole and then by direction, as the sensor writes it.
+            both, sent, received, state = (
+                ("1b", "1b", "1b", "closed")
                 if answered
-                else {"tcp_flags": "02", "syn": True, "state": "syn_sent"}
+                else ("16", "02", "14", "closed")
+                if refused
+                else ("02", "02", "00", "syn_sent")
             )
+            record["tcp"] = {
+                "tcp_flags": both,
+                "tcp_flags_ts": sent,
+                "tcp_flags_tc": received,
+                "state": state,
+            }
         return record
 
     def alert(
@@ -177,10 +191,12 @@ class Renderer:
         category: str,
         *,
         app_proto: str = "ssh",
+        on_the_answer: bool = False,
     ) -> dict:
-        """A Suricata signature hit; the auth-failure indicators D-002 reads."""
+        """A Suricata signature hit; the auth-failure indicators D-002 reads. One that matched
+        the server's answer is written down from the server's side."""
         self.next_flow_id += 1
-        return {
+        record = {
             "timestamp": suricata_timestamp(when),
             "flow_id": self.next_flow_id,
             "in_iface": "lab0",
@@ -201,7 +217,14 @@ class Renderer:
                 "category": category,
                 "severity": 2,
             },
+            "direction": "to_server",
         }
+        if on_the_answer:
+            record["direction"] = "to_client"
+            for end in ("ip", "port"):
+                source, target = f"src_{end}", f"dest_{end}"
+                record[source], record[target] = record[target], record[source]
+        return record
 
     def dns(
         self,
@@ -378,6 +401,35 @@ def mixed_scan_with_noise(r: Renderer) -> list[dict]:
     return records
 
 
+def worm_leaving_the_network(r: Renderer) -> list[dict]:
+    """One attempt a second at random addresses; a few are home, some turn it away."""
+    records = []
+    for index, when in enumerate(spread(WINDOW_START + timedelta(seconds=20), 300, 90)):
+        host = f"203.0.113.{2 + index * 7 % 250}"
+        outcome = {"answered": index % 30 == 0, "refused": index % 5 == 1}
+        records.append(r.flow(when, "10.10.0.78", host, 23, **outcome))
+    return records
+
+
+def browsing_dozens_of_servers(r: Renderer) -> list[dict]:
+    """What a morning of news sites does: sixty servers in ten minutes, nearly all answering."""
+    records = []
+    for index, when in enumerate(spread(WINDOW_START + timedelta(seconds=9), 560, 240)):
+        host = f"198.51.100.{10 + index * 11 % 60}"
+        reached = index * 11 % 60 not in {17, 41}
+        records.append(r.flow(when, "10.10.0.16", host, 443, answered=reached, app_proto="tls"))
+    return records
+
+
+def file_sharing_peers(r: Renderer) -> list[dict]:
+    """A file-sharing client: every peer listens on a port of its own, and a third are gone."""
+    records = []
+    for index, when in enumerate(spread(WINDOW_START + timedelta(seconds=4), 580, 180)):
+        host, port = f"203.0.113.{1 + index % 250}", 20_000 + index * 37 % 40_000
+        records.append(r.flow(when, "10.10.0.17", host, port, answered=index % 3 != 0))
+    return records
+
+
 def lb_health_checks(r: Renderer) -> list[dict]:
     records = []
     for round_index in range(5):
@@ -426,6 +478,7 @@ WEB_FAIL = (
     "ET WEB_SERVER WordPress Login Failure - Brute Force",
     "Attempted User Privilege Gain",
 )
+REFUSED_PAGE = (9200003, "AEGISNET failed password, HTTP", "Unsuccessful User Privilege Gain")
 RDP_FAIL = (
     2001972,
     "ET SCAN RDP Brute Force Login Attempt",
@@ -451,6 +504,21 @@ def http_login_burst(r: Renderer) -> list[dict]:
     return [
         r.alert(when, "10.10.0.67", "10.10.0.30", 443, sid, sig, cat, app_proto="http")
         for when in spread(WINDOW_START + timedelta(minutes=3), 100, 60)
+    ]
+
+
+def password_refused_by_a_camera(r: Renderer) -> list[dict]:
+    return [
+        r.alert(
+            when,
+            "10.10.0.69",
+            "10.10.0.32",
+            80,
+            *REFUSED_PAGE,
+            app_proto="http",
+            on_the_answer=True,
+        )
+        for when in spread(WINDOW_START + timedelta(minutes=2), 45, 30)
     ]
 
 
@@ -640,8 +708,8 @@ def spaced(
     r: Renderer, src: str, dst: str, dport: int, gaps: list[float], *, answered: bool = False
 ) -> list[dict]:
     """Connections separated by exactly these gaps. The three real shapes below are what
-    command-and-control traffic looked like in recorded malware (docs/evaluation.md §9): most
-    check-ins go to a server that no longer answers."""
+    command-and-control traffic looked like in recorded malware, as Zeek wrote it down
+    (ADR-039): most check-ins go to a server that no longer answers."""
     when, records = WINDOW_START + timedelta(seconds=4), []
     for gap in [0.0, *gaps]:
         when += timedelta(seconds=gap)
@@ -825,6 +893,39 @@ CASES: list[Case] = [
     ),
     Case(
         "D-001",
+        "positive",
+        "worm-leaving-the-network",
+        (
+            "Port 23 on 90 outside addresses in five minutes: three answer, a fifth refuse and "
+            "the rest stay silent."
+        ),
+        worm_leaving_the_network,
+        ("src_ip", "10.10.0.78"),
+        3,
+    ),
+    Case(
+        "D-001",
+        "negative",
+        "browsing-dozens-of-servers",
+        (
+            "One person reading the news: 240 connections to 60 outside servers in ten minutes, "
+            "two of which never answer. The hard negative: counting every server reached makes "
+            "each person who browses a scanner."
+        ),
+        browsing_dozens_of_servers,
+    ),
+    Case(
+        "D-001",
+        "negative",
+        "file-sharing-peers",
+        (
+            "A file-sharing client and 180 peers, each on a port of its own. A third never "
+            "answer, but no port is tried on many hosts and no host on many ports."
+        ),
+        file_sharing_peers,
+    ),
+    Case(
+        "D-001",
         "negative",
         "lb-health-checks",
         (
@@ -869,6 +970,19 @@ CASES: list[Case] = [
         "60 web login-failure alerts from one source against one host in 100 seconds.",
         http_login_burst,
         ("src_ip", "10.10.0.67"),
+        3,
+    ),
+    Case(
+        "D-002",
+        "positive",
+        "password-refused-by-a-camera",
+        (
+            "30 guesses at the password of a camera's web page in 45 seconds. The signature "
+            "matches the camera's refusals, so each alert names the camera as its source; the "
+            "one who guesses is at the other end."
+        ),
+        password_refused_by_a_camera,
+        ("src_ip", "10.10.0.69"),
         3,
     ),
     Case(

@@ -47,7 +47,14 @@ export function LoginForm({ next }: { next: string }) {
         <>
           <div className="field">
             <label htmlFor="email">Email</label>
-            <input id="email" name="email" type="email" autoComplete="username" required />
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="username"
+              defaultValue={state.email}
+              required
+            />
           </div>
           <div className="field">
             <label htmlFor="password">Password</label>

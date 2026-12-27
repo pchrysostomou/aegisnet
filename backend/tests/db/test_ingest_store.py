@@ -6,7 +6,8 @@ import importlib
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import dramatiq
 import pytest
@@ -114,6 +115,29 @@ async def test_batch_row_carries_provenance_and_timestamps(
     assert row.status == "complete"
     assert row.started_at == row.finished_at == NOW
     assert row.actor_user_id is None
+
+
+async def test_only_a_batch_that_is_still_open_can_be_given_up(app_engine: AsyncEngine) -> None:
+    """Somebody may finish it, or begin with it, while somebody else thinks it forgotten."""
+    store, later = SqlIngestStore(make_session_factory(app_engine)), NOW + timedelta(days=1)
+    waiting, cut_off, running, done = [await store.open_batch(PROVENANCE, NOW) for _ in range(4)]
+    await store.mark_normalizing(cut_off, NOW)
+    await store.mark_normalizing(running, later)
+    whole = BatchCounts(received=2, stored=2)
+    await store.finish_batch(done, IngestStatus.complete, whole, NOW)
+    assert set(await store.idle_batches(NOW)) == {waiting, cut_off}
+    assert await store.idle_batches(NOW - timedelta(seconds=1)) == []
+
+    assert not await store.abandon_batch(running, later, idle_since=NOW), "it was idle until now"
+    assert await store.abandon_batch(cut_off, later, idle_since=NOW)
+    given_up = [await store.abandon_batch(one, later) for one in (waiting, cut_off, done, uuid4())]
+    assert given_up == [True, False, False, False]
+    still = await store.get_batch(running)
+    assert still is not None and still.status is IngestStatus.normalizing
+    left, finished = await store.get_batch(waiting), await store.get_batch(done)
+    assert left is not None and finished is not None
+    assert (left.status, left.finished_at) == (IngestStatus.failed, later)
+    assert (finished.status, finished.counts) == (IngestStatus.complete, whole)
 
 
 async def test_rejects_are_persisted_with_line_numbers_and_reasons(

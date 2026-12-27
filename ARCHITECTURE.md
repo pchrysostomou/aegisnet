@@ -138,7 +138,8 @@ flowchart TB
    the formula:
    `clamp(floor(base + 0.5 * (asset_criticality - 3) + 2 * (signal_strength - 0.5) + 0.5), 1, 5)`.
    A key made of the rule, the address and the time slot, and for beaconing the destination too, makes the
-   same finding the same alert. [`docs/detection-rules.md`](docs/detection-rules.md) specifies the rules.
+   same finding the same alert. When a later sweep finds more under that key, the alert grows and its case
+   becomes as severe. [`docs/detection-rules.md`](docs/detection-rules.md) specifies the rules.
 3. **Correlation.** An alert joins an open case about the same address if it began within an hour of the
    case's last activity and the case stays within 24 hours; otherwise it opens a new one. A case is as
    severe as its worst alert, and one step more when three different rules agree. A closed case never
@@ -167,9 +168,18 @@ sequenceDiagram
     W->>P: events and refused lines, 500 at a time
     W->>P: close the batch with its counts
     W->>R: run_detectors for the hours the events fall in
+    Note over W: removes the file<br/>from the spool
     R->>W: the job
     W->>P: alerts, then the cases they belong to
 ```
+
+On a live network the sensor's side is `tools/send_events.py`. It reads the log that Suricata is writing and hands
+over what is new once a minute. It moves on only after a `202`, and writes down how far it got, so neither a restart
+nor a rotated log costs a line ([guide](docs/live-sensor.md)).
+
+After the `202` the file in the spool is the only copy, so it stays there until the whole sequence is done, or
+until its own lines turn out to be at fault. An upload whose job was lost, or whose import lost the database, is
+therefore still there, and every five minutes the scheduler has the worker look for it ([ADR-045](docs/adr/ADR-045-what-was-accepted-is-imported.md)).
 
 A job carries ids and never the data itself. With `mode=sync` the API does steps 6 to 8 itself, for at
 most 1,000 lines, and answers with the finished batch. An administrator can also import a registered dataset
@@ -184,7 +194,7 @@ address, port, protocol and time ([sensor evidence](docs/sensor-evidence.md)).
 | What | Interval | Files its alerts into cases |
 |---|---|---|
 | A finished Suricata batch, imported by the worker or uploaded with `mode=sync` | The hours its good lines fall in, new or not, in pieces of at most 24 | yes |
-| The scheduler, every ten minutes | The last sixty minutes | yes |
+| The scheduler, every ten minutes | The last full hour and what there is of this one | yes |
 | An administrator, with `POST /api/v1/detections/sweeps` | The one that was asked for | yes |
 | `make run-detectors` | The one that was asked for | with `MODE=async`; otherwise `make correlate` does it |
 
@@ -336,9 +346,9 @@ what was given up:
 
 | About | Records |
 |---|---|
-| Reading logs | [013](docs/adr/ADR-013-event-hash-payload-and-event-type-triage.md) what identifies an event · [014](docs/adr/ADR-014-ingest-entrypoints-ports-and-worker-layer.md) the ways in and the worker · [022](docs/adr/ADR-022-event-time-and-dns-direction.md) when an event happened |
+| Reading logs | [013](docs/adr/ADR-013-event-hash-payload-and-event-type-triage.md) what identifies an event · [014](docs/adr/ADR-014-ingest-entrypoints-ports-and-worker-layer.md) the ways in and the worker · [022](docs/adr/ADR-022-event-time-and-dns-direction.md) when an event happened · [045](docs/adr/ADR-045-what-was-accepted-is-imported.md) what an accepted upload can count on |
 | Assets and events | [015](docs/adr/ADR-015-asset-inventory-and-event-reads.md) the inventory and bounded reads |
-| Detection | [017](docs/adr/ADR-017-detector-interface-and-labelled-fixtures.md) what a rule may see · [018](docs/adr/ADR-018-detection-sweep-alert-storage-and-failure-isolation.md) the sweep · [019](docs/adr/ADR-019-baselines-precomputed-and-address-keyed.md) baselines · [020](docs/adr/ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md) the schedule · [039](docs/adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) beaconing, rebuilt on real malware |
+| Detection | [017](docs/adr/ADR-017-detector-interface-and-labelled-fixtures.md) what a rule may see · [018](docs/adr/ADR-018-detection-sweep-alert-storage-and-failure-isolation.md) the sweep · [019](docs/adr/ADR-019-baselines-precomputed-and-address-keyed.md) baselines · [020](docs/adr/ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md) the schedule · [039](docs/adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) beaconing, rebuilt on real malware · [043](docs/adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) how the rules are judged · [044](docs/adr/ADR-044-an-alert-grows-with-what-it-describes.md) what a later sweep may add to an alert |
 | Cases | [023](docs/adr/ADR-023-correlation-and-incidents.md) what makes two alerts one case · [024](docs/adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md) the workflow · [025](docs/adr/ADR-025-the-scenario-is-data-and-correlation-is-scored-pairwise.md) how the grouping is scored · [032](docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md) the export |
 | Sign-in and permissions | [016](docs/adr/ADR-016-authentication-rbac-audit-and-rate-limits.md) roles, audit and limits · [026](docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md) the dashboard holds the session · [040](docs/adr/ADR-040-a-second-step-the-database-cannot-give-away.md) the second step · [042](docs/adr/ADR-042-a-session-ends-where-it-is-stored.md) where a session ends |
 | The dashboard | [027](docs/adr/ADR-027-markdown-is-parsed-into-elements-never-into-html.md) Markdown without HTML · [028](docs/adr/ADR-028-a-browser-suite-for-what-the-other-tests-cannot-see.md) the browser suite |
@@ -380,26 +390,31 @@ because the second step of signing in is derived from the `SECRET_KEY` in it.
 **The lab is a separate stack.** The Suricata sensor lives in `infra/lab/docker-compose.lab.yml`, behind the
 `lab` profile, on a network of its own that has no way out. `docker compose up` never starts it, and it is
 the only place where a capability is added back: `NET_RAW`, on the sensor alone, because nothing can open a
-packet socket without it ([runbook](infra/lab/README.md)).
+packet socket without it ([runbook](infra/lab/README.md)). A sensor for a real network belongs to neither stack.
+It is Suricata's own package on a machine that can hear the network, and `infra/sensor/` has the services and
+signatures that go with it.
 
 ## 7. When a part fails
 
-Measured on 2026-12-26, by stopping each part of a running stack and asking it for everything.
+Measured on 2026-12-26, by stopping each part of a running stack and asking it for everything. What becomes of
+uploads was tried again on 2026-12-27, in [a rehearsal](docs/evaluation.md#a-rehearsal-of-a-live-network-2026-12-27)
+with a sensor that went on sending.
 
 | What is gone | What still works | What does not, and how it answers | When it is back |
 |---|---|---|---|
-| Redis | Reading, moving cases, writing notes, renewing a session, signing out | Signing in, changing a password or the second step, uploading and asking for a brief: `429`, because nothing can count them. What needs the queue: `503`, after four to five seconds | Everything works again within seconds. Jobs that were waiting are lost: an upload among them stays `received`, and sending the file again makes up for it |
-| PostgreSQL | `/healthz` and the sign-in page | Every other request: `503`, with `Retry-After` except from `/readyz`. The dashboard says that it could not load, and nobody is signed out | Everything works again in under a second. A job that was running has failed and is not tried again |
-| The API | The sign-in page, the worker, the scheduler and the command line | The dashboard says that it could not load, or that AegisNet is not available, and nobody is signed out | Everything works again as soon as the API is healthy |
-| The dashboard | Everything else | There is no page to open | It answers again within a second, and nobody is signed out |
+| Redis | Reading, moving cases, writing notes, renewing a session, signing out | Signing in, changing a password or the second step, uploading and asking for a brief: `429`, because nothing can count them. What needs the queue: `503`, after four to five seconds | Everything works again within seconds. Jobs that were waiting are lost, but not the uploads among them: their files are found within ten minutes. A lost sweep of older hours has to be asked for again |
+| PostgreSQL | `/healthz` and the sign-in page | Every other request: `503`, with `Retry-After` except from `/readyz`. The dashboard says that it could not load, and nobody is signed out | Everything works again in under a second. An upload that was being imported is finished within ten minutes. Any other job that was running has failed and is not tried again |
+| The API | The sign-in page, the worker, the scheduler and the command line | The dashboard says that it could not load, or that AegisNet is not available, and nobody is signed out. What somebody is typing on a case stays there | Everything works again as soon as the API is healthy |
+| The dashboard | Everything else | There is no page to open. What is being typed on one that is open stays there | It answers again within a second, and nobody is signed out |
 | The worker | Everything else | Uploads are accepted and wait; no rule runs | It goes on with the queue at once. A job it was killed in the middle of starts again within two minutes |
-| The scheduler | Everything else | No sweep every ten minutes, no baselines and no retention at night | It goes on with the next one that is due. What was missed is not made up for |
+| The scheduler | Everything else | No sweep every ten minutes, no look for forgotten uploads, no baselines and no retention at night | It goes on with the next one that is due. What was missed is not made up for |
 
 And inside a running system:
 
 | What goes wrong | What happens |
 |---|---|
 | Lines that cannot be read | Each is stored as refused with a reason, and the rest of the file is imported |
+| A disk is full, PostgreSQL's or the one that uploads wait on | Reading goes on. Whatever has to be stored there is refused with a `503`, and the log says `database_disk_full` or `upload_disk_full`. An upload that was accepted before keeps its file, and is imported about an hour after there is room again at the latest |
 | A rule raises an error | That rule's run is stored as failed with the error, and the other rules go on |
 | An interval holds more than 200,000 events | It is swept in shorter ones, down to an hour. An hour that still holds more is skipped by every rule and the run says why, because half an answer would look like a whole one |
 | Perplexity does not answer, refuses, or answers badly | Up to two more tries where another can help, then a failed brief with the reason. The case is not touched |
@@ -414,7 +429,8 @@ And inside a running system:
 - **One address for everybody.** The API sees the dashboard's address and not the browser's, so everybody who
   signs in through it shares one budget of attempts ([R-9](THREAT_MODEL.md#4-residual-risks-accepted)).
 - **The queue is not durable.** It lives in Redis's memory. That keeps Redis free of anything worth
-  stealing, and it is why a batch can stay `received`.
+  stealing. An upload does not depend on it, because its file waits in the spool, but a sweep that somebody
+  asked for can be lost with it.
 - **A host is an address.** One that changes its address starts a new case, and a rule sees only the traffic
   the sensor saw.
 - **Windows have edges.** A pattern that falls on both sides of one can stay under a threshold in each half.

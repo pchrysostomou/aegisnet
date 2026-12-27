@@ -90,9 +90,9 @@ def corpus_commit(root: Path, paths: Sequence[Path]) -> str:
             "provenance line"
         )
 
-    dirty = _git(root, "status", "--porcelain", "--", *relative).strip()
+    dirty = _git(root, "status", "--porcelain", "--", *relative).splitlines()
     if dirty:
-        changed = ", ".join(line[3:] for line in dirty.splitlines()[:4])
+        changed = ", ".join(line[3:] for line in dirty[:4])
         raise ProvenanceError(
             f"the corpus has uncommitted changes ({changed}); commit them before publishing a "
             "number measured from them"

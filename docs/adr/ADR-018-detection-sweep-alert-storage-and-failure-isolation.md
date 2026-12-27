@@ -19,7 +19,9 @@ M2, ARCHITECTURE §7).
    `MAX_WINDOW_EVENTS`) exactly once, then slices them in memory. If the cap cuts the load short,
    every rule is recorded as `skipped` with the reason rather than run over a partial picture.
    *(Amended in v2.2.0: a longer interval is first swept in halves, which meet on an hour where a
-   window of every rule begins. Only an hour that is over the cap on its own is skipped.)*
+   window of every rule begins. Only an hour that is over the cap on its own is skipped. And three
+   values are read out of the payload, see
+   [ADR-043](ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md).)*
 2. **Each rule sees its own grid.** The interval is split into buckets of the rule's
    `window_seconds`, aligned with `window_bucket`, so the `dedup_key` a result carries does not
    depend on where the operator's interval happened to begin: sweeping 10:03–10:17 and 10:00–10:20
@@ -29,7 +31,8 @@ M2, ARCHITECTURE §7).
    created; the sampled `alert_events` and `alert_assets` are written for created rows only. The
    original alert and its links are never touched by a re-sweep. *(Amended by
    [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md): `last_seen` may move
-   forward, and nothing else.)*
+   forward. Amended again by [ADR-044](ADR-044-an-alert-grows-with-what-it-describes.md): so may what was
+   measured, as long as it grows.)*
 4. **Severity is computed in the service, with the inventory.** A `src_ip`/`dest_ip` entity is
    resolved through the asset inventory; the asset's criticality feeds `severity.score` and the
    asset is linked with the matching role. Unresolved addresses get the default criticality and the

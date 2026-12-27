@@ -44,13 +44,15 @@ from aegisnet.domain.enums import (
     IngestStatus,
     SampleRole,
     ServiceTokenRole,
+    TimelineEntryType,
     UserRole,
 )
-from aegisnet.domain.incidents import case_number, describe_case, is_closed
+from aegisnet.domain.incidents import case_number, describe_case, is_closed, severity_rose
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
     DETAIL_TIMELINE_LIMIT,
+    OPEN_BATCH,
     AlertDetail,
     AlertFilter,
     AlertRecord,
@@ -112,19 +114,42 @@ class FakeIngestStore:
         self.event_calls: list[int] = []
         self.fail_on_store = False
 
-    async def open_batch(self, provenance: BatchProvenance, started_at: datetime) -> UUID:
-        batch_id = uuid4()
+    async def open_batch(
+        self, provenance: BatchProvenance, started_at: datetime, batch_id: UUID | None = None
+    ) -> UUID:
+        batch_id = batch_id or uuid4()
         self.batches[batch_id] = {
             "provenance": provenance,
             "status": IngestStatus.received,
             "counts": BatchCounts(),
             "started_at": started_at,
             "finished_at": None,
+            "updated_at": started_at,
         }
         return batch_id
 
-    async def mark_normalizing(self, batch_id: UUID) -> None:
-        self.batches[batch_id]["status"] = IngestStatus.normalizing
+    async def mark_normalizing(self, batch_id: UUID, now: datetime) -> None:
+        self.batches[batch_id].update(status=IngestStatus.normalizing, updated_at=now)
+
+    async def abandon_batch(
+        self, batch_id: UUID, now: datetime, idle_since: datetime | None = None
+    ) -> bool:
+        batch = self.batches.get(batch_id)
+        if batch is None or batch["status"] not in OPEN_BATCH:
+            return False
+        if idle_since is not None and batch_id not in await self.idle_batches(idle_since):
+            return False
+        batch.update(status=IngestStatus.failed, finished_at=now, updated_at=now)
+        return True
+
+    async def idle_batches(self, since: datetime) -> list[UUID]:
+        idle = []
+        for batch_id, batch in self.batches.items():
+            touched = batch["updated_at"]
+            assert isinstance(touched, datetime)
+            if batch["status"] in OPEN_BATCH and touched <= since:
+                idle.append(batch_id)
+        return idle
 
     async def store_events(
         self, batch_id: UUID, events: Sequence[NormalizedEvent], ingested_at: datetime
@@ -139,13 +164,22 @@ class FakeIngestStore:
                 new += 1
         return new
 
+    async def count_events(self, batch_id: UUID, start: datetime, end: datetime) -> int:
+        return sum(
+            owner == batch_id and start <= event.event_time < end
+            for owner, event, _ in self.events.values()
+        )
+
     async def store_rejects(self, batch_id: UUID, rejects: Sequence[RejectedLine]) -> None:
-        self.rejects.extend((batch_id, item) for item in rejects)
+        known = {item.line_number for owner, item in self.rejects if owner == batch_id}
+        self.rejects.extend((batch_id, item) for item in rejects if item.line_number not in known)
 
     async def finish_batch(
         self, batch_id: UUID, status: IngestStatus, counts: BatchCounts, finished_at: datetime
     ) -> None:
-        self.batches[batch_id].update(status=status, counts=counts, finished_at=finished_at)
+        self.batches[batch_id].update(
+            status=status, counts=counts, finished_at=finished_at, updated_at=finished_at
+        )
 
     async def list_batches(self, query: BatchFilter) -> Page[BatchSummary]:
         summaries = [await self.get_batch(batch_id) for batch_id in self.batches]
@@ -154,6 +188,8 @@ class FakeIngestStore:
             rows = [s for s in rows if s.status is query.status]
         if query.source_label is not None:
             rows = [s for s in rows if s.source_label == query.source_label]
+        if query.time_to is not None:
+            rows = [s for s in rows if s.started_at <= query.time_to]
         rows.sort(key=lambda s: (s.started_at, s.batch_id), reverse=True)
         return Page(items=tuple(rows[: query.limit]), next_cursor=None)
 
@@ -893,16 +929,35 @@ class FakeIncidentStore:
         return linked
 
     async def follow_alerts(self, now: datetime) -> int:
-        moved = 0
+        changed = 0
         for case in list(self.rows.values()):
-            seen = [alert.last_seen for alert in self._members(case.id)]
-            if is_closed(case.status) or not seen:
+            members = self._members(case.id)
+            if is_closed(case.status) or not members:
                 continue
-            end = min(max(seen), case.window_start + MAX_INCIDENT_SPAN)
-            if case.window_end < end:
-                self.rows[case.id] = replace(case, window_end=end, updated_at=now)
-                moved += 1
-        return moved
+            latest = max(alert.last_seen for alert in members)
+            end = max(case.window_end, min(latest, case.window_start + MAX_INCIDENT_SPAN))
+            current = replace(case, window_end=end)
+            known = case.severity_rationale.get("member_max")
+            if isinstance(known, int) and max(alert.severity for alert in members) > known:
+                described = describe_case(
+                    case.correlation_key, [(a.rule_id, a.severity) for a in members]
+                )
+                current = replace(
+                    current,
+                    severity=described.severity.value,
+                    severity_rationale=dict(described.severity.rationale()),
+                )
+                if current.severity != case.severity:
+                    line = NewTimelineEntry(
+                        occurred_at=now,
+                        entry_type=TimelineEntryType.observation,
+                        summary=severity_rose(case.severity, current.severity),
+                    )
+                    self._append(case.id, [line], now)
+            if current != case:
+                self.rows[case.id] = replace(current, updated_at=now)
+                changed += 1
+        return changed
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:
         return {alert_id for alert_id in alert_ids if alert_id in self.alerts}
@@ -1165,7 +1220,18 @@ class FakeAlertStore:
             if alert.dedup_key in existing:
                 stored = self.rows[existing[alert.dedup_key]]
                 if stored.last_seen < alert.last_seen:
-                    self.rows[stored.id] = replace(stored, last_seen=alert.last_seen)
+                    stored = replace(stored, last_seen=alert.last_seen)
+                if stored.event_count < alert.event_count and stored.severity <= alert.severity:
+                    stored = replace(
+                        stored,
+                        rule_version=alert.rule_version,
+                        severity=alert.severity,
+                        confidence=alert.confidence,
+                        severity_rationale=dict(alert.severity_rationale),
+                        evidence=dict(alert.evidence),
+                        event_count=alert.event_count,
+                    )
+                self.rows[stored.id] = stored
                 continue
             record = AlertRecord(
                 id=uuid4(),

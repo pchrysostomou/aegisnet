@@ -19,7 +19,9 @@ Conventions, the error envelope, sign-in and rate limits are those of
   "event_count": 40, "status": "open", "dedup_key": "D-001:src_ip=10.10.0.99:2026-09-01T10:00:00+00:00",
   "created_at": "…" } ], "next_cursor": null }
 ```
-Evidence is derived and bounded by construction (ADR-017), which is why viewers may read it.
+Evidence is derived and bounded by construction (ADR-017), which is why viewers may read it. Until the case of
+an alert is closed, a later sweep that finds more of the same makes `evidence`, `event_count`, `confidence`,
+`severity` and its rationale grow (ADR-044).
 
 **`GET /api/v1/alerts/{id}`** — `alerts.read` · the alert plus
 
@@ -41,7 +43,8 @@ Seeded from the code on first read if no sweep has run yet.
 
 **`GET /api/v1/detections/runs?limit=`** — `detections.read` · recent runs, newest first, `limit`
 1–200: `rule_id`, `window_start`, `window_end`, `events_examined`, `alerts_created`, `status`
-(`success|error|skipped`), `error_detail`, `duration_ms`, `created_at`.
+(`success|error|skipped`), `error_detail`, `duration_ms`, `created_at`. A run that ended in `error` says 0
+alerts, also when it had stored some before that.
 
 **`GET /api/v1/detections/baselines`** — `detections.read` · every `asset_baselines` row: `asset_id`,
 `metric`, `window_days`, `mean`, `stddev`, `p95`, `sample_count`, `computed_at` (ADR-019).
@@ -62,7 +65,8 @@ already stored, in pieces of at most 24 hours: in the worker after an upload or 
 `POST /api/v1/ingest/eve?mode=sync`, whose `ingest.batch_created` audit entry carries `sweeps_queued`. A
 Zeek batch queues none, and neither does any batch with `POST_INGEST_SWEEP=false`.
 
-The `scheduler` service sends `scheduled_sweep` every ten minutes, for the last hour. It also sends
+The `scheduler` service sends `scheduled_sweep` every ten minutes, for the last full hour and what there is
+of this one. It also sends
 `nightly_baselines` at 02:00 and `nightly_retention` at 03:00 UTC; the second does nothing unless
 `RETENTION_ENABLED` is on.
 

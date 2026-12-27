@@ -8,19 +8,24 @@ the provenance and the outcome. A bad line never fails the batch. Exceeding the 
 budget does: the batch is marked ``failed`` and :class:`IngestLimitExceededError` is
 raised, with whatever was stored before the limit left in place (it was valid).
 
+An import can be cut off, because the worker was stopped or the database went away. Going through
+the same lines again finishes it (ADR-045), and its batch says afterwards what one uninterrupted
+import would have said.
+
 The clock is injected so tests are deterministic; ``started_at`` is captured once per
 batch and is also the reference for the timestamp sanity window (T-1.7).
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 from uuid import UUID
 
+from aegisnet.adapters.db.engine import value_refused
 from aegisnet.adapters.files.ndjson import read_lines
 from aegisnet.adapters.files.registry import (
     RegistryError,
@@ -29,6 +34,7 @@ from aegisnet.adapters.files.registry import (
     resolve_dataset,
 )
 from aegisnet.config import Settings
+from aegisnet.domain.detectors import window_bucket
 from aegisnet.domain.enums import IngestMethod, IngestStatus, SourceType
 from aegisnet.domain.eve.limits import ParseLimits
 from aegisnet.domain.eve.normalizer import TimestampWindow, normalize_line
@@ -51,6 +57,7 @@ from aegisnet.logging import get_logger
 
 logger = get_logger(__name__)
 
+HOUR_SECONDS: Final = 3600
 DEFAULT_CHUNK_SIZE: Final = 500
 DEFAULT_LIMIT_ROWS: Final = 50
 
@@ -64,6 +71,11 @@ class IngestLimitExceededError(Exception):
 
 class BatchNotFoundError(Exception):
     pass
+
+
+def lines_at_fault(error: BaseException) -> bool:
+    """Whether an import failed because of what is in the file, so that it would fail again."""
+    return isinstance(error, IngestLimitExceededError) or value_refused(error)
 
 
 def utc_now() -> datetime:
@@ -83,11 +95,7 @@ class _Progress:
 
     counts: BatchCounts = field(default_factory=BatchCounts)
     limit_hit: bool = False
-    covers: tuple[datetime, datetime] | None = None
-
-    def saw(self, event_time: datetime) -> None:
-        first, last = self.covers or (event_time, event_time)
-        self.covers = min(first, event_time), max(last, event_time)
+    hours: set[datetime] = field(default_factory=set)
 
 
 class IngestService:
@@ -107,14 +115,18 @@ class IngestService:
         self._chunk_size = chunk_size
 
     # ---------------------------------------------------------------- batches
-    async def open_batch(self, provenance: BatchProvenance) -> UUID:
+    async def open_batch(self, provenance: BatchProvenance, batch_id: UUID | None = None) -> UUID:
         """Create the batch row ahead of processing, e.g. before enqueueing async work."""
-        return await self._store.open_batch(provenance, self._clock())
+        return await self._store.open_batch(provenance, self._clock(), batch_id)
 
-    async def abandon(self, batch_id: UUID) -> None:
-        """Close a batch that no worker will be told about, so that it does not look as if it
-        were still waiting for one."""
-        await self._store.finish_batch(batch_id, IngestStatus.failed, BatchCounts(), self._clock())
+    async def abandon(self, batch_id: UUID, *, idle_since: datetime | None = None) -> bool:
+        """Close a batch that nobody will finish, so that it does not look as if it were still
+        waiting for a worker. One that is finished stays as it is, and so does one that somebody
+        has touched after ``idle_since``. The answer is False then."""
+        return await self._store.abandon_batch(batch_id, self._clock(), idle_since)
+
+    async def idle_batches(self, since: datetime) -> Sequence[UUID]:
+        return await self._store.idle_batches(since)
 
     async def get_batch(self, batch_id: UUID) -> BatchSummary | None:
         return await self._store.get_batch(batch_id)
@@ -141,38 +153,42 @@ class IngestService:
         provenance: BatchProvenance | None = None,
         *,
         batch_id: UUID | None = None,
+        lines_are_kept: bool = False,
     ) -> ImportedBatch:
+        """``lines_are_kept`` says that the caller will come back with the same lines if it was
+        not they that failed. The batch is then left open."""
         started_at = self._clock()
         if batch_id is None:
             if provenance is None:
                 raise ValueError("a new batch needs its provenance")
             batch_id = await self._store.open_batch(provenance, started_at)
-        if provenance is None:
-            batch = await self._store.get_batch(batch_id)
-            if batch is None:
-                raise BatchNotFoundError("unknown batch")
-            source, label = batch.source_type, batch.source_label
-        else:
-            source, label = provenance.source_type, provenance.source_label
+        batch = await self._store.get_batch(batch_id)
+        if batch is None:
+            raise BatchNotFoundError("unknown batch")
+        source, label = batch.source_type, batch.source_label
+        cut_off_before = batch.status is not IngestStatus.received
         reader = (
             None
             if source is SourceType.suricata_eve
             else ZeekReader(source, label, self._limits.parse)
         )
-        await self._store.mark_normalizing(batch_id)
+        await self._store.mark_normalizing(batch_id, started_at)
 
         progress = _Progress()
         status = IngestStatus.complete
         try:
             await self._consume(batch_id, lines, started_at, progress, reader)
-        except Exception:
+            if cut_off_before and progress.hours:
+                progress.counts = await self._with_what_was_stored_before(batch_id, progress)
+        except Exception as error:
             status = IngestStatus.failed
             logger.error(
                 "ingest_batch_failed",
                 extra={"batch_id": str(batch_id), "received": progress.counts.received},
                 exc_info=True,
             )
-            await self._store.finish_batch(batch_id, status, progress.counts, self._clock())
+            if lines_at_fault(error) or not lines_are_kept:
+                await self._store.finish_batch(batch_id, status, progress.counts, self._clock())
             raise
         if progress.limit_hit:
             status = IngestStatus.failed
@@ -196,7 +212,18 @@ class IngestService:
         summary = await self._store.get_batch(batch_id)
         if summary is None:  # pragma: no cover - the row was written moments ago
             raise RuntimeError("batch vanished during ingest")
-        return ImportedBatch.of(summary, progress.covers)
+        return ImportedBatch.of(summary, progress.hours)
+
+    async def _with_what_was_stored_before(
+        self, batch_id: UUID, progress: _Progress
+    ) -> BatchCounts:
+        """The lines that the batch itself had stored before it was cut off have just been found
+        again. They are not duplicates."""
+        stored = await self._store.count_events(
+            batch_id, min(progress.hours), max(progress.hours) + timedelta(seconds=HOUR_SECONDS)
+        )
+        good = progress.counts.stored + progress.counts.duplicate
+        return replace(progress.counts, stored=stored, duplicate=good - stored)
 
     async def _consume(
         self,
@@ -234,7 +261,7 @@ class IngestService:
                 rejects.append(RejectedLine(line_number, outcome))
             else:
                 events.append(outcome)
-                progress.saw(outcome.event_time)
+                progress.hours.add(window_bucket(outcome.event_time, HOUR_SECONDS))
             if len(events) >= self._chunk_size or len(rejects) >= self._chunk_size:
                 progress.counts = await self._flush(batch_id, events, rejects, progress.counts)
         progress.counts = await self._flush(batch_id, events, rejects, progress.counts)

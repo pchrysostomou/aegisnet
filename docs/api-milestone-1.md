@@ -57,8 +57,9 @@ the `X-Correlation-ID` header of the response.
 | `503` | `service_unavailable`, `database_not_migrated` |
 
 `503` means that the request was fine and something it needs was not there: PostgreSQL cannot be
-reached, or a job could not be queued because Redis cannot (ADR-042). `Retry-After` says when to send it
-again. A query that took too long is a `503` as well, whose message asks for a narrower window or page
+reached, its disk or the one that uploads wait on is full, or a job could not be queued because Redis cannot
+be reached (ADR-042).
+`Retry-After` says when to send it again. A query that took too long is a `503` as well, whose message asks for a narrower window or page
 (ADR-036). `database_not_migrated` waits for whoever runs the stack: the code is newer than the tables, and
 `make migrate` has to run.
 
@@ -201,6 +202,10 @@ Hard limits (T-1.4, T-1.5), all of them settings except the last:
 
 What an upload can count on:
 
+- **After `202` it is imported.** The file is on the disk by then and stays there until its batch is finished.
+  When the database or the queue goes away in between, the batch stays open and is taken up again within ten
+  minutes of their return. When the database is there and refuses, because its disk is full for example, it is
+  tried again about once an hour. Only a file that is itself at fault makes its batch `failed` (ADR-045).
 - **Sending a file again is safe.** Nothing new is stored, and every line that was accepted the first
   time counts as a `duplicate`.
 - **A bad line costs only itself.** It is kept as a reject with its line number, a reason and an excerpt
@@ -260,7 +265,7 @@ hostname), `include_inactive`.
 **`PATCH /api/v1/assets/{asset_id}`** — `analyst`+ · a partial update, audited with what it was before and
 after. A field that is left out keeps its value, and `networks` replaces the whole list. `null` empties
 the hostname, the owner or the description, and is a `422` for anything else, because an asset has to have
-the rest.
+the rest. An asset that is activated again is a `409` if another one has its address by now.
 
 **`DELETE /api/v1/assets/{asset_id}`** — `admin` · deactivates it (`is_active: false`); what points at it
 stays.

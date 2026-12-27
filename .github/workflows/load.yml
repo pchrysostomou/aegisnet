@@ -10,6 +10,7 @@ on:
     paths:
       - ".github/workflows/load.yml"
       - "backend/src/aegisnet/adapters/cache/rate_limiter.py"
+      - "backend/src/aegisnet/adapters/cache/redis_client.py"
       - "backend/src/aegisnet/api/deps.py"
       - "backend/tests/load/**"
       - "docker-compose.test.yml"
@@ -18,6 +19,7 @@ on:
     paths:
       - ".github/workflows/load.yml"
       - "backend/src/aegisnet/adapters/cache/rate_limiter.py"
+      - "backend/src/aegisnet/adapters/cache/redis_client.py"
       - "backend/src/aegisnet/api/deps.py"
       - "backend/tests/load/**"
       - "docker-compose.test.yml"

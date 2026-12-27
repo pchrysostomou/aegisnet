@@ -1,0 +1,5 @@
+case_id: D-001-neg-file-sharing-peers
+rule_id: D-001
+expected: no_detection
+window: { start: "2026-09-01T10:00:00Z", end: "2026-09-01T10:10:00Z" }
+notes: "A file-sharing client and 180 peers, each on a port of its own. A third never answer, but no port is tried on many hosts and no host on many ports."

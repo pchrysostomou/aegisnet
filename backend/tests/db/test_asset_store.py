@@ -177,6 +177,21 @@ async def test_networks_lists_active_assets_only_by_default(
     assert next(iter(await store.networks())).cidr == ip_network("10.11.0.0/24")
 
 
+async def test_a_file_whose_machines_changed_name_or_address_is_seeded_again(
+    service: AssetService,
+) -> None:
+    await service.seed([_spec("laptop", "192.168.1.23/32"), _spec("phone", "192.168.1.24/32")])
+    swapped = [_spec("laptop", "192.168.1.24/32"), _spec("phone", "192.168.1.23/32")]
+    assert (await service.seed(swapped)).retired == ()
+    outcome = await service.seed([swapped[0], _spec("tablet", "192.168.1.23/32")])
+    assert (outcome.created, outcome.updated, outcome.retired) == (1, 1, ("phone",))
+    owners = {}
+    for address in ("192.168.1.23", "192.168.1.24"):
+        resolved = await service.resolve(ip_address(address))
+        owners[address] = resolved and resolved.asset.hostname
+    assert owners == {"192.168.1.23": "tablet", "192.168.1.24": "laptop"}
+
+
 async def test_the_committed_seed_file_seeds_idempotently(service: AssetService) -> None:
     from aegisnet.cli import load_seed_file
 

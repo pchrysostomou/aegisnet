@@ -85,7 +85,7 @@ describe("periodic connection evidence", () => {
       last_seen: "2026-09-05T21:40:00Z", evidence: { ...evidence, pattern },
     })} />);
     const pairs = shown("regular_pairs");
-    expect(pairs).toContain("does not answer");
+    expect(pairs).toContain("Evenly spaced pairs of connections");
     expect(pairs).toContain("97.5 %");
     expect(pairs).toContain("2026-09-05 12:00:00Z to 2026-09-05 13:00:00Z");
     expect(pairs).toContain("2026-09-05 21:40:00Z");

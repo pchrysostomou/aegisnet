@@ -1,12 +1,12 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 
 import { STATUS_WORDS } from "@/components/badges";
 import { isClosed, type IncidentStatus } from "@/lib/api/schemas";
 
-import { idle } from "./action-state";
 import { moveStatus } from "./actions";
+import { useCaseForm } from "./use-case-form";
 
 /** The moves the *server* says are legal, drawn from `allowed_transitions` on the case. The
  * list is never computed here: a client that keeps its own copy of the workflow is a client
@@ -18,7 +18,7 @@ export function StatusControl({
   id: string;
   allowed: readonly IncidentStatus[];
 }) {
-  const [state, action, pending] = useActionState(moveStatus, idle);
+  const { state, pending, form } = useCaseForm(moveStatus);
   const [target, setTarget] = useState<IncidentStatus | "">("");
   const closing = target !== "" && isClosed(target);
 
@@ -27,7 +27,7 @@ export function StatusControl({
   }
 
   return (
-    <form action={action} className="filters" aria-labelledby="move-heading">
+    <form {...form} className="filters" aria-labelledby="move-heading">
       <h3 id="move-heading" className="control-heading">
         Move this case
       </h3>

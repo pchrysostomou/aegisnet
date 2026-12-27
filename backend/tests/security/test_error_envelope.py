@@ -226,6 +226,29 @@ def test_tables_of_another_version_are_named_and_nothing_of_the_statement_is(
     assert record.__dict__["remedy"] == "make migrate"
 
 
+def test_a_full_disk_is_named_to_whoever_runs_the_stack_and_to_nobody_else(
+    app: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The caller only has to know that the same request may be sent again."""
+
+    class _NoRoom:
+        sqlstate = "53100"
+
+    @app.get("/_test/disk-full")
+    async def _store() -> None:
+        raise DBAPIError("INSERT INTO users …", {"secret": "value"}, _NoRoom())
+
+    with caplog.at_level("ERROR"):
+        response = client.get("/_test/disk-full")
+
+    assert response.status_code == 503 and int(response.headers["retry-after"]) >= 1
+    assert _error(response.json())["code"] == "service_unavailable"
+    for told in ("disk", "users", "secret"):
+        assert told not in response.text
+    (record,) = [r for r in caplog.records if r.getMessage() == "database_disk_full"]
+    assert "disk" in record.__dict__["remedy"]
+
+
 def test_every_other_database_error_is_still_a_generic_500(
     app: FastAPI, client: TestClient
 ) -> None:

@@ -1,0 +1,17 @@
+# Only for a sensor on another machine than AegisNet: brings AegisNet's own 127.0.0.1:8000 to this machine,
+# encrypted, so that the port never has to be opened to a network (docs/live-sensor.md).
+
+[Unit]
+Description=SSH tunnel from this sensor to AegisNet
+Wants=network-online.target
+After=network-online.target
+Before=aegisnet-sender.service
+
+[Service]
+ExecStart=/usr/bin/ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 ${AEGISNET_MACHINE}
+EnvironmentFile=/etc/aegisnet-sender.env
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

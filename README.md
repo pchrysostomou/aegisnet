@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml)
 [![security](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml)
-[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-26)
+[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-27)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -19,7 +19,7 @@ raised on. Nothing in it scans, blocks or contacts the network it watches.
 See also <a href="docs/screenshots/incident-case.png">the critical case, opened</a>, and
 <a href="docs/screenshots/incident-queue-mobile.png">the queue on a phone</a>.</sub></p>
 
-> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-26) is the last one, and the project is no longer
+> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-27) is the last one, and the project is no longer
 > maintained. Its dependencies are frozen, so a new advisory against a pinned version is expected and not a
 > regression.
 
@@ -85,7 +85,12 @@ and deletes the database.
 
 ## Using it
 
-### With your own logs
+### With your own network
+
+[`docs/live-sensor.md`](docs/live-sensor.md) sets up a Suricata sensor on a network that is yours, and a small
+service that hands over what it writes once a minute. From then on the cases open by themselves.
+
+### With a log you already have
 
 ```bash
 make create-service-token NAME=sensor-1      # prints the token, once
@@ -98,9 +103,9 @@ The answer is `202` and says where to ask about the batch. The worker imports it
 hours it covers and opens the cases. Zeek's logs go to `/api/v1/ingest/zeek/conn` and
 `/api/v1/ingest/zeek/dns`, as JSON or in Zeek's own tab-separated form.
 
-A log that still grows can be sent again and again, for example every hour: lines that are already stored are
-skipped. Let the sensor start a new file before one reaches 50 MiB or 200,000 lines, which is the most that
-one upload may hold. A token may send 200 MiB an hour.
+One upload may hold 50 MiB or 200,000 lines, and a token may send 200 MiB an hour. `tools/send_events.py` cuts a
+longer file into pieces and waits when it is asked to. Lines that are already stored are skipped, so sending a
+file twice does no harm.
 
 D-005 compares a machine with its own past, so it stays silent until the machine is in the
 [inventory](docs/api-milestone-1.md) and 24 hours of its traffic are known.
@@ -177,7 +182,7 @@ flowchart LR
   sweep raises no second alert. An import that was cut off can simply run again.
 - **Least privilege is in the database's own grants.** The services' role cannot change the schema, an audit
   entry or a stored brief. Another role can delete what is too old and can write nothing.
-- **Decisions are written down.** [Thirty-four records](docs/adr/README.md) say what was decided and why, and
+- **Decisions are written down.** [Thirty-seven records](docs/adr/README.md) say what was decided and why, and
   several say what turned out to be wrong.
 
 It is Python 3.12 with FastAPI, SQLAlchemy and Dramatiq, PostgreSQL 16, Redis 7, and Next.js 16 with React 19
@@ -191,14 +196,16 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 
 | Tried on | What happened |
 |---|---|
-| 39 cases written for the rules, 21 of which have to stay quiet | All judged as they were labelled |
+| 43 cases written for the rules, 23 of which have to stay quiet | All judged as they were labelled |
 | A made-up attack in four steps, with two unrelated scans around it | Three cases, as intended |
 | Real Suricata output from the project's own lab | Four of the five rules fire. The fifth needs a day of history |
-| Fourteen public captures of malware calling home, which D-004 was not designed on | It recognises 55 of 212 hours |
-| Public captures of household devices with nothing wrong | D-004 raises 10 to 12 alerts a day until somebody lists the services that devices call on a timer. D-005 raised none in twelve hours |
-| Any other real attack, or a live network | Never tried |
+| Recordings of 54 infected computers that the rules had never seen | At least one rule names 26 of them, among them all twelve that scan for others. The other 28 go unnoticed |
+| Recordings of 18 clean computers, also never seen | Three are named by mistake |
+| Eight days of a house full of devices with nothing wrong | 14 to 19 alerts a day, all for services that the devices themselves call, until somebody lists those |
+| A rehearsal of a live network: for seven hours a sensor listened while recordings of that house and of an infected device were played back at their own pace, and other machines guessed passwords and scanned | The cases opened by themselves, for the infected device within four minutes of its first call and for the others within three. No record was lost while parts of the system were stopped |
+| A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
-More than 2,300 tests need nothing but Python, 124 run against a real PostgreSQL, and a browser suite uses the
+More than 2,600 tests need nothing but Python, 147 run against a real PostgreSQL, and a browser suite uses the
 dashboard as an analyst would. On every change CI also starts the whole stack, uploads a port scan over HTTP and
 waits for the case that has to open by itself.
 
@@ -211,7 +218,7 @@ waits for the case that has to open by itself.
 - **Input.** An upload is limited in rate, size and time before a line of it is read, and then line by line.
 - **Audit.** Sign-ins, refused permissions, changes made over the API and an operator's changes to accounts go
   to a table that the application can add to and not edit.
-- **Checked, not described.** The [threat model](THREAT_MODEL.md) maps each of its 37 threats to the tests
+- **Checked, not described.** The [threat model](THREAT_MODEL.md) maps each of its 38 threats to the tests
   that hold its mitigation up, and the suite fails when one of them is gone. CI also looks for secrets, for
   known vulnerabilities in the dependencies and for those in the images.
 
@@ -232,7 +239,8 @@ AegisNet is a defensive tool that only reads.
   administer.
 - **One part captures packets, and only when you ask.** The [lab](infra/lab/README.md) is three containers on a
   Docker network with no way out, and its sensor watches traffic they make themselves. `make lab-preflight`
-  checks from inside that nothing can be reached.
+  checks from inside that nothing can be reached. A sensor on a network of your own is a program that you
+  install yourself, and AegisNet only reads its log.
 - **Captures are never committed.** Git ignores them. An excerpt of the lab's output gets in only after
   [`tools/sanitize_eve.py`](tools/sanitize_eve.py) has taken out whatever could identify anybody, and it
   writes nothing when it is not sure.
@@ -262,9 +270,9 @@ package and its tests, [`frontend/README.md`](frontend/README.md) the dashboard,
 ```
 backend/     the Python package: API, worker, command line, migrations and tests
 frontend/    the dashboard and its browser suite
-infra/       what creates the database roles and the .env, and the Suricata lab
+infra/       what creates the database roles and the .env, the Suricata lab, and what a live sensor needs
 samples/     synthetic logs, a sanitised capture from the lab, asset lists, the sample brief
-tools/       the generators of the synthetic data, the sanitiser, and the scripts that measured
+tools/       the generators of the synthetic data, the sanitiser, a live sensor's sender, and what measured
 docs/        the documents below
 .github/     CI, the security scans, the load tests, and the templates
 ```
@@ -275,7 +283,7 @@ docs/        the documents below
 
 | For | Read |
 |---|---|
-| **Start here** | [Two minutes](docs/overview.md) · [Status: what was built, verified and not verified](docs/STATUS.md) · [Demo script](docs/demo-script.md) |
+| **Start here** | [Two minutes](docs/overview.md) · [Status: what was built, verified and not verified](docs/STATUS.md) · [Demo script](docs/demo-script.md) · [Your own network](docs/live-sensor.md) |
 | **How it works** | [Architecture](ARCHITECTURE.md) · [Detection rules](docs/detection-rules.md) · [Data model](docs/data-model.md) · [Sensor evidence](docs/sensor-evidence.md) · [Investigation briefs](docs/perplexity-integration.md) · [Decision records](docs/adr/README.md) |
 | **The API** | [Ingest, assets, events, accounts](docs/api-milestone-1.md) · [Detections](docs/api-milestone-2.md) · [Incidents](docs/api-milestone-3.md) · [Briefs](docs/api-milestone-5.md) |
 | **Trust** | [Security](SECURITY.md) · [Threat model](THREAT_MODEL.md) · [Evaluation](docs/evaluation.md) · [Release checklist](docs/RELEASE_CHECKLIST.md) |
@@ -288,8 +296,9 @@ docs/        the documents below
   rules, the lab, cases, the dashboard, briefs and the report.
 - **v2.1.0** and **v2.1.1** (2026-11-29): Zeek evidence, a measurement on recorded benign traffic, and a
   dashboard that works on a phone.
-- **v2.2.0** (2026-12-26): D-004 rebuilt on recorded malware, cases that open by themselves, two-step sign-in,
-  briefs that are read before anybody sees them, and every document checked against the code.
+- **v2.2.0** (2026-12-27): the rules judged on malware they had never seen and corrected, a guide for a network
+  of your own, cases that open by themselves, two-step sign-in, briefs that are read before anybody sees them,
+  and every document checked against the code.
 
 The [changelog](CHANGELOG.md) lists every change.
 

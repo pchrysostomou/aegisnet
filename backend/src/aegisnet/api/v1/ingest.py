@@ -253,7 +253,7 @@ async def _upload(
         return JSONResponse(BatchOut.from_summary(summary).model_dump(mode="json"))
 
     try:
-        batch_id = await svc.ingest.open_batch(provenance)
+        batch_id = await svc.ingest.open_batch(provenance, svc.spool.batch_of(name))
         await svc.audit.record(
             "ingest.batch_created",
             target_type="ingest_batch",

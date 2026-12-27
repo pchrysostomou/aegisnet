@@ -6,13 +6,12 @@ from typing import Any
 from uuid import UUID
 
 import dramatiq
-from dramatiq.brokers.redis import RedisBroker
 
 from aegisnet.adapters.queue.names import IMPORT_DATASET_ACTOR, IMPORT_UPLOAD_ACTOR, INGEST_QUEUE
 
 
 class RedisIngestQueue:
-    def __init__(self, broker: RedisBroker) -> None:
+    def __init__(self, broker: dramatiq.Broker) -> None:
         self._broker = broker
 
     def _send(self, actor_name: str, *args: str) -> str:

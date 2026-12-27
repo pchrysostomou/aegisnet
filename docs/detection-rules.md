@@ -7,8 +7,8 @@ metric before and after ([`evaluation.md`](evaluation.md) §4).
 
 | Rule | What it sees | Version | Base severity | Window |
 |---|---|---|---|---|
-| [D-001](#d-001-port-scan) | one source that tries many ports or many hosts | 1 | 3 | 10 min |
-| [D-002](#d-002-auth-failure-burst) | many authentication failures from one source in a burst | 1 | 3 | 10 min |
+| [D-001](#d-001-port-scan) | one source that tries many ports on one host, or one port on many hosts | 2 | 3 | 10 min |
+| [D-002](#d-002-auth-failure-burst) | many authentication failures from one source in a burst | 2 | 3 | 10 min |
 | [D-003](#d-003-dns-anomaly-or-possible-tunnelling) | DNS that looks like a tunnel or a domain generator | 1 | 3 | 10 min |
 | [D-004](#d-004-periodic-beaconing) | one host that calls one outside address at a machine's rhythm | 2 | 4 | 1 h |
 | [D-005](#d-005-outbound-volume-anomaly) | an asset that sends far more than is normal for it | 1 | 3 | 1 h |
@@ -37,10 +37,13 @@ severity is computed from the rule's base severity, the result's signal strength
 criticality of the asset the entity resolves to (default 3 when it resolves to none). The store
 refuses keys it already holds, one `detector_runs` row is written per rule (`success`, `error` with
 the exception type, or `skipped` with the reason), and a rule that raises never stops the others.
-When a refused key was seen again later than before, the stored alert's `last_seen` moves forward,
-unless its case is closed, and the sweep changes nothing else about it. Operators trigger a sweep with
-`make run-detectors FROM= TO=` (sync, in the api image) or `POST /api/v1/detections/sweeps` (queued to the
-worker; admins only).
+When a refused key was seen again later than before, the stored alert's `last_seen` moves forward. When
+the new result covers more events and is no milder, the alert takes over its evidence, count, confidence
+and severity, and its case becomes as severe
+([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)): traffic that arrives live is swept every
+minute, so a rule meets a scan at its beginning. The alerts of a closed case stay as they were. Operators
+trigger a sweep with `make run-detectors FROM= TO=` (sync, in the api image) or
+`POST /api/v1/detections/sweeps` (queued to the worker; admins only).
 
 The worker follows every sweep it runs with correlation over the same interval, so alerts become
 cases without anybody asking ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)).
@@ -65,6 +68,38 @@ output, in the lab, which is where it was found (`docs/evaluation.md` §9).
 The same section records the other half: a DNS record's direction comes from its own `type`,
 not from whether it carries an `rcode`, because EVE v3 puts an `rcode` on requests too.
 
+## Whether anybody answered, and who spoke (ADR-043)
+
+The sensor writes down which TCP flags it saw in each direction of a connection, and
+`detectors/flows.py` reads them:
+
+| Sent | Came back | What happened |
+|---|---|---|
+| only `SYN` | nothing | nobody answered |
+| only `SYN` | a reset | the connection was refused |
+| `SYN` | `SYN` and `ACK` | answered, however little was said afterwards |
+| no `SYN` | no `SYN` | the sensor joined half-way, or somebody probes without opening; nothing is claimed |
+
+The first two are **unanswered**. Counting packets or bytes instead gets this wrong: a refusal is a
+packet, and a connection that was opened and closed without a word weighs as little as one. Without
+flags, which is the case for UDP and for records that carry none, a flow is unanswered when no
+packet came back. D-001 asks this question.
+
+A connection that the sensor joined half-way does not even say who called whom, because whichever side spoke
+next is written down as the client. D-001 leaves it out. A FIN, NULL, Xmas or ACK scan shows no `SYN` either
+and does count: each of its probes is one packet with nothing in it, and a conversation says something. One kind
+of empty packet does not count, the one that a service sends to a client: from a port below 32768 to one from
+there up. That is how a server gives up a connection which nobody used any more, or asks whether the client is
+still there.
+
+An `alert` record is written from the side of the packet that raised it, and its `direction` says which
+side that was. After `to_client` the packet was the server's, so the record's source is the
+server and its destination the client. D-002 asks this one, and then whether the packet turned a login down.
+
+Neither the flags nor the direction are columns. The sweep reads the three values out of the stored
+record, so events imported by an earlier version answer too
+([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
+
 ## When a sweep runs without being asked (ADR-020)
 
 Three things make the worker run a sweep. All of them run the same code, correlation included, and the
@@ -72,25 +107,27 @@ dedup key makes any overlap harmless.
 
 | Trigger | Interval | Who sends it |
 |---|---|---|
-| `POST /api/v1/detections/sweeps`, `make run-detectors MODE=async` | whatever the operator asked, at most 24 h | the API or the CLI |
-| `scheduled_sweep`, every `SWEEP_CADENCE_MINUTES` (10) | `[end − SWEEP_LOOKBACK_MINUTES, end)`, `end` = now floored to the cadence grid; 60 minutes by default | the `scheduler` service (periodiq) |
-| the post-ingest sweep, when a Suricata batch completes | the hours that the good lines of its file fall in, whether they are new or were already stored, split at 24 h | the worker after an import or an upload that it finished, the API after a `mode=sync` upload. A Zeek batch queues none, and neither does an import that the CLI runs itself (`make demo-ingest` without `MODE=async`). `POST_INGEST_SWEEP=false` turns it off |
+| `POST /api/v1/detections/sweeps`, `make run-detectors MODE=async` | whatever the operator asked, at most 24 h. A rule sees nothing outside of it, so an interval of full hours is best | the API or the CLI |
+| `scheduled_sweep`, every `SWEEP_CADENCE_MINUTES` (10) | `[start, end)`: `end` = now floored to the cadence grid, `start` = the full hour at or before `end − SWEEP_LOOKBACK_MINUTES`, which is 60 by default | the `scheduler` service (periodiq) |
+| the post-ingest sweep, when a Suricata batch completes | the hours that the good lines of its file fall in, whether they are new or were already stored, neighbours joined into at most 24 h. More than a hundred separate stretches are swept by whole days | the worker after an import or an upload that it finished, the API after a `mode=sync` upload. A Zeek batch queues none, and neither does an import that the CLI runs itself (`make demo-ingest` without `MODE=async`). `POST_INGEST_SWEEP=false` turns it off |
 
 The lookback is why late events are not missed: an event that reaches the store within
-`lookback − cadence` minutes of its timestamp is inside the next scheduled interval. For a
-**flow** event the instant that counts is `flow.start`, which precedes the record's own
-timestamp by the flow's age (ADR-022), so the real margin is `lookback − cadence − age`. A
-flow long enough to exhaust it is swept by its own batch's post-ingest sweep, which covers the
-hours of the events in the file rather than a window off the wall clock. Lines that were already stored
-count too: they can be what an import that was cut off left behind, before any rule had looked at them.
-Rules
-with a one-hour window (D-004, D-005) are re-evaluated on the current partial hour bucket
-each tick; the first tick that finds the pattern creates the alert, later ticks hit the same
-dedup key. For D-004 that key lasts the UTC day, so a beacon that goes on is one alert whose
-`last_seen` keeps up with it. A scheduled message that waited more than `SCHEDULE_SKIP_DELAY_SECONDS` (300) on
-the queue is skipped; the next tick's lookback covers the gap. The nightly
-`nightly_baselines` actor recomputes `asset_baselines` at `BASELINE_RECOMPUTE_HOUR` (02:00 on
-the scheduler's clock, UTC in the image) over `BASELINE_WINDOW_DAYS` (7).
+`lookback − cadence` minutes of its timestamp is inside the next scheduled interval. For a **flow**
+event the instant that counts is `flow.start`, which precedes the record's own timestamp by the flow's
+age (ADR-022), so the real margin is `lookback − cadence − age`. A flow long enough to exhaust it is
+swept by its own batch's post-ingest sweep, which covers the hours of the events in the file rather than
+a window off the wall clock, and only those: a connection that was open for a month brings back the hour
+in which it began, and not the month ([ADR-045](adr/ADR-045-what-was-accepted-is-imported.md)). Lines
+that were already stored count too: they can be what an import that was cut off left behind, before any
+rule had looked at them. Rules with a one-hour window (D-004, D-005) are re-evaluated on the current
+partial hour bucket each tick; the first tick that finds the pattern creates the alert, later ticks hit
+the same dedup key. An hour that would have been quiet as a whole can therefore raise an alert while it
+goes on ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md#an-hour-that-is-not-over-yet)).
+For D-004 that key lasts the UTC day, so a beacon that goes on is one alert whose `last_seen` keeps up
+with it. A scheduled message that waited more than `SCHEDULE_SKIP_DELAY_SECONDS` (300) on the queue is
+skipped; the next tick's lookback covers the gap. The nightly `nightly_baselines` actor recomputes
+`asset_baselines` at `BASELINE_RECOMPUTE_HOUR` (02:00 on the scheduler's clock, UTC in the image) over
+`BASELINE_WINDOW_DAYS` (7).
 
 ## How the rules are scored (`make eval`)
 
@@ -105,72 +142,107 @@ synthetic data; it is not a measurement of detection quality on real traffic.
 
 ## D-001 Port scan
 
-**Behaviour detected.** One source opens flows to many distinct destination ports (vertical scan) or to
-many distinct destination hosts (horizontal scan) inside a ten-minute window.
+**Behaviour detected.** One source tries many ports on one host (vertical scan) or one port on many
+hosts (horizontal scan) inside a ten-minute window. Version 1 counted every server and every port a
+machine reached, whether it answered or not, and a web page reaches dozens: it called ordinary
+computers scanners whenever somebody browsed
+([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
 
 | | |
 |---|---|
-| Rule id / version | `D-001` / 1 |
+| Rule id / version | `D-001` / 2 |
 | Base severity | 3 |
 | Window | 600 s |
 | Entity | `src_ip` (the scanning address) |
-| Events considered | `flow` records with a source address, a destination address and a destination port. Suricata `alert` records are ignored: a scan signature firing is the IDS's opinion, this rule forms its own from the flows |
+| Events considered | `flow` records with a source address, a destination address and a destination port, except a conversation that the sensor [joined half-way](#whether-anybody-answered-and-who-spoke-adr-043) and one whose port the two sides had agreed on: it is labelled `ftp-data`, or it was answered on a port from 1024 up between two machines that the sensor saw in an FTP session in the same window. Suricata `alert` records are ignored: a scan signature firing is the IDS's opinion, this rule forms its own from the flows |
 | MITRE hint | T1046 Network Service Discovery (informational only) |
 
 **Parameters** (`PortScanParams`, per source, per window; each 2 to 100 000):
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `distinct_ports` | 20 | distinct destination ports across any hosts at which the rule fires |
-| `distinct_hosts` | 15 | distinct destination hosts across any ports at which the rule fires |
-| `min_flows` | 20 | flows a source must have in the window before it is considered at all |
+| `distinct_ports` | 20 | ports tried on one host at which the rule fires |
+| `distinct_hosts` | 15 | hosts tried on one port at which the rule fires |
+| `min_flows` | 20 | flows to counted targets a source must have in the window before it is considered at all |
 
-**Algorithm.** Tally per source: flows, distinct destination ports, distinct destination hosts,
-distinct `(host, port)` targets, unanswered flows (`pkts_toclient` is zero or absent), first and last
-event. A source fires when it has at least `min_flows` flows and reaches either threshold. Both
-thresholds are inclusive.
+**Algorithm.** Group a source's flows by target, a target being one `(host, port)`. Which targets
+count depends on where they are:
+
+- **inside the network** ([internal addresses](#d-004-periodic-beaconing)) every target counts,
+  answered or not. Few machines have a reason to visit many of their neighbours;
+- **outside it** a target counts only when *every* attempt at it was
+  [unanswered](#whether-anybody-answered-and-who-spoke-adr-043). Reaching servers that answer is what browsing is.
+
+From the targets that count, take the most hosts any one port was tried on and the most ports any
+one host was tried on. A source fires when it has at least `min_flows` flows to them and reaches
+either threshold. Both thresholds are inclusive.
 
 - `signal_strength = min(1, max(ports / distinct_ports, hosts / distinct_hosts) / 3)`: 0.33 at the
   threshold, 1.0 at three times it.
-- `confidence = 0.5 + 0.5 * unanswered / flows`: a scan that gets no replies is the textbook shape;
-  answered probes still count but are trusted less.
-- Evidence: `distinct_dest_ports`, `distinct_dest_hosts`, `distinct_targets`, `flows`,
-  `unanswered_flows`, both thresholds, the first 20 destination ports and 10 destination hosts,
-  `window_start`, `window_end`.
-- Samples: the first and last flow plus up to 18 evenly spaced flows.
+- `confidence = 0.5 + 0.5 * unanswered / flows`: a scan that gets nowhere is the textbook shape;
+  answered probes inside the network still count but are trusted less.
+- Evidence: `distinct_dest_ports` (on the host that was tried most), `distinct_dest_hosts` (on the
+  port that was tried most), `distinct_targets`, `flows` and `unanswered_flows` of the targets that
+  count, both thresholds, the 20 ports and the 10 hosts tried most, `window_start`, `window_end`.
+- Samples: the first and last of those flows plus up to 18 evenly spaced ones.
 
 **Guards and the hard negatives behind them.**
 
 | Guard | Hard negative that motivates it (fixture) |
 |---|---|
+| Outside the network, a server that answered once is no part of a scan | `negative/browsing-dozens-of-servers`: sixty web servers in ten minutes, two of them dead. Version 1 fires on it |
+| One port on many hosts, or many ports on one host; a pile of unrelated targets is neither | `negative/file-sharing-peers`: 180 peers, each on a port of its own, a third of them gone. Version 1 fires on it |
 | The unit is the distinct `(host, port)` target, never the connection: a source on a single target cannot fire however many flows it opens | `negative/backup-client-one-port`: 200 SSH connections to one host. A naive "many connections in a short window" rule flags it |
 | Both thresholds are absolute counts of distinct ports and hosts, not ratios of flows | `negative/lb-health-checks`: a load balancer probing 4 backends on 3 ports every two minutes; 60 flows, 12 targets, 4 hosts, 3 ports |
 | `min_flows` keeps a handful of unrelated connections from being weighed | `negative/service-discovery-within-threshold`: 8 hosts × 2 ports twice, 32 flows, well under both thresholds |
 | Only `flow` records count, and only per source: high-volume traffic to one service is one target | `negative/dns-client-bursts`: 300 DNS queries to the resolver |
+| A conversation that the sensor joined half-way is no attempt | twenty-five open connections to a database, the server of which speaks first, or ends them because nobody used them (`tests/detectors/test_port_scan.py`) |
+| A port agreed on inside an FTP login is no attempt, and one that stays shut was never agreed on | a camera that stores its pictures over FTP, each on a port of its own, not all of which the sensor labels (the same file) |
 
 **Positive cases.** `vertical-40-ports` (one host, 40 ports, no replies), `horizontal-30-hosts-445`
 (30 hosts, port 445, no replies), `mixed-with-noise` (25 hosts × 2 ports spread over eight minutes,
-buried in 60 answered web and DNS flows from three other workstations; only the scanner may alert).
-All three label `expected_min_severity: 3`, which is what the formula yields for base 3, default
-criticality and a signal of 0.56 to 0.67.
+buried in 60 answered web and DNS flows from three other workstations; only the scanner may alert)
+and `worm-leaving-the-network` (telnet on 90 outside addresses, a few of which answer or refuse).
+All label `expected_min_severity: 3`, which is what the formula yields for base 3, default
+criticality and a signal of 0.56 or more.
 
-**Known limitations (version 1).** A scan slower than the window (fewer than 20 flows in ten minutes, or fewer
-than 20 ports and fewer than 15 hosts) is not detected; a distributed scan from many sources is not detected
+**Known limitations (version 2).** A scan slower than the window (fewer than 20 flows in ten minutes, or fewer
+than 20 ports and fewer than 15 hosts) is not detected, and neither is one that tries 15 to 19 hosts once each;
+a distributed scan from many sources is not detected
 (each source is tallied alone); a scan that spoofs its source address is attributed to the spoofed address.
+A sweep of outside hosts that *all* answer looks like browsing and is not reported, and neither is malware
+that talks to dozens of living peers. A FIN, NULL, Xmas or ACK scan that comes from the port of a service, which
+some do to get past a firewall, is judged on the ports below 32768 alone.
+
+The other way round, some honest machines trip the rule:
+
+- **one whose work is to visit its neighbours:** monitoring, a backup server, a vulnerability scanner. Inside the
+  network a door counts whether it opens or not, and fifteen neighbours on one port in ten minutes are enough;
+- **one with many dead contacts:** a device whose list of time servers is out of date, a resolver whose name
+  servers are gone, a mail server with many dead recipients;
+- **every machine in use while the line to the outside is down,** because then no door opens. Leaving out a machine
+  that nobody answers would leave out worms: in 63 of the 68 alerts on a recorded one nothing outside had answered
+  it either;
+- **a device that stores many files over FTP with encryption,** because the sensor cannot read which ports were
+  agreed on.
+
 These are recorded rather than patched: each would need a different rule or a longer window and its own
 false-positive study.
 
 ## D-002 Auth-failure burst
 
 **Behaviour detected.** One source produces many authentication-failure indicators, and they come
-as a burst rather than a trickle.
+as a burst rather than a trickle. The source is whoever tried to log in. Most signatures of a failed
+login match the server's refusal, and version 1 took such an alert at its word and named the server:
+the machine that was being attacked
+([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
 
 | | |
 |---|---|
-| Rule id / version | `D-002` / 1 |
+| Rule id / version | `D-002` / 2 |
 | Base severity | 3 |
 | Window | 600 s |
-| Entity | `src_ip` (the source of the failures) |
+| Entity | `src_ip` (whoever tried to log in) |
 | Events considered | Suricata `alert` records whose signature or category contains one of the configured patterns, matched case-insensitively (`brute`, `login fail`, `authentication fail`, `auth fail`, `invalid user`, `failed password`, `password guess`, `privilege gain`). Suricata is the sensor of record for auth failures: AegisNet keeps no column for an HTTP status or an SSH outcome |
 | MITRE hint | T1110 Brute Force (informational only) |
 
@@ -182,7 +254,12 @@ as a burst rather than a trickle.
 | `burst_seconds` | 120 | the densest span of this length must hold all `failures` (1 to 3600) |
 | `signature_patterns` | the eight above | lower-cased substrings, 1 to 32 entries of at most 64 characters |
 
-**Algorithm.** Tally matching alerts per source in time order. A source fires when it has at least
+**Algorithm.** Tally matching alerts per source in time order. The source of an alert and its target
+are the record's own, except when the server's packet turned a login down: `"direction": "to_client"`, together
+with a category that says `unsuccessful` or a signature that matches one of the patterns. Then the two are
+[the other way round](#whether-anybody-answered-and-who-spoke-adr-043). A page that attacks a browser is the
+server's packet too, in the class "Attempted User Privilege Gain", and there the server is the source it seems to
+be. A source fires when it has at least
 `failures` indicators **and** the densest `burst_seconds` span among them holds at least
 `failures` (a two-pointer sweep over the sorted times).
 
@@ -203,15 +280,22 @@ as a burst rather than a trickle.
 | The count is absolute | `negative/fat-finger-three-then-success`: three failures, then a normal session; `negative/eight-failures-under-threshold`: a real burst, under the count |
 | Only alerts whose text reads like an auth failure count | `negative/unrelated-alerts-volume`: 100 informational alerts from one source |
 
-**Positive cases.** `ssh-brute-200-in-90s`, `http-login-failures-60`, `spray-two-services-with-noise`
+**Positive cases.** `ssh-brute-200-in-90s`, `http-login-failures-60`, `password-refused-by-a-camera`
+(30 refusals by a camera's web page, each of which names the camera as its source; version 1 blames
+the camera) and `spray-two-services-with-noise`
 (12 SSH and 12 RDP failures inside a minute from one source, among 70 unrelated records from other
 hosts; the targets are aggregated per source so a spray is one alert, not two). All label
 `expected_min_severity: 3`.
 
-**Known limitations (version 1).** The rule sees what Suricata's ruleset labels; a service whose
-failures produce no signature is invisible to it. A slow attack with more than about thirteen
-seconds between failures never bursts. Distributed attempts from many sources against one account are not
-correlated (each source is tallied alone).
+**Known limitations (version 2).** The rule sees what the sensor's signatures label; a service whose
+failures raise no alert is invisible to it, and a sensor without signatures gives it nothing to read.
+[`infra/sensor/aegisnet.rules`](../infra/sensor/aegisnet.rules) has signatures for failed logins over
+HTTP, FTP and Telnet and for repeated SSH sessions, and [`live-sensor.md`](live-sensor.md) installs them. Over
+HTTP they read the Basic method and no other: with Digest and NTLM a `401` is also a step of a login that
+succeeds, and a page with a form of its own answers as it likes.
+An alert that carries no `direction` is read from its own source and destination. A slow attack with more
+than about thirteen seconds between failures never bursts. Distributed attempts from many sources against
+one account are not correlated (each source is tallied alone).
 
 ## D-003 DNS anomaly or possible tunnelling
 
@@ -280,10 +364,12 @@ the resolver, which is correct for the entity but hides the origin behind it.
 
 **Behaviour detected.** One host contacts one outside destination at a machine's rhythm: the shape
 of a command-and-control check-in. Version 2 was written against recorded malware traffic, where
-version 1 recognised 1 of 34 labelled hours. Version 2 recognises 30 of those 34, and 55 of 212 hours
-in captures it was not designed on
-([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md),
-[measurements](evaluation.md#d-004-version-2-on-recorded-malware-2026-12-26)).
+version 1 recognised almost nothing
+([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)). Read by this
+project's own sensor, it names 23 of 54 infected computers it had never seen, and 3 of 18 clean ones
+([measurements](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)). A version 3 was
+written, judged on the same recordings and
+[not adopted](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md#d-004-version-3-tried-and-not-adopted).
 
 | | |
 |---|---|
@@ -322,7 +408,7 @@ a beacon when it passes one of three tests, tried in this order:
 | Pattern | Test | What produces it |
 |---|---|---|
 | `regular` | the gaps deviate by at most 15 % of their mean, or at least 80 % of them lie within 15 % of the median gap | a timer. The second form is for a timer that misses beats: a lost check-in moves the deviation a long way and the median not at all |
-| `regular_pairs` | the same for the time from each connection to the next but one, with the bound divided by √2. A pair counts as one beat | a check-in to a server that does not answer. The sensor closes the first attempt and files the retransmission as a second connection, so the gaps alternate |
+| `regular_pairs` | the same for the time from each connection to the next but one, with the bound divided by √2. A pair counts as one beat | a program that connects twice each time, so the gaps alternate. The rule was written on the records of Zeek, which also files the retransmission of an unanswered attempt as a second connection. Suricata does not |
 | `steady_rate` | at least six full five-minute slots, none empty, 20 or more connections in each on average, and counts that vary by at most 25 % | attempts separated by a mixture of timeouts. No gap repeats, but the stream never pauses and never speeds up |
 
 Beacons to neighbouring addresses on one port are one relationship, because cloud services answer
@@ -337,8 +423,8 @@ from several. The destination with the lowest jitter leads and up to three are l
   `window_start`, `window_end`. Samples: the first and last flow to the leading destination plus up
   to 18 evenly spaced ones; `event_count` covers every beaconing destination of the relationship.
 
-**One alert a day.** The alert keeps the evidence of the hour that raised it, and its `last_seen`
-moves forward while the beacon goes on. After an analyst closes its case as a false positive or as
+**One alert a day.** The alert shows the evidence of the hour that held the most connections, and its
+`last_seen` moves forward while the beacon goes on. After an analyst closes its case as a false positive or as
 benign, the relationship stays quiet for the rest of that UTC day; `BEACON_ALLOWED_DESTINATIONS` in
 `.env` settles it for good. After a closure as a true positive, later activity raises a new alert.
 
@@ -364,13 +450,20 @@ irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs
 **Known limitations (version 2).**
 
 - **Rhythm does not say who is on the other end.** A push service or a cloud keep-alive passes the
-  same tests as a command-and-control server. On four days of a network of household devices the
-  rule raised 10 to 12 alerts a day, all of them benign. Listing those services is the operator's
-  part.
+  same tests as a command-and-control server. On eight days of a network of household devices the
+  rule raises 14 to 19 alerts a day as a running system judges them, and 10 to 15 when every hour is
+  judged once and as a whole. All of them are benign. Listing those services is the operator's part.
+- **The severity says how clear the rhythm is, not who is at the other end.** Ordinary devices keep time
+  very well, so most of those benign alerts are of severity 5, like that of an infected device.
+- **Ten connections in an hour are the least it can judge.** In the five unseen recordings that say which
+  servers commanded the bots, 364 of the 479 hours of contact held fewer. Malware that rotates through many
+  servers is slow towards each of them.
 - A beacon slower than one connection per six minutes does not reach ten in every hour, and one slower
   than six minutes and forty seconds never does.
-- A cycle of more than two gaps is missed below the steady-stream rate. IoT-23 capture 8-1 repeats
-  four (7, 8, 17 and 48 seconds) for a day and is not recognised.
+- Three shapes of recorded malware are missed below the steady-stream rate: a program that sleeps for
+  a fixed time after each attempt *ends*, a timer with other connections to the same server in between,
+  and endless attempts at a dead server with no rhythm in them. Version 3 looked for all three. On unseen
+  malware that gained two hours in 479, and it cost five more false alarms in four days.
 - Command and control without a rhythm, such as the bot in capture 39-1 that moves between five
   IRC servers at no fixed interval, is not this rule's subject.
 - An attacker who varies the interval by more than 15 % at a low rate evades it, and so does one
@@ -427,7 +520,8 @@ sum reaches the threshold.
 `expected_min_severity: 3`.
 
 **Known limitations (version 1).** The baseline is per asset and per hour: an exfiltration
-spread evenly across a day at just under the hourly threshold is not seen; an asset with a
+spread evenly across a day at just under the hourly threshold is not seen; the bytes of a connection count
+in the hour in which it began, however long it stayed open, for the baseline as for the sum; an asset with a
 noisy history gets a wide threshold; a new asset is not judged until its baseline holds 24 sampled
 hours (by design); the job attributes traffic to assets by the inventory's networks, so an
 address outside every asset never gets a baseline.

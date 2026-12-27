@@ -6,7 +6,7 @@ const numbers = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 /** What the rule recognised. Alerts raised by version 1 of the rule carry no pattern. */
 const rhythms = new Map<unknown, string>([
   ["regular", "Evenly spaced connections"],
-  ["regular_pairs", "Evenly spaced pairs of connections, as when a server does not answer"],
+  ["regular_pairs", "Evenly spaced pairs of connections"],
   ["steady_rate", "A steady stream of connections with no fixed interval"],
 ]);
 

@@ -891,12 +891,16 @@ with in those seven hours, and no other.
   from one time server to the next. That is not corrected, and the rule's
   [known limitations](detection-rules.md#d-001-port-scan) say why.
 
+**Once more with the last version.** A third review asked for corrections after those seven hours. With them in place
+the same sensor heard fifteen names that a real FTP server refused before it had seen a password, 25 logins that it
+accepted, and a scan of 90 ports. The refused names were a case after 40 seconds and the scan after two and a half
+minutes. The logins were none.
+
 **What it does not say.** Recorded traffic is not a live network. The sensor heard no more than one house's worth of
 devices, on a card that had nothing else to do. That card missed 132 of 589,210 packets, all in one moment, and
 529 of the 517,593 recorded ones were never played, because they are larger than it can carry. All of it ran on
-one computer. The code also changed on the way: four of the five updates brought what the rehearsal itself and two
-reviews had asked for, and the corrections of a third review came after it. Whoever runs AegisNet on a network of
-their own will find what this could not.
+one computer. The code also changed on the way, because four of the five updates brought what the rehearsal itself
+and two reviews had asked for. Whoever runs AegisNet on a network of their own will find what this could not.
 
 ---
 

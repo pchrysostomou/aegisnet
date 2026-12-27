@@ -202,10 +202,10 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | Recordings of 54 infected computers that the rules had never seen | At least one rule names 26 of them, among them all twelve that scan for others. The other 28 go unnoticed |
 | Recordings of 18 clean computers, also never seen | Three are named by mistake |
 | Eight days of a house full of devices with nothing wrong | 14 to 19 alerts a day, all for services that the devices themselves call, until somebody lists those |
-| A rehearsal of a live network: for seven hours a sensor listened while recordings of that house and of an infected device were played back at their own pace, and other machines guessed passwords and scanned | The cases opened by themselves, for the infected device within four minutes of its first call and for the others within two. No record was lost while parts of the system were stopped |
+| A rehearsal of a live network: for seven hours a sensor listened while recordings of that house and of an infected device were played back at their own pace, and other machines guessed passwords and scanned | The cases opened by themselves, for the infected device within four minutes of its first call and for the others within three. No record was lost while parts of the system were stopped |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
-More than 2,600 tests need nothing but Python, 144 run against a real PostgreSQL, and a browser suite uses the
+More than 2,600 tests need nothing but Python, 145 run against a real PostgreSQL, and a browser suite uses the
 dashboard as an analyst would. On every change CI also starts the whole stack, uploads a port scan over HTTP and
 waits for the case that has to open by itself.
 

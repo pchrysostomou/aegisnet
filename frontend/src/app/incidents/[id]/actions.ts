@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api/client";
 import { addNote, changeStatus, generateBrief } from "@/lib/api/incidents";
 import { incidentStatus, isClosed } from "@/lib/api/schemas";
 import { text } from "@/lib/form";
-import { signInAgainIfEnded } from "@/lib/session-ended";
+import { hasEnded } from "@/lib/session-ended";
 
 import type { ActionState } from "./action-state";
 
@@ -14,10 +14,17 @@ import type { ActionState } from "./action-state";
  * it is checked against the shape the API will accept rather than passed on trust. */
 const CASE_ID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
+const ENDED =
+  "Your session has ended. Sign in again in another tab, then press the button here once more.";
+
 /** What the API said, when it is safe to repeat. A `409` is the workflow refusing a move and
  * its message is written for an analyst; anything else gets a generic line, because an API
- * error message is not a channel this app should widen (T-2.7). */
+ * error message is not a channel this app should widen (T-2.7).
+ *
+ * A session that has ended is said here as well. Everywhere else it leads to the sign-in page,
+ * and from here that would throw away the note somebody is writing. */
 function explain(error: unknown, fallback: string): string {
+  if (hasEnded(error)) return ENDED;
   if (error instanceof ApiError) {
     if (error.isConflict) return error.message;
     if (error.isForbidden) return "This account may not change a case.";
@@ -44,7 +51,6 @@ export async function moveStatus(_previous: ActionState, form: FormData): Promis
   try {
     await changeStatus(id, parsed.data, reason || null);
   } catch (error) {
-    signInAgainIfEnded(error, `/incidents/${id}`);
     return { error: explain(error, "The case could not be moved."), ok: false };
   }
   revalidatePath(`/incidents/${id}`);
@@ -62,7 +68,6 @@ export async function writeNote(_previous: ActionState, form: FormData): Promise
   try {
     await addNote(id, body);
   } catch (error) {
-    signInAgainIfEnded(error, `/incidents/${id}`);
     return { error: explain(error, "The note could not be saved."), ok: false };
   }
   revalidatePath(`/incidents/${id}`);
@@ -79,7 +84,6 @@ export async function requestBrief(_previous: ActionState, form: FormData): Prom
   try {
     await generateBrief(id);
   } catch (error) {
-    signInAgainIfEnded(error, `/incidents/${id}`);
     return { error: explain(error, "The brief could not be requested."), ok: false };
   }
   revalidatePath(`/incidents/${id}`);

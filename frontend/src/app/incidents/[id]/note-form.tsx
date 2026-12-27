@@ -1,16 +1,14 @@
 "use client";
 
-import { useActionState } from "react";
-
-import { idle } from "./action-state";
 import { writeNote } from "./actions";
+import { useCaseForm } from "./use-case-form";
 
 /** Notes are never edited or deleted, which is why the form says so before it is used rather
  * than after (ADR-024). */
 export function NoteForm({ id }: { id: string }) {
-  const [state, action, pending] = useActionState(writeNote, idle);
+  const { state, pending, form } = useCaseForm(writeNote);
   return (
-    <form action={action} className="note-form" aria-labelledby="note-heading">
+    <form {...form} className="note-form" aria-labelledby="note-heading">
       <h3 id="note-heading" className="control-heading">
         Write a note
       </h3>

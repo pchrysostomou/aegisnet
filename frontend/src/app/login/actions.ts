@@ -79,10 +79,10 @@ async function codeStep(form: FormData): Promise<SignInState | null> {
   return null;
 }
 
-export async function signIn(_previous: SignInState, form: FormData): Promise<SignInState> {
-  const unfinished =
-    text(form, "step") === "code" ? await codeStep(form) : await passwordStep(form);
-  if (unfinished) return unfinished;
+export async function signIn(previous: SignInState, form: FormData): Promise<SignInState> {
+  const code = text(form, "step") === "code";
+  const unfinished = code ? await codeStep(form) : await passwordStep(form);
+  if (unfinished) return { ...unfinished, email: code ? previous.email : text(form, "email") };
   redirect(safeNext(text(form, "next")));
 }
 

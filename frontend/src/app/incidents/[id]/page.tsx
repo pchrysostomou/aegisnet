@@ -127,7 +127,12 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
       </nav>
 
       {mayWrite ? (
-        <StatusControl id={incident.id} allowed={incident.allowed_transitions} />
+        // The key starts the form afresh when the case has moved, with its new list of moves.
+        <StatusControl
+          key={incident.status}
+          id={incident.id}
+          allowed={incident.allowed_transitions}
+        />
       ) : (
         <p className="notice">
           You are signed in as a viewer. Cases are read-only for this role.

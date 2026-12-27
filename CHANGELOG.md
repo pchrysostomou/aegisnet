@@ -100,7 +100,7 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 - An access token ends with its session, whether that ends by signing out, by a replayed refresh
   token or by a new password. It names the stored session it belongs to, so Redis is no longer asked
   who is signed in (ADR-042).
-- PostgreSQL that cannot be reached or whose disk is full, and a job that cannot be queued, answer `503`
+- PostgreSQL that cannot be reached, a disk that is full, and a job that cannot be queued answer `503`
   with `Retry-After` instead of `500`. The command line prints one line about it instead of a traceback.
 - The log line of an unexpected error names the lines of this package that it came through. It still
   leaves out the error's own text.
@@ -150,6 +150,12 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   at once, every one of them renewed the session by itself, and the API takes the second use of a
   refresh token for theft. The first request renews it for all of them now. An API that is
   restarting no longer signs anybody out either: the page says so and tries again.
+- A note that could not be saved was lost. The form was emptied whatever the answer was, and when there was
+  none, because the line was down or the session had ended, an error took the place of the page. What
+  somebody types on a case stays there until it is stored now, and a wrong password no longer costs the
+  address as well (ADR-042).
+- After a case had been moved, its form still offered the button that moves it, and the reason for a move
+  that was over. It starts afresh now.
 - With Redis stopped, every request of a signed-in user answered `500`, although the documents said
   that reads go on. They do now, and so do writing, renewing a session and signing out (ADR-042).
 - The first request after Redis was started again was refused, because it met a connection that the old

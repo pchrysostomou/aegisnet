@@ -56,6 +56,19 @@ map in memory is enough, because the dashboard is one process and nothing else h
 Only the API can say that a session is over, and it says so with a `401`. After any other failure the
 dashboard keeps the cookies and answers `503` with a page that tries again by itself.
 
+### What is typed on a case stays until it is stored
+
+A page can be read again, and a note that somebody has worked on for ten minutes cannot. React empties a
+form when its action is over, whatever the answer was. When there was no answer, because the line was
+down, the dashboard was restarting or the session had ended, Next replaced the whole page with an error.
+
+The three forms on a case are therefore sent by hand (`use-case-form.ts`). That empties nothing, and a
+request without an answer ends like one that was refused, with a sentence in the form that says so. A
+session that has ended is said there as well instead of leading to the sign-in page, because signing in
+again in another tab is enough. For that the proxy lets a form through to its action when the session is
+over. The API refuses an action like any other caller, and every form elsewhere then leads to the sign-in
+page.
+
 ### What cannot be reached is a `503`
 
 PostgreSQL that is stopped, starting or full, a connection that broke off in the middle of a
@@ -83,6 +96,8 @@ by module, number and function. It still leaves out the message, which may quote
   on the running stack, one service at a time, and `tests/integration/test_without_redis.py`,
   `tests/unit/test_engine.py` and `frontend/src/proxy.test.ts` hold it.
 - Positive: one place decides whether a session is over, so there is no list to keep in step.
+- Positive: `frontend/e2e/forms.spec.ts` takes the answer, the line and the session away from a form
+  in a real browser, and finds in it what was typed.
 - Negative: one more read per request. It follows the rows after the token's own, and those are the
   renewals since the token was issued, one or two.
 - Negative: whoever is signed in while this version is installed may be asked for the password once,

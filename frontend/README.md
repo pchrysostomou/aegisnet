@@ -46,7 +46,8 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
   inert, a viewer offered no control and refused by the API when the request is forged, keyboard
   operation, the queue at phone width, an alert traced to the records of both sensors, a brief generated
   and shown as the offline sample it is, one case exported twice to the same bytes, a tab left open past
-  its token, and an account taken from its first reset code through two-step sign-in and back.
+  its token, a note that is still in its box after everything that can go wrong with saving it, and an
+  account taken from its first reset code through two-step sign-in and back.
 
 ## Layout
 

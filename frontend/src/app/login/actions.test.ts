@@ -85,7 +85,11 @@ describe("signing in with a password alone", () => {
   it("says the same for a wrong password, an unknown account and a locked one (T-2.1)", async () => {
     refuse(401, "invalid_credentials");
     const state = await signIn(start, form(CREDENTIALS));
-    expect(state).toEqual({ step: "password", error: "Those credentials were not accepted." });
+    expect(state).toEqual({
+      step: "password",
+      error: "Those credentials were not accepted.",
+      email: CREDENTIALS.email,
+    });
     refuse(429, "rate_limited");
     expect((await signIn(start, form(CREDENTIALS))).error).toContain("Too many attempts");
     expect(jar.held.size).toBe(0);
@@ -101,7 +105,7 @@ describe("signing in with a second step", () => {
   }
 
   it("keeps the challenge in a cookie and signs nobody in yet", async () => {
-    expect(await givePassword()).toEqual({ step: "code", error: null });
+    expect(await givePassword()).toMatchObject({ step: "code", error: null });
     expect([...jar.held.keys()]).toEqual([CHALLENGE_COOKIE]);
   });
 
@@ -125,7 +129,8 @@ describe("signing in with a second step", () => {
   it("goes back to the password when the challenge is no longer good", async () => {
     const state = await givePassword();
     refuse(401, "challenge_expired");
-    expect((await signIn(state, code("123456"))).step).toBe("password");
+    const again = await signIn(state, code("123456"));
+    expect(again).toMatchObject({ step: "password", email: CREDENTIALS.email });
     expect(jar.held.size).toBe(0);
 
     vi.mocked(fetch).mockClear();

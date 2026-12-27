@@ -27,9 +27,9 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   `tools/measure_recordings.py` does the counting.
 - [`docs/live-sensor.md`](docs/live-sensor.md), for a network of your own: what to listen to, how to
   install Suricata, and how its log reaches AegisNet. `tools/send_events.py` hands over what the
-  sensor writes, once a minute, and waits while AegisNet is away. `infra/sensor/` has it as a
-  service, with an SSH tunnel for a sensor on another machine and signatures of failed logins for
-  D-002, because Suricata's package brings none.
+  sensor writes, once a minute, and loses no line when AegisNet is away, when it is restarted itself
+  or when the log is rotated. `infra/sensor/` has it as a service, with an SSH tunnel for a sensor on
+  another machine and signatures of failed logins for D-002, because Suricata's package brings none.
 - `BEACON_ALLOWED_DESTINATIONS`: addresses and networks that machines contact on a timer for good
   reason, which D-004 passes over. A typo or a network wider than /8 (/16 for IPv6) stops the
   start-up.

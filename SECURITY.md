@@ -292,8 +292,8 @@ The [guide](docs/live-sensor.md) has you install Suricata from your distribution
 machine reads one log and talks to one address:
 
 - `tools/send_events.py` runs as a systemd service under a user that exists only while it runs, with no
-  capability and no way to write to the disk. It ignores proxies, does not follow redirects, and refuses to send
-  its token unencrypted to anything but the machine itself.
+  capability. The one thing that it may write is its place in the log. It ignores proxies, does not follow
+  redirects, and refuses to send its token unencrypted to anything but the machine itself.
 - The token is in `/etc/aegisnet-sender.env`, which only root can read. Whoever takes it can add events and
   nothing else, and `make revoke-service-token` ends it.
 - AegisNet's port stays on `127.0.0.1`. A sensor on another machine reaches it through SSH, with a key that the

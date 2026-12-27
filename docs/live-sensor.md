@@ -120,18 +120,20 @@ of the clock.
 
 ## 6. Good to know
 
-- **AegisNet may be away.** The sender keeps its place in the file and goes on when AegisNet answers again.
-  Files of whole days that began and ended meanwhile have to be sent by hand:
+- **AegisNet may be away, and so may the sender.** It writes down in `/var/lib/aegisnet-sender` how far it got and
+  goes on from there, through every file that Suricata's rotation put away in the meantime. That keeps them for two
+  weeks.
+- **Older days can be sent by hand.** AegisNet skips what it already has, so sending a file twice does no harm.
 
   ```bash
-  zcat /var/log/suricata/eve.json.2.gz > day.json
-  sudo sh -c 'set -a; . /etc/aegisnet-sender.env; aegisnet-sender day.json --label "$(hostname)" --once'
+  sudo sh -c 'set -a; . /etc/aegisnet-sender.env; aegisnet-sender /var/log/suricata/eve.json.2.gz --label "$(hostname)" --once'
   ```
 
-- **The sender may be restarted.** It sends the current file again from the beginning, and AegisNet skips what it
-  already has. The same goes for a file sent twice by hand.
 - **The token runs out after 90 days.** The sender then says `AegisNet answered 401`. Make a new one, put it into
-  `/etc/aegisnet-sender.env` and run `sudo systemctl restart aegisnet-sender`.
+  `/etc/aegisnet-sender.env` and run `sudo systemctl restart aegisnet-sender`. What was seen in between is sent then.
+- **If somebody else had the sensor in their hands,** take its rights away on the machine where AegisNet runs:
+  `make service-tokens` shows the number of its token, `make revoke-service-token ID=<number>` ends it, and the tunnel
+  ends with its line in `~/.ssh/authorized_keys`.
 - **It takes space.** Twenty devices wrote about 125,000 records a day: 75 MB of log, of which Suricata's own
   rotation keeps two weeks compressed, and 180 MB in the database. `RETENTION_ENABLED=true` in `.env` deletes
   events after 90 days, every night. Without it nothing is ever deleted.

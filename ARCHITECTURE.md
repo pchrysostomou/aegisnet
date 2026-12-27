@@ -173,9 +173,9 @@ sequenceDiagram
     W->>P: alerts, then the cases they belong to
 ```
 
-On a live network the sensor's side is `tools/send_events.py`. It reads the log that Suricata is writing, hands
-over what is new once a minute, and keeps its place while the API is away
-([guide](docs/live-sensor.md)).
+On a live network the sensor's side is `tools/send_events.py`. It reads the log that Suricata is writing and hands
+over what is new once a minute. It moves on only after a `202`, and writes down how far it got, so neither a restart
+nor a rotated log costs a line ([guide](docs/live-sensor.md)).
 
 After the `202` the file in the spool is the only copy, so it stays there until the whole sequence is done. An
 upload whose job was lost, or whose import lost the database, is therefore still there, and every five minutes

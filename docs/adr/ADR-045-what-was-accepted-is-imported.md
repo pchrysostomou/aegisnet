@@ -22,6 +22,10 @@ nothing:
 
 Neither needs an accident. An update replaces the containers, and a machine is restarted now and then.
 
+The sender had a gap of the same kind on its side. It kept its place in the open file and nowhere else. When it was
+restarted after the log had been rotated, or when the log was rotated more than once while AegisNet was away, it
+went on with the current file, and the end of the older ones was never sent.
+
 The same review found the sweep after an import doing too much. It covered everything between the first and
 the last hour of a file. A connection is filed under its beginning and written down at its end, so one
 minute of a live log can hold a connection that was opened thirty days ago, and that minute queued thirty
@@ -45,9 +49,13 @@ sweeps of a day each.
 6. **The file is on the disk, and not only in the machine's memory, before the answer is given.**
 7. **Only the hours in which something happened are swept,** neighbours joined into sweeps of at most a day.
    A file whose lines are scattered over more than a hundred separate stretches is swept by whole days.
+8. **The sender writes down its place after every `202`,** in a file of its own. It knows a log by its first line,
+   because rotation changes the name, and compression the file. After a restart it finds its log again wherever it is
+   now, sends the rest of it, and then every newer one in order.
 
 `backend/tests/db/test_accepted_uploads.py` ends the connection of a running import in a real PostgreSQL and
-compares the batch with one that was never disturbed.
+compares the batch with one that was never disturbed. `backend/tests/unit/test_send_events.py` writes, rotates,
+compresses, looks and restarts in eighty random orders, and what arrives has to be what was written.
 
 ## Consequences
 
@@ -59,6 +67,8 @@ compares the batch with one that was never disturbed.
   can ask again.
 - An upload that waits is in the volume `ingest_spool` and nowhere else. `make backup` copies what has been
   imported, and `make down` deletes both volumes.
+- A log that logrotate copies and then empties (`copytruncate`) loses what is written between the two steps. No
+  reader can bring that back, so the guide has logrotate begin a new file instead.
 - No migration is needed.
 
 ## Alternatives

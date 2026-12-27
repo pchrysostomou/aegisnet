@@ -210,7 +210,7 @@ review and nowhere else. The current answer is §6 of the threat model, which th
   thresholds of the rules are constants and not settings (R-12), nothing sends a public address (T-3.2),
   and the application's role may delete from one table (T-5.3).
 - **2026-12-27, a sensor on a network of one's own** (ADR-043). The repository now has things that run
-  outside the stack: a sender, two systemd services and six signatures. **T-1.11** is new and is about the
+  outside the stack: a sender, two systemd services and signatures of failed logins. **T-1.11** is new and is about the
   machine they run on. Trying the guide against an OpenSSH server showed that the line it gave for the
   tunnel's key still let that key run commands, and open ports on AegisNet's machine; the line has a forced
   command and a `permitlisten` now, and a test holds the guide to it. **R-6** used to be about timestamps

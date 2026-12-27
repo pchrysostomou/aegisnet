@@ -30,7 +30,7 @@ trackers for each phase, and the decisions made along the way. What was measured
 | The incident queue on small screens, and navigation within a case | v2.1.1 | [`CHANGELOG.md`](../CHANGELOG.md) |
 | D-004 rebuilt on recorded malware, and cases that open by themselves after every sweep the worker runs | v2.2.0 | [ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) |
 | The rules judged on 115 published recordings that our own sensor read, and D-001 and D-002 corrected | v2.2.0 | [ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) · [Evaluation](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27) |
-| What it takes to watch a network of your own: a guide, a sender, two services and six signatures | v2.2.0 | [Guide](live-sensor.md) |
+| What it takes to watch a network of your own: a guide, a sender, two services and signatures of failed logins | v2.2.0 | [Guide](live-sensor.md) |
 | Two-step sign-in with recovery codes, an account page, and password resets | v2.2.0 | [ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md) · [`SECURITY.md`](../SECURITY.md#authentication) |
 | Briefs that are read sentence by sentence before they are shown, with the evidence and its reading apart | v2.2.0 | [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) |
 | Sessions that end where they are stored, and an outage that says so instead of signing people out | v2.2.0 | [ADR-042](adr/ADR-042-a-session-ends-where-it-is-stored.md) |

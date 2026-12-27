@@ -234,9 +234,20 @@ had shown, and each was tried with real packets and both versions of Suricata th
 - **The signatures for HTTP counted logins that succeed,** because with Digest and NTLM a `401` is one step
   of them. They read the Basic method only.
 
+A second review, a day's work later, found two more:
+
+- **D-001 counted a service that says goodbye.** With one empty packet a server gives up a connection that nobody
+  has used for hours, and with another it asks whether the client is still there. Both look like the probe of an
+  ACK scan, and a server with twenty-five clients that had gone home was a scanner. An empty packet from a port
+  below 32768 to one from there up is no attempt now: only clients have such a port, and nothing listens there.
+- **The signature for FTP counted logins that succeed.** FileZilla asks for encryption twice before every login,
+  and a server that has none answers with 530, the number of a wrong password. The signature counts that answer
+  only after a password was sent.
+
 The recordings can no longer judge a rule, and they were not asked to. They were asked whether these corrections
-change what is published above. They do not: over the 7.4 million connections of the 99 recordings that D-001 is
-scored on, 40,959 of them joined half-way, each of its 432 alerts is the same, evidence included.
+change what is published above. They do not. In the 7.4 million connections of the 99 recordings that D-001 is
+scored on, 40,959 were joined half-way and 210 more are such a last word, and each of the 432 alerts is the same,
+evidence included.
 
 ## Consequences
 

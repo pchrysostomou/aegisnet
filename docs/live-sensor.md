@@ -77,6 +77,14 @@ same line and with a space between:
 restrict,port-forwarding,permitopen="127.0.0.1:8000",permitlisten="127.0.0.1:1",command="/usr/sbin/nologin"
 ```
 
+One thing cannot be said there: that the key may not put a socket of its own among your files. Switch that off for
+the whole machine:
+
+```bash
+echo 'AllowStreamLocalForwarding no' | sudo tee /etc/ssh/sshd_config.d/aegisnet.conf
+sudo systemctl restart ssh
+```
+
 Whoever takes the sensor over then finds a key that reaches AegisNet's port, and opens no shell, no file and no
 other port.
 

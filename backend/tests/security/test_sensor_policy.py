@@ -27,7 +27,7 @@ def settings(unit: str) -> set[str]:
 def test_a_signature_only_ever_reports() -> None:
     sids = [int(sid) for line in SIGNATURES for sid in re.findall(r"\bsid:(\d+);", line)]
 
-    assert len(SIGNATURES) == len(sids) == len(set(sids)) == 6
+    assert len(SIGNATURES) == len(sids) == len(set(sids)) == 7
     assert all(line.startswith("alert ") for line in SIGNATURES)
     assert all(9_200_001 <= sid <= 9_200_099 for sid in sids), "the range the file claims"
 
@@ -52,6 +52,18 @@ def test_over_http_only_a_password_that_was_sent_and_refused_counts() -> None:
     assert 'flowbits:isset,aegisnet.password; http.stat_code; content:"401"' in counted
 
 
+def test_over_ftp_only_a_password_that_was_sent_and_refused_counts() -> None:
+    """A server without encryption answers 530 to a program that asks for it, too. FileZilla asks
+    twice before every login, and somebody who knew the password would be named."""
+    noted, counted = [line for line in SIGNATURES if "aegisnet.ftp" in line]
+
+    assert noted.startswith("alert tcp-pkt any any -> any 21 ")
+    assert 'content:"PASS "; nocase; flowbits:set,aegisnet.ftp; flowbits:noalert;' in noted
+    assert counted.startswith("alert tcp-pkt any 21 -> any any ")
+    assert 'flowbits:isset,aegisnet.ftp; content:"530"; startswith;' in counted
+    assert "flowbits:unset,aegisnet.ftp;" in counted, "one alert for one password"
+
+
 def test_the_sender_has_no_privileges_to_lose() -> None:
     assert settings("aegisnet-sender.service") >= {
         "DynamicUser=yes",
@@ -65,7 +77,8 @@ def test_the_sender_has_no_privileges_to_lose() -> None:
 
 def test_the_guide_leaves_the_tunnel_s_key_one_port_and_no_shell() -> None:
     """``restrict`` alone still lets the key run commands, and ``port-forwarding`` lets it open
-    ports on AegisNet's machine. Each option here was tried against an OpenSSH server."""
+    ports on AegisNet's machine, and Unix sockets, which only the server's own setting forbids.
+    Each option here was tried against an OpenSSH server."""
     guide = (REPO_ROOT / "docs" / "live-sensor.md").read_text(encoding="utf-8")
     [options] = re.findall(r"^restrict,.*$", guide, re.M)
 
@@ -76,6 +89,7 @@ def test_the_guide_leaves_the_tunnel_s_key_one_port_and_no_shell() -> None:
         'permitlisten="127.0.0.1:1"',
         'command="/usr/sbin/nologin"',
     ]
+    assert "\necho 'AllowStreamLocalForwarding no' | sudo tee /etc/ssh/sshd_config.d/" in guide
 
 
 def test_the_tunnel_opens_no_port_to_the_network() -> None:

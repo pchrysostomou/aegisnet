@@ -171,6 +171,10 @@ sequenceDiagram
     W->>P: alerts, then the cases they belong to
 ```
 
+On a live network the sensor's side is `tools/send_events.py`. It reads the log that Suricata is writing, hands
+over what is new once a minute, and keeps its place while the API is away
+([guide](docs/live-sensor.md)).
+
 A job carries ids and never the data itself. With `mode=sync` the API does steps 6 to 8 itself, for at
 most 1,000 lines, and answers with the finished batch. An administrator can also import a registered dataset
 by its id: `POST /api/v1/ingest/import` accepts no path.
@@ -338,7 +342,7 @@ what was given up:
 |---|---|
 | Reading logs | [013](docs/adr/ADR-013-event-hash-payload-and-event-type-triage.md) what identifies an event · [014](docs/adr/ADR-014-ingest-entrypoints-ports-and-worker-layer.md) the ways in and the worker · [022](docs/adr/ADR-022-event-time-and-dns-direction.md) when an event happened |
 | Assets and events | [015](docs/adr/ADR-015-asset-inventory-and-event-reads.md) the inventory and bounded reads |
-| Detection | [017](docs/adr/ADR-017-detector-interface-and-labelled-fixtures.md) what a rule may see · [018](docs/adr/ADR-018-detection-sweep-alert-storage-and-failure-isolation.md) the sweep · [019](docs/adr/ADR-019-baselines-precomputed-and-address-keyed.md) baselines · [020](docs/adr/ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md) the schedule · [039](docs/adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) beaconing, rebuilt on real malware |
+| Detection | [017](docs/adr/ADR-017-detector-interface-and-labelled-fixtures.md) what a rule may see · [018](docs/adr/ADR-018-detection-sweep-alert-storage-and-failure-isolation.md) the sweep · [019](docs/adr/ADR-019-baselines-precomputed-and-address-keyed.md) baselines · [020](docs/adr/ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md) the schedule · [039](docs/adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) beaconing, rebuilt on real malware · [043](docs/adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) how the rules are judged |
 | Cases | [023](docs/adr/ADR-023-correlation-and-incidents.md) what makes two alerts one case · [024](docs/adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md) the workflow · [025](docs/adr/ADR-025-the-scenario-is-data-and-correlation-is-scored-pairwise.md) how the grouping is scored · [032](docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md) the export |
 | Sign-in and permissions | [016](docs/adr/ADR-016-authentication-rbac-audit-and-rate-limits.md) roles, audit and limits · [026](docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md) the dashboard holds the session · [040](docs/adr/ADR-040-a-second-step-the-database-cannot-give-away.md) the second step · [042](docs/adr/ADR-042-a-session-ends-where-it-is-stored.md) where a session ends |
 | The dashboard | [027](docs/adr/ADR-027-markdown-is-parsed-into-elements-never-into-html.md) Markdown without HTML · [028](docs/adr/ADR-028-a-browser-suite-for-what-the-other-tests-cannot-see.md) the browser suite |
@@ -380,7 +384,9 @@ because the second step of signing in is derived from the `SECRET_KEY` in it.
 **The lab is a separate stack.** The Suricata sensor lives in `infra/lab/docker-compose.lab.yml`, behind the
 `lab` profile, on a network of its own that has no way out. `docker compose up` never starts it, and it is
 the only place where a capability is added back: `NET_RAW`, on the sensor alone, because nothing can open a
-packet socket without it ([runbook](infra/lab/README.md)).
+packet socket without it ([runbook](infra/lab/README.md)). A sensor for a real network belongs to neither stack.
+It is Suricata's own package on a machine that can hear the network, and `infra/sensor/` has the services and
+signatures that go with it.
 
 ## 7. When a part fails
 

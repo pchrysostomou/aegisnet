@@ -1,18 +1,19 @@
 # ADR-043 — The rules are judged on what their own sensor sees
 
-- Status: proposed. The rules, the recordings and the conditions below were fixed first; the results
-  follow in a later commit
+- Status: accepted. D-001 version 2 replaced version 1 and D-002 version 2 replaced version 1. Version 3
+  of D-004 failed its conditions, and version 2 stays
 - Date: 2026-12-27
 - Amends [ADR-017](ADR-017-detector-interface-and-labelled-fixtures.md) (what a detection window
-  carries), [ADR-022](ADR-022-event-time-and-dns-direction.md) (what is read from a flow
-  record) and [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (the tests
-  of D-004, and how it was measured)
+  carries), [ADR-022](ADR-022-event-time-and-dns-direction.md) (what is read from a sensor's
+  record) and [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (how D-004 is
+  measured)
 
 ## Context
 
 Version 2.2.0 was going to be published with a plain statement about its limits: on malware the
 project had never seen, D-004 recognised 55 of 212 hours of contact with a command-and-control
-server. Trying to improve on that number showed that it did not describe this project.
+server. Trying to improve on that number showed three things that were wrong, and the number itself was
+one of them.
 
 **It was measured on another sensor's records.** The IoT-23 dataset publishes connection logs made by
 Zeek, and ADR-039 was designed and scored on them. AegisNet runs its rules on Suricata's records only.
@@ -23,10 +24,17 @@ The same packets, read by the sensor this project ships, give different records:
   Zeek's bookkeeping. A device that calls a dead server through our sensor simply keeps its timer.
 - Capture 8-1, the largest miss of the published table with 0 of 48 hours, is a plain timer in
   Suricata's records. The same rule recognises 48 of 48.
+- Of the 14 captures behind that statement, read by our own sensor, the same unchanged rule recognises
+  94 of 212 hours.
 
 **D-001 had never met an ordinary computer.** It counted every server and every port that a machine
 reached. A web page reaches dozens. On three clean computers recorded for four hours it raised 25
 alerts. The labelled cases had not shown it, because nobody had written down what browsing looks like.
+
+**D-002 accused the victim.** Most signatures of a failed login match the server's refusal, and
+Suricata writes an alert down from the side of the packet that raised it. The source of such a record is
+the server. The rule took it at its word. It did so in the project's own lab capture as well, where a
+test recorded "the target answered the failures" and nobody asked what an analyst would make of it.
 
 ## Decision
 
@@ -41,13 +49,13 @@ from whoever published the recording. The Zeek logs of a dataset are no longer u
 
 Suricata writes down which TCP flags it saw in each direction. A `SYN` that got nothing back met
 silence, a `SYN` that got a reset was refused, and anything that got a `SYN` back was answered, however
-small it was. The two rules below rest on that distinction. It could not be made from sizes or packet
+small it was. D-001 rests on that distinction now. It could not be made from sizes or packet
 counts. Windows tries a refused connection three times, so a refusal can be three packets and 180 bytes
 back, and 555 of the 3,934 answered connections of one clean computer are lighter than that.
 
-These flags and the end of a flow are not columns. The window loader reads the three values out of the
-stored record. That needs no migration, and events imported by an earlier version answer as well as new
-ones. Nothing else of the payload is loaded, as before.
+These flags are not columns, and neither is the direction of an alert, which D-002 needs. The window
+loader reads the three values out of the stored record. That needs no migration, and events imported by an
+earlier version answer as well as new ones. Nothing else of the payload is loaded, as before.
 
 ### D-001 version 2: a scan is told by the doors that stay shut
 
@@ -57,27 +65,40 @@ attempt at it was answered, because reaching servers that answer is what browsin
 asks for the shape of a scan, one port on many hosts or many ports on one, instead of adding unrelated
 ports and hosts together. The thresholds did not change.
 
-### D-004 version 3: a timer, or a door that never opens
+### D-002 version 2: whoever tried to log in
 
-Two tests of version 2 are gone. `regular_pairs` and `steady_rate` described how another sensor files
-a retransmission. On the design recordings version 3 finds every hour that either of them found, for a
-reason that is true of the malware, and 52 hours more. In their place:
+An alert record that says `"direction": "to_client"` was raised by the server's packet, so whoever tried to
+log in is its destination, and the target is its source. The count, the burst and the thresholds are as
+they were: the rule fires when it fired before and names the other machine. That is a correction and not a
+trade, so it was not put to the conditions below. An alert that says nothing about its direction is read
+as before.
+
+Suricata's package brings no signatures, and without them D-002 has nothing to read.
+[`infra/sensor/aegisnet.rules`](../../infra/sensor/aegisnet.rules) has six, for failed logins over HTTP, FTP
+and Telnet and for repeated SSH sessions.
+
+### D-004 version 3, tried and not adopted
+
+`regular_pairs` and `steady_rate`, two of the three tests of version 2, describe how another sensor files a
+retransmission. Version 3 dropped them and had three others, each taken from a recording of the design set:
 
 - **`regular_pauses`.** Some malware sleeps for a fixed time once a connection is *over*. The bot of
   capture 49-1 always waits 15 seconds, its lost packets make attempts last up to 15 more, and its
   starts keep no time at all.
-- **`regular_among_others`.** The bot of CTU-13 scenario 54 asks for work every 300 seconds and
+- **`regular_among_others`.** The bot of recording Botnet-54 (CTU-13 scenario 13) asks for work every 300 seconds and
   connects again half a minute later to report. The gaps between neighbouring connections never agree,
   and the timer is perfect.
 - **`unanswered`.** Malware outlives its servers. A host that has tried the same dead or refusing
   address in three different five-minute slots, fifteen times or more, is doing what no person does.
 
-[`docs/detection-rules.md`](../detection-rules.md) has the full specification of both rules.
+On the design recordings it found every hour that version 2 found and 52 more. On the held-out ones it
+found two more, and its third condition failed. The code is in commit `ffc5ae7` for anybody who wants to
+repeat the measurement or start from it.
 
 ### The recordings that judge the rules were set aside first
 
-Which recordings were used to design the rules and which were held back was decided before either was
-opened. Of the thirteen CTU-13 scenarios the design got five of the eight that their authors set aside
+Which recordings were used to design the rules and which were held back was decided before any of those held
+back was opened. Of the thirteen CTU-13 scenarios the design got five of the eight that their authors set aside
 for training, and the test got all five of theirs. The infected Windows machines were drawn by lot from
 the numbered experiments of the same laboratory: 60 of them, 20 for the design and 40 for the test.
 
@@ -143,3 +164,60 @@ Version 3 of D-004 replaces version 2 only if, on the held-out recordings,
 
 Each rule is scored once. If a condition is not met the earlier version stays, and the numbers are
 published either way.
+
+### What the held-out recordings said
+
+The rules, the list of recordings, the tool and the conditions above were pushed in commits `3bbe4e6` and
+`ee32077`. The first run stopped before it printed anything, because one recording has an hour with more
+events than a sweep may load. The tool was changed to leave such an hour out, as a sweep does (`ffc5ae7`),
+and both versions were then scored, once.
+
+| | D-001 v1, D-004 v2 | D-001 v2, D-004 v3 | Shipped: D-001 v2, D-004 v2 |
+|---|---:|---:|---:|
+| Infected computers named by any rule, of 54 | 33 | 27 | **26** |
+| by D-004 | 23 | 23 | 23 |
+| by D-001 | 27 | 18 | 18 |
+| by D-003 | 2 | 2 | 2 |
+| The twelve bots that scan, named by D-001 | 12 | 12 | 12 |
+| Clean computers named by any rule, of 18 | 14 | 3 | **3** |
+| by D-001 | 14 | 0 | 0 |
+| by D-004 | 3 | 3 | 3 |
+| Alerts on the clean computers in 59 hours | 193 | 16 | 13 |
+| Alerts on the household network in four days | 175 | 52 | 47 |
+| by D-001 | 128 | 0 | 0 |
+| by D-004 | 47 | 52 | 47 |
+| Hours of contact recognised, of 479 | 49 | 51 | 49 |
+| from servers new to the design, of 133 | 44 | 44 | 44 |
+
+**D-001 version 2 is adopted.** It met all three conditions: no clean computer named instead of fourteen,
+no alert on the household network instead of 128, and none of the twelve scanning bots lost.
+
+**D-004 version 3 is not.** It met four conditions of five. It recognised two more hours, named as many
+infected and as many clean computers, and raised 52 alerts on the household network where version 2 raised
+47. The third condition says no more. It was not made softer afterwards, and there was no second attempt
+on the same recordings.
+
+Seven infected computers are named by no rule any more. None of them scanned: in no ten minutes did any of
+them try more than nine addresses on one port without an answer, and the rule needs fifteen. What version 1
+had counted was the servers that answered them. It named fourteen of eighteen clean computers for the same
+reason, so being named had said nothing.
+
+[The evaluation](../evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27) has the tables by
+recording and the commands.
+
+## Consequences
+
+- Somebody who browses the web is no longer a scanner. On the household network the rules raise about
+  twelve alerts a day instead of 44, all of them D-004's, all of them the timers of ordinary devices.
+- Malware that talks to dozens of living servers is not D-001's business any more. When its rhythm does not
+  give it away either, no rule names it. In all, 28 of the 54 infected computers go unnamed. Ten of the 26
+  that are named are the bots of one recording; without that recording it is 16 of 44.
+- The case of a password burst names the attacker, so its severity follows the attacker's machine, and the
+  targets are in the evidence.
+- The held-out recordings have been opened. They can no longer judge anything, and the next version of a rule
+  needs recordings that nobody here has looked at.
+- Judging a rule now takes the packets of 115 recordings, which are not redistributed here.
+  `tools/recordings.csv` says where each one is. It gives the checksum of all but ten large captures of the
+  design set, of which only the packets to and from the labelled servers were ever stored.
+- The published "55 of 212 hours" is still true of Zeek's logs, and is no longer quoted as what this project
+  does.

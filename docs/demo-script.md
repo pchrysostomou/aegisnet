@@ -20,7 +20,7 @@ Quickstart says why, and [the transcript](fresh-clone-transcript.txt) what happe
 > It is a lab project, tried on synthetic data, on traffic from its own lab and on public captures.
 > **It makes no claim about detection accuracy on a live network** — `docs/evaluation.md` §8 says
 > exactly what the numbers are, and §9 what a real sensor's output broke the first time it met one
-> and how much recorded malware D-004 misses.
+> and how many infected computers the rules miss.
 
 ## 0:20 — One command builds the story
 

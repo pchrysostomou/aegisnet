@@ -6,13 +6,14 @@ How AegisNet is measured, what came out, and what the numbers do not say.
 |---|---|---|
 | [§8](#8-results) | whether the five rules and the correlation do what their specifications say | labelled cases and a scenario written in this repository |
 | [§9](#9-t3--what-the-isolated-lab-found-2026-09-05) | whether real sensor output moves through the system as generated output does | a capture of the isolated lab |
-| [§9](#independent-benign-capture-2026-11-29), later sections | how often the rules fire on benign traffic, and how much real command-and-control contact D-004 recognises | published captures of household devices and of malware |
+| [§9](#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27), last sections | how many infected computers the rules name, how many clean ones they accuse, and how many alerts a house costs | 115 published recordings, read by the project's own sensor |
+| [§9](#a-rehearsal-of-a-live-network-2026-12-27) | whether the whole system works by itself on traffic that arrives live | a sensor that listens to recorded traffic, played back at its own pace |
 | [§10](#10-rate-limits-under-concurrency-2026-09-06) | whether the rate limits hold when a whole budget is fired at once | a running stack |
 | [§11](#11-steered-and-honest-ai-answers-2026-12-26) | what the filter on AI answers lets through, and what honest text it costs | stand-in texts by language models |
 
-**What none of it says.** Rules D-001, D-002, D-003 and D-005 have never met a real attack. No rule has run on
-a live network. No brief by the real model has been scored, because no request has been sent to it. AegisNet
-makes no claim about any of the three.
+**What none of it says.** D-002 and D-005 have never met a real attack. Nobody has run AegisNet on a network of
+their own and written down what came of it. No brief by the real model has been scored, because no request has
+been sent to it. AegisNet makes no claim about any of the three.
 
 §8 is written by `make eval` and a test pins it to what the harness produces. §9 to §11 are dated records of
 what was done, with what is needed to do it again.
@@ -305,7 +306,10 @@ are below, both are fixed (ADR-022), and the section ends with the same capture 
   and 0 stored.
 - **D-001 found the sweep** (`203.0.113.20`, 43 distinct ports, severity 3) and **D-002 found
   the authentication burst** (12 failures inside a 120-second span, confidence 1.0). Neither
-  shape was tuned to a threshold.
+  shape was tuned to a threshold. D-002 named the wrong machine, though: the alerts are raised by the
+  target's refusals, and version 1 took their source for the attacker. Version 2 names
+  `203.0.113.20`, which made the attempts
+  ([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
 
 ### A flow record is stamped when it is emitted, not when it happened (L-F1)
 
@@ -452,7 +456,8 @@ We expanded every group with the keyboard, compared every alert link to the IDs 
 ### Independent D-004 threshold comparison
 
 *Measured on 2026-11-29 with version 1 of the rule, which version 2 has since replaced
-([below](#d-004-version-2-on-recorded-malware-2026-12-26)).*
+([below](#d-004-version-2-on-recorded-malware-2026-12-26)), and on the logs of Zeek, which is not the sensor
+whose records the rules read ([further below](#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)).*
 
 We compared the shipped minimum of 10 connections with a candidate minimum of 20. We fixed that single change, the capture intervals and the acceptance criteria before scoring either holdout. Adoption required fewer benign alerts, at least one baseline hit on independently labelled heartbeat activity, preservation of every such hit, and passing all seven existing D-004 regression cases.
 
@@ -486,6 +491,11 @@ uv run --project backend --frozen python tools/compare_beacon_rules.py iot23 < c
 | IoT-23 36-1 labelled connection log | `cec2d4d3736a025694b0b272498ca9b672fd8d37d76e290b93c810e4df73dc63` |
 
 ### D-004 version 2 on recorded malware, 2026-12-26
+
+*The malware half of this section was measured on Zeek's logs. Read by this project's own sensor, the same
+rule recognises 94 of the 212 hours and not 55, for reasons that
+[a later section](#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27) explains. The benign half was
+measured on Suricata's records and stands.*
 
 The comparison above left version 1 recognising 1 of 34 hours of real command-and-control contact.
 Version 2 was designed on those three captures and then judged on captures the project had never
@@ -571,8 +581,8 @@ and 89 % of its check-ins in the held-out captures were unanswered or refused. Z
 stand in for Suricata's flow records. It says nothing about malware on laptops or servers, about an
 attacker who hides the rhythm, or about any rule other than D-004.
 
-**Reproduce it** from the repository root with the original files. The first command prints the
-benign row of one day, the second one malware row.
+**Reproduce it** from the root of a checkout of `aa5eb90`, the last commit with this tool, and the original
+files. The first command prints the benign row of one day, the second one malware row.
 
 ```sh
 uv run --project backend --frozen python tools/compare_beacon_rules.py benign \
@@ -613,6 +623,181 @@ The device captures are from the
 captures from the
 [Stratosphere Laboratory's IoT-23 dataset](https://www.stratosphereips.org/datasets-iot23). Neither
 is redistributed here.
+
+### The rules on recordings read by our own sensor, 2026-12-27
+
+Everything above about real malware was measured on the connection logs that Zeek had made of it. AegisNet
+runs its rules on Suricata's records only, and the two do not agree on what a connection is: Zeek files an
+unanswered attempt and its retransmissions as three or four, Suricata as one. This section starts from the
+packets. Every recording was read by Suricata 8.0.6 with the lab's configuration, and the rules saw what a
+sweep would have shown them. [ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)
+has the reasons, the definitions and the conditions that a new version had to meet.
+
+**The number we used to quote.** The fourteen captures behind "55 of 212 hours", read by our own sensor and
+judged by the same unchanged D-004:
+
+| | Zeek's logs | Our sensor's records |
+|---|---:|---:|
+| Hours of contact | 212 | 212 |
+| Recognised by D-004 version 2 | 55 | 94 |
+
+The total is the same by coincidence: two of the captures differ by two hours, one up and one down. The largest
+change is capture 8-1, where 0 of 48 hours became 48 of 48, because in our sensor's records it is a plain
+timer. Capture 49-1 went the other way, from 7 of 9 hours to none.
+
+**Unseen malware and unseen clean computers.** 115 recordings were divided into 48 to design with and 67 to judge
+with, before any of the 67 was opened. The second group has 45 recordings of infected computers (54 computers, the first 24
+hours of each, 2.1 million events), 18 of clean ones (59 hours, a million events) and four days of a network of
+household devices (800,000 events). The new versions, the list and the conditions were pushed first. Each
+version was scored once.
+
+| | Before: D-001 v1, D-004 v2 | Tried: D-001 v2, D-004 v3 | Shipped: D-001 v2, D-004 v2 |
+|---|---:|---:|---:|
+| **Infected computers named by any rule, of 54** | 33 | 27 | **26** |
+| by D-004 | 23 | 23 | 23 |
+| by D-001 | 27 | 18 | 18 |
+| by D-003 | 2 | 2 | 2 |
+| The twelve bots whose publisher says that they scan, named by D-001 | 12 | 12 | 12 |
+| **Clean computers named by any rule, of 18** | 14 | 3 | **3** |
+| by D-001 | 14 | 0 | 0 |
+| by D-004 | 3 | 3 | 3 |
+| Alerts on the clean computers | 193 | 16 | 13 |
+| **Alerts on the household network in four days** | 175 | 52 | **47** |
+| by D-001 | 128 | 0 | 0 |
+| by D-004 | 47 | 52 | 47 |
+
+- **D-001 version 2 replaced version 1.** Version 1 took somebody who browses for a scanner.
+- **D-004 version 3 was not kept.** One of its five conditions was that it raise no more alerts on the household
+  network. It raised five more.
+- **Named does not mean caught in the act.** A computer is named when a rule raised at least one alert on it. Ten
+  of the 54 are the bots of one recording, and all ten are named. Without them it is 16 of 44.
+- **Seven infected computers are no longer named by any rule.** None of them scanned. Version 1 had counted the
+  servers that answered them, as it did for fourteen clean computers.
+- **28 infected computers go unnoticed.** Sixteen of them never called one place ten times within an hour, the
+  least from which D-004 draws a conclusion, and five of those opened fewer than ten connections in all. The
+  other twelve did, without a rhythm that the rule knows.
+- **The household's alerts** are 10, 12, 10 and 15 on the four days, all of D-004, all the timers of ordinary
+  devices.
+
+**Contact with command-and-control servers.** Only the five recordings from CTU-13 in the second group (its
+scenarios 1, 2, 6, 8 and 9) say which servers commanded the bots, so these hours come from their fourteen
+computers. An hour of contact is one
+computer, one such server and one UTC hour with a connection between them. The rule sees that hour's
+connections to that server and nothing else.
+
+| Held-out recording | Computers | Hours of contact | with 10+ connections | Recognised by D-004 v2, shipped | by v3 |
+|---|---:|---:|---:|---:|---:|
+| Botnet-42 | 1 | 40 | 9 | 2 | 3 |
+| Botnet-43 | 1 | 47 | 16 | 1 | 1 |
+| Botnet-47 | 1 | 3 | 3 | 1 | 1 |
+| Botnet-49 | 1 | 34 | 20 | 20 | 20 |
+| Botnet-50 | 10 | 355 | 67 | 25 | 26 |
+| **Total** | **14** | **479** | **115** | **49** | **51** |
+
+364 of the 479 hours hold fewer than ten connections, which is the least from which the rule draws a
+conclusion. A bot that goes round thirty servers calls each of them seldom. 133 of the hours were with servers
+that appear nowhere in the design recordings, and both versions recognise 44 of them.
+
+**What this does not say.**
+
+- These are bots that a laboratory ran on purpose between 2011 and 2021, clean computers of the same
+  laboratory from 2013 to 2017, and a household of 2018. They are not a sample of what a network meets today.
+- D-002 raised nothing, and D-005 judged nothing: it needs a day of a computer's past. Neither has ever met a
+  real attack.
+- A recording is not a live network. The rules saw complete files, read after the fact.
+- The held-out recordings have been opened now. They cannot judge another version.
+
+<details>
+<summary>Every held-out computer, and the rules that named it</summary>
+
+| Recording | | Hours | Events | Named by, before | Named by, shipped |
+|---|---|---:|---:|---|---|
+| Botnet-11 | infected | 24 | 790 | D-001 | – |
+| Botnet-15 | infected | 24 | 453 | – | – |
+| Botnet-42 | infected | 4.8 | 108,781 | D-001, D-004 | D-001, D-004 |
+| Botnet-43 | infected | 3.4 | 33,731 | D-001, D-004 | D-001, D-004 |
+| Botnet-47 | infected | 2 | 5,403 | D-001, D-004 | D-001, D-004 |
+| Botnet-49 | infected | 19.4 | 11,320 | D-001, D-004 | D-001, D-004 |
+| Botnet-50 (10 computers) | infected | 2.8 | 489,598 | D-001 (10), D-004 (10) | D-001 (10), D-004 (10) |
+| Botnet-64 | infected | 24 | 436 | – | – |
+| Botnet-83-1 | infected | 24 | 10,131 | D-001 | – |
+| Botnet-111-1 | infected | 23.9 | 12,706 | D-001 | – |
+| Botnet-116-2 | infected | 9.1 | 31,166 | D-001, D-004 | D-004 |
+| Botnet-127-2 | infected | 24 | 15,185 | D-004 | D-004 |
+| Botnet-131-1 | infected | 24 | 978 | – | – |
+| Botnet-152-1 | infected | 23.9 | 5,825 | – | – |
+| Botnet-153-1 | infected | 24 | 805 | – | – |
+| Botnet-158-1 | infected | 13.1 | 612,477 | D-003 | D-003 |
+| Botnet-162-2 | infected | 24 | 5,241 | D-001 | D-001 |
+| Botnet-183-1 | infected | 0.2 | 369 | D-001 | – |
+| Botnet-184-1 | infected | 23.9 | 18,288 | D-001, D-004 | D-001, D-004 |
+| Botnet-186-1 | infected | 2.2 | 13,614 | D-001, D-004 | D-001, D-004 |
+| Botnet-197-1 | infected | 24 | 71,084 | – | – |
+| Botnet-209-1 | infected | 24 | 85,453 | D-001 | – |
+| Botnet-216-1 | infected | 24 | 89,299 | D-004 | D-004 |
+| Botnet-218-1 | infected | 24 | 62,470 | – | – |
+| Botnet-244-1 | infected | 24 | 1,453 | D-004 | D-004 |
+| Botnet-247-1 | infected | 24 | 3,413 | – | – |
+| Botnet-248-1 | infected | 24 | 785 | – | – |
+| Botnet-251-1 | infected | 23.9 | 645 | – | – |
+| Botnet-274-1 | infected | 23.9 | 1,904 | – | – |
+| Botnet-277-1 | infected | 24 | 2,898 | – | – |
+| Botnet-280-1 | infected | 0.4 | 1,346 | D-001 | – |
+| Botnet-296-1 | infected | 0.3 | 11,555 | D-001 | D-001 |
+| Botnet-315-1 | infected | 11.3 | 24,269 | – | – |
+| Botnet-321-1 | infected | 0.5 | 2,131 | – | – |
+| Botnet-326-1 | infected | 24 | 57,106 | – | – |
+| Botnet-327-2 | infected | 24 | 2,912 | – | – |
+| Botnet-335-1 | infected | 24 | 39,543 | – | – |
+| Botnet-343-1 | infected | 8.2 | 29,783 | D-004 | D-004 |
+| Botnet-367-1 | infected | 24 | 22,568 | D-004 | D-004 |
+| Botnet-373-1 | infected | 24 | 31,167 | – | – |
+| Botnet-400-1 | infected | 24 | 87,471 | – | – |
+| Botnet-402-1 | infected | 24 | 16,556 | – | – |
+| Botnet-403-1 | infected | 4.9 | 57,104 | D-001, D-003, D-004 | D-003, D-004 |
+| Botnet-404-1 | infected | 24 | 32,930 | D-001 | – |
+| Botnet-409-1 | infected | 24 | 18,006 | – | – |
+| Normal-8-1 | clean | 0.3 | 1,144 | – | – |
+| Normal-8-2 | clean | 0.1 | 837 | – | – |
+| Normal-9 | clean | 0.1 | 289 | – | – |
+| Normal-12 | clean | 0.4 | 4,930 | D-001, D-004 | D-004 |
+| Normal-13 | clean | 0 | 109 | – | – |
+| Normal-14 | clean | 1.1 | 14,694 | D-001, D-004 | D-004 |
+| Normal-18 | clean | 22.7 | 73,167 | D-001 | – |
+| Normal-23 | clean | 2.2 | 46,566 | D-001 | – |
+| Normal-24 | clean | 4.3 | 20,748 | D-001, D-004 | D-004 |
+| Normal-25 | clean | 1.5 | 21,147 | D-001 | – |
+| Normal-26 | clean | 6.5 | 43,478 | D-001 | – |
+| Normal-27 | clean | 4.1 | 100,544 | D-001 | – |
+| Normal-28 | clean | 0.8 | 32,460 | D-001 | – |
+| Normal-29 | clean | 2 | 88,240 | D-001 | – |
+| Normal-30 | clean | 4.1 | 140,198 | D-001 | – |
+| Normal-31 | clean | 3.8 | 155,118 | D-001 | – |
+| Normal-32 | clean | 4 | 214,074 | D-001 | – |
+| Normal-33 | clean | 1.1 | 11,514 | D-001 | – |
+
+</details>
+
+**Reproduce it.** [`tools/recordings.csv`](../tools/recordings.csv) lists the recordings, where each is published
+and its checksum. Of ten large captures of the design group only the packets to and from the servers were
+kept, so those have none. Read each one with the lab's sensor and configuration, and run the tool from the
+repository root:
+
+```sh
+suricata -c /etc/suricata/suricata.yaml -r <recording>.pcap -k none -l eve/<recording>
+# for the UNSW recordings, add the filter 'net 192.168.1.0/24'
+ENV=test uv run --project backend --frozen python tools/measure_recordings.py tools/recordings.csv eve
+```
+
+`--split design` measures the other group. For the earlier versions, run the same tool with
+`PYTHONPATH=<checkout>/backend/src`: commit `aa5eb90` has D-001 version 1 and D-004 version 2, and `ffc5ae7` has
+D-001 version 2 and D-004 version 3. The first scoring stopped before it printed anything, because one
+recording has an hour with more events than a sweep may load. The tool was corrected in `ffc5ae7` and leaves such
+an hour out, as a sweep does.
+
+The infected and the clean computers are from the
+[Stratosphere Laboratory](https://www.stratosphereips.org/datasets-overview), CTU-13 among them, and the household
+devices from the [UNSW IoT Analytics group](https://iotanalytics.unsw.edu.au/attack-data.html).
 
 ---
 

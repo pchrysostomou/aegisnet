@@ -111,7 +111,7 @@ Normalised Suricata EVE and Zeek records. The application never changes one and 
 | `sig_signature` / `sig_category` | text NULL | a signature of Suricata's own that matched: evidence, not an AegisNet alert |
 | `sig_signature_id` / `sig_severity` | int NULL | |
 | `sensor_uid` | text NULL | the UID of a Zeek connection; null for Suricata |
-| `payload` | jsonb | the validated rest of the EVE record, or the validated Zeek record |
+| `payload` | jsonb | the validated rest of the EVE record, or the validated Zeek record. A sweep reads three values out of it: the TCP flags seen in each direction of a flow, and which way an alert points (ADR-043) |
 
 Names follow the [Suricata EVE JSON format](https://docs.suricata.io/en/latest/output/eve/eve-json-format.html).
 

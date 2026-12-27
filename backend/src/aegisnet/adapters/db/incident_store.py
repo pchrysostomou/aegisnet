@@ -284,7 +284,9 @@ class SqlIncidentStore:
             .where(
                 latest.c.severity > Incident.severity_rationale["member_max"].as_integer(), which
             )
-            .with_for_update(of=Incident)
+            # No stronger than the update that follows. Whoever is writing a note holds the key of
+            # the case and waits for that case, so a lock on the key would wait for them in turn.
+            .with_for_update(of=Incident, key_share=True)
         )
         changed = set((await session.execute(moved)).scalars().all())
         for case in (await session.execute(grown)).all():

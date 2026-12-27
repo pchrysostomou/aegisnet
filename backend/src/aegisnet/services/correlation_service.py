@@ -201,6 +201,9 @@ class CorrelationService:
                 window_end=proposal.window_end,
                 now=now,
             )
+            if not linked:
+                # Somebody closed it in the meantime. Asked again, the case is a closed one.
+                return await self._file(proposal)
             return CaseOutcome(
                 case_number=existing.case_number,
                 correlation_key=proposal.key,

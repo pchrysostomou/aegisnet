@@ -242,7 +242,9 @@ async def hold_alerts(session: AsyncSession, which: ColumnElement[bool]) -> None
     transaction ends. Whoever needs several takes them in the order of their keys. Two that each
     hold what the other one is waiting for would never finish, and PostgreSQL would cancel one.
 
-    A held alert can still be put into a case, because that only reads its id."""
+    The lock leaves the key of an alert free, so a row that refers to it can still be written.
+    Whoever puts alerts into a case therefore waits here for them, and not in the order in which
+    that INSERT names them."""
     await session.execute(
         select(Alert.id)
         .where(which)

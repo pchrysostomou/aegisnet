@@ -327,6 +327,65 @@ async def test_a_case_that_is_closed_while_a_sweep_writes_is_judged_with_what_it
     ]
 
 
+async def test_a_note_that_is_written_while_its_case_is_being_closed_is_kept(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    """The closure waits for a sweep, and the note for the closure. What the sweep wrote makes the
+    case more severe, and a closure that locked it for that more strongly than before would then
+    wait for the note."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case] = await _cases(sessions)
+    noted = NewTimelineEntry(
+        occurred_at=NOW, entry_type=TimelineEntryType.note_added, summary="noted"
+    )
+
+    async with sessions() as sweep, sweep.begin():
+        await sweep.execute(text("UPDATE alerts SET severity = 4"))
+        closing = asyncio.create_task(
+            _close(sessions, case, IncidentStatus.closed_true_positive, NOW)
+        )
+        await somebody_waits(app_engine)
+        writing = asyncio.create_task(
+            incidents.add_note(
+                case.id, body="Called the owner.", author_id=None, entry=noted, now=NOW
+            )
+        )
+        await somebody_waits(app_engine, how_many=2)
+    await asyncio.gather(closing, writing)
+    [closed] = await _cases(sessions)
+    assert (closed.status, closed.severity) == (IncidentStatus.closed_true_positive, 4)
+    notes = await incidents.list_notes(case.id, limit=10, cursor=None)
+    assert [note.body for note in notes.items] == ["Called the owner."]
+
+
+async def test_an_alert_whose_case_is_closed_before_it_gets_there_opens_another(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    """The correlation read the case as open, and waits while an analyst closes it. Without a case
+    nobody would see the alert until a correlation of the same hours came by again."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    hour = (T0, T0 + timedelta(hours=1))
+    await alerts.create_many([_alert("D-001", 0)], NOW)
+    await correlation.correlate(*hour)
+    await alerts.create_many([_alert("D-002", 5)], NOW)
+
+    async with sessions() as analyst, analyst.begin():
+        await analyst.execute(
+            text("UPDATE incidents SET status = 'closed_benign', closed_at = :now"), {"now": NOW}
+        )
+        filing = asyncio.create_task(correlation.correlate(*hour))
+        await somebody_waits(app_engine)
+    outcome = await filing
+    assert (outcome.cases_opened, outcome.cases_extended, outcome.alerts_correlated) == (1, 0, 1)
+    closed, opened = await _cases(sessions)
+    assert (closed.status, closed.title) == (IncidentStatus.closed_benign, f"D-001 on {HOST}")
+    assert (opened.status, opened.title) == (IncidentStatus.new, f"D-002 on {HOST}")
+
+
 async def test_a_case_that_is_closed_while_it_waits_to_be_described_again_stays_as_it_was_judged(
     sessions, app_engine: AsyncEngine
 ) -> None:  # type: ignore[no-untyped-def]

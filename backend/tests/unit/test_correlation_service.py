@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -371,6 +372,29 @@ async def test_the_summary_names_cases_but_no_alert_content() -> None:
     [case] = summary["cases"]  # type: ignore[misc]
     assert case["case_number"].startswith("AEG-")
     assert "evidence" not in str(summary)
+
+
+async def test_an_alert_whose_case_is_closed_before_it_gets_there_opens_another(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    correlation, incidents, alerts = service([stored_alert("D-001", at=T0)])
+    await correlation.correlate(*WINDOW)
+    [first] = incidents.rows.values()
+    late = stored_alert("D-002", at=T0 + timedelta(minutes=5))
+    alerts.rows[late.id] = late
+    extend = incidents.extend
+
+    async def closed_a_moment_before(incident_id: UUID, *args: Any, **options: Any) -> int:
+        incidents.rows[first.id] = replace(first, status=IncidentStatus.closed_benign)
+        return await extend(incident_id, *args, **options)
+
+    monkeypatch.setattr(incidents, "extend", closed_a_moment_before)
+    outcome = await correlation.correlate(*WINDOW)
+
+    assert (outcome.cases_opened, outcome.cases_extended, outcome.alerts_correlated) == (1, 0, 1)
+    [case] = outcome.outcomes
+    assert case.superseded == first.case_number
+    assert incidents.alerts[late.id] != first.id
 
 
 async def test_a_case_closed_between_the_read_and_the_write_absorbs_nothing() -> None:

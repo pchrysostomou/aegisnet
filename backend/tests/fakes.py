@@ -131,9 +131,13 @@ class FakeIngestStore:
     async def mark_normalizing(self, batch_id: UUID, now: datetime) -> None:
         self.batches[batch_id].update(status=IngestStatus.normalizing, updated_at=now)
 
-    async def abandon_batch(self, batch_id: UUID, now: datetime) -> bool:
+    async def abandon_batch(
+        self, batch_id: UUID, now: datetime, idle_since: datetime | None = None
+    ) -> bool:
         batch = self.batches.get(batch_id)
         if batch is None or batch["status"] not in OPEN_BATCH:
+            return False
+        if idle_since is not None and batch_id not in await self.idle_batches(idle_since):
             return False
         batch.update(status=IngestStatus.failed, finished_at=now, updated_at=now)
         return True

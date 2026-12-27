@@ -86,7 +86,9 @@ class UploadService:
     async def close_forgotten(self) -> list[UUID]:
         """Close the batches that nobody has touched for a day and that have no file to be
         finished from. Whoever had them in hand was stopped, or lost the database before it could
-        say how it ended."""
-        idle = await self._ingest.idle_batches(self._clock() - UNCLAIMED_AFTER)
+        say how it ended. An import of a registered dataset that has waited for a day is closed
+        too, and opens its batch again when its turn comes."""
+        since = self._clock() - UNCLAIMED_AFTER
+        idle = await self._ingest.idle_batches(since)
         lost = [batch_id for batch_id in idle if not self._spool.holds(batch_id)]
-        return [batch_id for batch_id in lost if await self._ingest.abandon(batch_id)]
+        return [one for one in lost if await self._ingest.abandon(one, idle_since=since)]

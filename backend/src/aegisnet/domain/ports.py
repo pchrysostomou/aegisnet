@@ -136,9 +136,12 @@ class IngestStore(Protocol):
         self, batch_id: UUID, status: IngestStatus, counts: BatchCounts, finished_at: datetime
     ) -> None: ...
 
-    async def abandon_batch(self, batch_id: UUID, now: datetime) -> bool:
-        """Mark a batch as failed if it is still open. Whether it was is asked in the statement
-        itself, because somebody may be finishing it at this moment."""
+    async def abandon_batch(
+        self, batch_id: UUID, now: datetime, idle_since: datetime | None = None
+    ) -> bool:
+        """Mark a batch as failed if it is still open and, when ``idle_since`` is given, if nobody
+        has begun or gone on with it after that. Both are asked in the statement itself, because
+        somebody may be beginning or finishing it at this moment."""
         ...
 
     async def idle_batches(self, since: datetime) -> Sequence[UUID]:

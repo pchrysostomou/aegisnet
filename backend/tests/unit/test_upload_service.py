@@ -293,18 +293,19 @@ async def test_an_import_that_begins_or_ends_meanwhile_is_not_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The worker does two things at once. An import that had waited for days can be running
-    while the other thread looks for forgotten ones, or can end and remove its file just before
-    that one looks for it."""
+    while the other thread looks for forgotten ones, or can begin a moment after that, or can end
+    and remove its file just before that one looks for it."""
     site = Site(tmp_path, FakeIngestStore())
-    running, ending = [await site.ingest.open_batch(SENSOR) for _ in range(2)]
+    running, beginning, ending = [await site.ingest.open_batch(SENSOR) for _ in range(3)]
     site.now += timedelta(days=2)
     await site.store.mark_normalizing(running, site.now)
 
-    def ends_and_removes_its_file(batch_id: UUID) -> bool:
-        site.store.batches[batch_id]["status"] = IngestStatus.complete
+    def meanwhile(batch_id: UUID) -> bool:
+        status = IngestStatus.complete if batch_id == ending else IngestStatus.normalizing
+        site.store.batches[batch_id].update(status=status, updated_at=site.now)
         return False
 
-    monkeypatch.setattr(site.spool, "holds", ends_and_removes_its_file)
+    monkeypatch.setattr(site.spool, "holds", meanwhile)
     assert await site.uploads.close_forgotten() == []
-    assert site.status(running) is IngestStatus.normalizing
+    assert site.status(running) is site.status(beginning) is IngestStatus.normalizing
     assert site.status(ending) is IngestStatus.complete

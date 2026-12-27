@@ -168,13 +168,17 @@ class SqlIngestStore:
                 )
             )
 
-    async def abandon_batch(self, batch_id: UUID, now: datetime) -> bool:
+    async def abandon_batch(
+        self, batch_id: UUID, now: datetime, idle_since: datetime | None = None
+    ) -> bool:
         statement = (
             update(IngestBatch)
             .where(IngestBatch.id == batch_id, IngestBatch.status.in_(OPEN_BATCH))
             .values(status=IngestStatus.failed, finished_at=now, updated_at=now)
             .returning(IngestBatch.id)
         )
+        if idle_since is not None:
+            statement = statement.where(IngestBatch.updated_at <= idle_since)
         async with self._sessions() as session, session.begin():
             return (await session.execute(statement)).scalar_one_or_none() is not None
 

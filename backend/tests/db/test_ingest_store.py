@@ -128,8 +128,12 @@ async def test_only_a_batch_that_is_still_open_can_be_given_up(app_engine: Async
     assert set(await store.idle_batches(NOW)) == {waiting, cut_off}
     assert await store.idle_batches(NOW - timedelta(seconds=1)) == []
 
+    assert not await store.abandon_batch(running, later, idle_since=NOW), "it was idle until now"
+    assert await store.abandon_batch(cut_off, later, idle_since=NOW)
     given_up = [await store.abandon_batch(one, later) for one in (waiting, cut_off, done, uuid4())]
-    assert given_up == [True, True, False, False]
+    assert given_up == [True, False, False, False]
+    still = await store.get_batch(running)
+    assert still is not None and still.status is IngestStatus.normalizing
     left, finished = await store.get_batch(waiting), await store.get_batch(done)
     assert left is not None and finished is not None
     assert (left.status, left.finished_at) == (IngestStatus.failed, later)

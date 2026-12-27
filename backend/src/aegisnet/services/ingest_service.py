@@ -119,10 +119,11 @@ class IngestService:
         """Create the batch row ahead of processing, e.g. before enqueueing async work."""
         return await self._store.open_batch(provenance, self._clock(), batch_id)
 
-    async def abandon(self, batch_id: UUID) -> bool:
+    async def abandon(self, batch_id: UUID, *, idle_since: datetime | None = None) -> bool:
         """Close a batch that nobody will finish, so that it does not look as if it were still
-        waiting for a worker. One that is finished stays as it is, and the answer is False."""
-        return await self._store.abandon_batch(batch_id, self._clock())
+        waiting for a worker. One that is finished stays as it is, and so does one that somebody
+        has touched after ``idle_since``. The answer is False then."""
+        return await self._store.abandon_batch(batch_id, self._clock(), idle_since)
 
     async def idle_batches(self, since: datetime) -> Sequence[UUID]:
         return await self._store.idle_batches(since)

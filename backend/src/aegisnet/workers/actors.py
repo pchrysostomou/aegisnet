@@ -162,8 +162,8 @@ def import_upload(batch_id: str, spool_name: str, source_label: str) -> None:
 
 
 async def run_resume_uploads() -> int:
-    """Tell the worker again of the uploads that still lie in the spool; returns how many. What
-    has been open for a day and has no file any more is closed."""
+    """Tell the worker again of the uploads that still lie in the spool; returns how many. An open
+    batch that nobody has touched for a day and that has no file any more is closed."""
     settings = get_settings()
     engine = db_engine.create_job_engine(settings)
     try:

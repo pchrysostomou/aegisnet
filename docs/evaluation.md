@@ -875,8 +875,9 @@ set aside and the infected device as one that the rules were designed with. That
 **What it came to.** The sensor wrote 46,004 records of traffic, 32 of which were lines that Suricata had written
 twice, letter for letter. The other 45,972 are all in the database, each of them once. Half were there within 34 seconds
 and nine in ten within a minute. Those that waited longest, eleven minutes, were written while the API was stopped.
-The same rules, run over the sensor's files afterwards, raise the 19 alerts that the running system raised or went on
-with in those seven hours, and no other.
+The same rules, given the sensor's files afterwards minute by minute, raise the 19 alerts that the running system
+raised or went on with in those seven hours, and no other. A new installation that was given the files all at once
+raised 18 of them. The nineteenth had been raised before its hour was over, and the whole hour did not bear it out.
 
 **What it found.** Four things that no file had shown:
 

@@ -6,10 +6,10 @@ Finished on 2026-12-27, and the last one.
 
 | Check | Result |
 |---|---|
-| `make check` | Ruff, both import contracts, mypy and 2,609 hermetic tests passed. |
-| PostgreSQL 16 | `make test-db`: 145 database tests passed. |
-| Dashboard | TypeScript, ESLint, 238 unit tests and the production build passed. |
-| Browser suite | 26 Playwright checks passed against the stack below, as an analyst and as a viewer. |
+| `make check` | Ruff, both import contracts, mypy and 2,613 hermetic tests passed. |
+| PostgreSQL 16 | `make test-db`: 147 database tests passed. |
+| Dashboard | TypeScript, ESLint, 242 unit tests and the production build passed. |
+| Browser suite | 29 Playwright checks passed against the stack below, as an analyst and as a viewer. |
 | Load | `make load-test`: seven tests passed. |
 | A fresh clone | The five commands of the README's quickstart, with an empty build cache: the stack was up after 50 seconds and showed the three cases. Every command that the README names was then run once. |
 | An update from v2.1.1 | Cases, notes, briefs, accounts and reports were all there after `git pull`, `make up` and `make migrate`. |

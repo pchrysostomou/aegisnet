@@ -13,10 +13,11 @@ alert http any any -> any any (msg:"AEGISNET request without a password"; flow:e
 alert http any any -> any any (msg:"AEGISNET request with a password"; flow:established,to_server; http.header; content:"Authorization|3a 20|Basic "; nocase; flowbits:set,aegisnet.password; flowbits:noalert; classtype:not-suspicious; sid:9200002; rev:2;)
 alert http any any -> any any (msg:"AEGISNET failed password, HTTP"; flow:established,to_client; flowbits:isset,aegisnet.password; http.stat_code; content:"401"; classtype:unsuccessful-user; sid:9200003; rev:2;)
 
-# FTP: a password was sent, and the answer was 530. A server without encryption gives the same answer
-# to a program that asks for it, and FileZilla asks twice before every login. Both signatures read
-# single packets, because the stream is put together only after the answer has come.
-alert tcp-pkt any any -> any 21 (msg:"AEGISNET password sent, FTP"; flow:established,to_server; content:"PASS "; nocase; flowbits:set,aegisnet.ftp; flowbits:noalert; classtype:not-suspicious; sid:9200007; rev:1;)
+# FTP: a login begins with a name, and the answer 530 ends it, at once or after the password. A server
+# without encryption gives the same answer to a program that asks for it, and FileZilla asks twice
+# before every login. That comes before the name, and is not counted. Both signatures read single
+# packets, because the stream is put together only after the answer has come.
+alert tcp-pkt any any -> any 21 (msg:"AEGISNET login begins, FTP"; flow:established,to_server; content:"USER "; nocase; flowbits:set,aegisnet.ftp; flowbits:noalert; classtype:not-suspicious; sid:9200007; rev:2;)
 alert tcp-pkt any 21 -> any any (msg:"AEGISNET failed password, FTP"; flow:established,to_client; flowbits:isset,aegisnet.ftp; content:"530"; startswith; flowbits:unset,aegisnet.ftp; classtype:unsuccessful-user; sid:9200004; rev:2;)
 
 # Telnet raises one alert for each connection, however many guesses were made in it.

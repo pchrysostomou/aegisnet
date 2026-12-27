@@ -55,7 +55,7 @@ def joined_half_way(event: EventRow) -> bool:
     A scan that leaves the opening out on purpose (FIN, NULL, Xmas, ACK) has no SYN either, but
     each of its probes is one packet with nothing in it. So is a service's last word on a
     connection that nobody used any more, and so is its question whether the client is still
-    there. Those go to a port that only a client has, and nothing listens there to be scanned.
+    there. Those go to one of the ports that clients get, where hardly anything listens.
     """
     sent, received = event.tcp_flags_toserver, event.tcp_flags_toclient
     if event.src_ip is None or sent is None or received is None or (sent | received) & SYN:

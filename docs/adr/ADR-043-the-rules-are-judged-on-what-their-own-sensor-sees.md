@@ -80,7 +80,7 @@ each of twelve servers was none, and is one now. This was not put to the conditi
 could judge it: they were read without signatures for logins, and D-002 had nothing to read in any of them.
 
 Suricata's package brings no signatures, and without them D-002 has nothing to read.
-[`infra/sensor/aegisnet.rules`](../../infra/sensor/aegisnet.rules) has six, for failed logins over HTTP, FTP
+[`infra/sensor/aegisnet.rules`](../../infra/sensor/aegisnet.rules) has some for failed logins over HTTP, FTP
 and Telnet and for repeated SSH sessions.
 
 ### D-004 version 3, tried and not adopted
@@ -238,11 +238,14 @@ A second review, a day's work later, found two more:
 
 - **D-001 counted a service that says goodbye.** With one empty packet a server gives up a connection that nobody
   has used for hours, and with another it asks whether the client is still there. Both look like the probe of an
-  ACK scan, and a server with twenty-five clients that had gone home was a scanner. An empty packet from a port
-  below 32768 to one from there up is no attempt now: only clients have such a port, and nothing listens there.
+  ACK scan, and a server that gave up twenty-five connections of one machine was a scanner. An empty packet from a
+  port below 32768 to one from there up is no attempt now: those are the ports that clients get, and hardly
+  anything listens there.
 - **The signature for FTP counted logins that succeed.** FileZilla asks for encryption twice before every login,
-  and a server that has none answers with 530, the number of a wrong password. The signature counts that answer
-  only after a password was sent.
+  and a server that has none answers with 530, the number of a wrong password. That answer counts only once a login
+  has begun, which it does with a name. The first correction waited for the password, and a third review found what
+  that missed: a server that knows whom it lets in refuses the name before it has seen one. Of nine such refusals
+  by a real server it had counted two.
 
 The recordings can no longer judge a rule, and they were not asked to. They were asked whether these corrections
 change what is published above. They do not. In the 7.4 million connections of the 99 recordings that D-001 is

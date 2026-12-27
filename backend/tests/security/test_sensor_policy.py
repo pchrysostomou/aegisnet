@@ -52,16 +52,17 @@ def test_over_http_only_a_password_that_was_sent_and_refused_counts() -> None:
     assert 'flowbits:isset,aegisnet.password; http.stat_code; content:"401"' in counted
 
 
-def test_over_ftp_only_a_password_that_was_sent_and_refused_counts() -> None:
+def test_over_ftp_only_a_login_that_was_refused_counts() -> None:
     """A server without encryption answers 530 to a program that asks for it, too. FileZilla asks
-    twice before every login, and somebody who knew the password would be named."""
+    twice before every login, and somebody who knew the password would be named. A login begins
+    with the name, and a server that knows whom it lets in refuses it before any password."""
     noted, counted = [line for line in SIGNATURES if "aegisnet.ftp" in line]
 
     assert noted.startswith("alert tcp-pkt any any -> any 21 ")
-    assert 'content:"PASS "; nocase; flowbits:set,aegisnet.ftp; flowbits:noalert;' in noted
+    assert 'content:"USER "; nocase; flowbits:set,aegisnet.ftp; flowbits:noalert;' in noted
     assert counted.startswith("alert tcp-pkt any 21 -> any any ")
     assert 'flowbits:isset,aegisnet.ftp; content:"530"; startswith;' in counted
-    assert "flowbits:unset,aegisnet.ftp;" in counted, "one alert for one password"
+    assert "flowbits:unset,aegisnet.ftp;" in counted, "one alert for one login"
 
 
 def test_the_sender_has_no_privileges_to_lose() -> None:

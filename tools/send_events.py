@@ -39,8 +39,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO, NamedTuple, cast
 
-UPLOAD_BYTES = 10 * 1024 * 1024
-"""Well inside what one upload may hold (50 MiB and 200,000 lines)."""
+UPLOAD_BYTES = 2 * 1024 * 1024
+"""An upload may hold 50 MiB and 200,000 lines, but AegisNet waits two minutes for it. This much
+arrives in half of that over a line that carries a quarter of a megabit a second."""
 ABOUT_THE_SENSOR = (b'"event_type":"stats"', b'"event_type":"engine"')
 """Records of the sensor's own health. AegisNet would keep each one as a rejected line."""
 LONGEST_PAUSE = 60.0
@@ -264,12 +265,10 @@ class Log:
 def read_notes(file: Path, say: Callable[[str], None]) -> Place | None:
     """Where the last run got to, or nothing when there was none."""
     try:
-        text = file.read_text(encoding="utf-8")  # NOSONAR - named by whoever starts this
+        notes = json.loads(file.read_bytes())  # NOSONAR - named by whoever starts this
+        return Place(str(notes["first"]), int(notes["at"]), int(notes["written"]))
     except FileNotFoundError:
         return None
-    try:
-        notes = json.loads(text)
-        return Place(str(notes["first"]), int(notes["at"]), int(notes["written"]))
     except (ValueError, KeyError, TypeError):
         say(f"{file} cannot be understood; sending everything that is still there")
         return Place()

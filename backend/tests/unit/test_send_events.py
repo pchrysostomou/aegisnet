@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from aegisnet.config import Settings
 from aegisnet.domain.eve.normalizer import UNSUPPORTED_EVENT_TYPES
 from tests.conftest import REPO_ROOT
 
@@ -406,8 +407,8 @@ def test_notes_that_make_no_sense_cost_time_and_no_line(sensor: Sensor, tmp_path
     sensor.write(1)
     sensor.compress(sensor.rotate())
     sensor.write(2)
-    for text in ("", "[]", "{}", '{"first": "", "at": "x", "written": 0}'):
-        notes.write_text(text)
+    for text in (b"", b"[]", b"{}", b'{"first": "", "at": "x", "written": 0}', b"\xff\x00"):
+        notes.write_bytes(text)
         said: list[str] = []
         place = tool.read_notes(notes, said.append)
         assert said == [f"{notes} cannot be understood; sending everything that is still there"]
@@ -595,6 +596,14 @@ def test_a_long_file_goes_in_several_uploads_cut_between_lines(
     assert server.bodies == [b"x" * 100, b"x" * 30 + b"\n" + record(9)]
 
 
+def test_an_upload_arrives_in_time_over_a_slow_line() -> None:
+    """AegisNet waits two minutes for an upload. One that is cut off is sent again from its first
+    byte, so on a line that cannot carry it within that time nothing would ever get through."""
+    seconds = Settings.model_fields["ingest_upload_timeout_seconds"].default
+    a_quarter_of_a_megabit = 250_000 / 8
+    assert tool.UPLOAD_BYTES / a_quarter_of_a_megabit < seconds / 1.5
+
+
 def test_lines_wait_while_aegisnet_is_away_or_asks_for_a_pause(
     tmp_path: Path, server: Answers
 ) -> None:
@@ -661,7 +670,7 @@ def hang_up_after(answer: bytes, *, read_all: bool, reset: bool = False) -> str:
 
 @pytest.mark.parametrize("read_all", [True, False])
 def test_a_refusal_is_heard_although_nobody_listened_to_the_end(read_all: bool) -> None:
-    """AegisNet looks at the token first. A program that is still sending ten megabytes then would
+    """AegisNet looks at the token first. A program that is still sending two megabytes then would
     see a broken connection, and wait for ever where it has to say that the token ran out."""
     said = b'{"error": {"message": "Authentication required."}}'
     answer = b"HTTP/1.1 401 Unauthorized\r\nContent-Length: %d\r\n\r\n%s" % (len(said), said)

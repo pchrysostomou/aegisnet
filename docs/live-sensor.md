@@ -139,8 +139,8 @@ of the clock.
 - **The token runs out after 90 days.** The sender then says `AegisNet answered 401`. Make a new one, put it into
   `/etc/aegisnet-sender.env` and run `sudo systemctl restart aegisnet-sender`. What was seen in between is sent then.
 - **If somebody else had the sensor in their hands,** take its rights away on the machine where AegisNet runs:
-  `make service-tokens` shows the number of its token, `make revoke-service-token ID=<number>` ends it, and the tunnel
-  ends with its line in `~/.ssh/authorized_keys`.
+  `make service-tokens` shows the `id` of its token, `make revoke-service-token ID=<id>` ends it, and the tunnel ends
+  with its line in `~/.ssh/authorized_keys`.
 - **It takes space.** Twenty devices wrote about 125,000 records a day: 75 MB of log, of which Suricata's own
   rotation keeps two weeks compressed, and 180 MB in the database. `RETENTION_ENABLED=true` in `.env` deletes
   events after 90 days, every night. Without it nothing is ever deleted.

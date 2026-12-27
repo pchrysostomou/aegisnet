@@ -1,0 +1,138 @@
+# AegisNet on your own network
+
+AegisNet does not listen to a network itself. A sensor, [Suricata](https://suricata.io), listens and writes
+what it sees to a file, and `tools/send_events.py` hands that file to AegisNet once a minute. From then on the
+cases open by themselves.
+
+The commands are for Ubuntu 24.04 and the Suricata of its own package, and were tried there one by one. AegisNet
+itself has to be running already: the [quickstart](../README.md#quickstart), without `make demo-scenario`.
+
+> **Only on a network that is yours, or whose owner agreed.** A sensor sees who talks to whom, which names
+> are looked up and which pages are opened without encryption.
+
+## 1. Choose what to watch
+
+A sensor sees what passes through its network card and nothing else.
+
+| To watch | Run Suricata on |
+|---|---|
+| one Linux machine | that machine |
+| every device in a house or an office | the router, if it runs Linux, or a machine on the mirror port of the switch |
+
+On ordinary Wi-Fi, or on a switch without a mirror port, a machine hears only its own traffic.
+
+## 2. Install the sensor
+
+```bash
+git clone https://github.com/pchrysostomou/aegisnet.git && cd aegisnet
+sudo apt install suricata
+ip -br link                              # the name of the card to listen on, for example eth0
+sudo nano /etc/suricata/suricata.yaml    # put that name in the first "interface:" under "af-packet:"
+sudo install -D -m 644 infra/sensor/aegisnet.rules /var/lib/suricata/rules/suricata.rules
+sudo sed -i 's/copytruncate/daily\n\tcreate/' /etc/logrotate.d/suricata    # begin a new file every day
+sudo systemctl restart suricata
+tail -f /var/log/suricata/eve.json       # lines appear when something uses the network
+```
+
+Everything else in Suricata's configuration can stay as it came. Four of AegisNet's five rules read the records
+of the connections themselves. The fifth, D-002, needs to be told when a login failed, and that is what
+[`aegisnet.rules`](../infra/sensor/aegisnet.rules) is for: Suricata's package brings no signatures of its own.
+If you already keep signatures up to date with `suricata-update`, give it this file with `--local` instead.
+
+## 3. Send what it writes
+
+On the machine where AegisNet runs, make a token for the sensor. It is valid for 90 days.
+
+```bash
+make create-service-token NAME=sensor-1
+```
+
+On the machine with the sensor, in the same clone:
+
+```bash
+sudo install -m 755 tools/send_events.py /usr/local/bin/aegisnet-sender
+sudo cp infra/sensor/*.service /etc/systemd/system/
+sudo install -m 600 /dev/null /etc/aegisnet-sender.env
+sudo nano /etc/aegisnet-sender.env       # one line: AEGISNET_INGEST_TOKEN=<token>
+sudo systemctl enable --now aegisnet-sender
+journalctl -fu aegisnet-sender           # "sent 143 records", once a minute
+```
+
+**Is AegisNet on another machine?** Its port listens on `127.0.0.1` only, and should stay that way. An SSH
+tunnel brings it to the sensor. The other machine needs an SSH server for that (`sudo apt install openssh-server`).
+
+```bash
+sudo ssh-keygen -t ed25519               # leave the passphrase empty: the tunnel has to open by itself
+sudo ssh-copy-id you@192.168.1.20        # your account on the machine where AegisNet runs
+echo AEGISNET_MACHINE=you@192.168.1.20 | sudo tee -a /etc/aegisnet-sender.env
+sudo systemctl enable --now aegisnet-tunnel
+```
+
+In `~/.ssh/authorized_keys` on that machine, put
+`restrict,port-forwarding,permitopen="127.0.0.1:8000"` and a space in front of the new key. It can then open
+this tunnel and do nothing else.
+
+## 4. Tell AegisNet which machines are yours
+
+Four of the five rules need no list. D-005 compares a machine with its own past, so it judges only what is in
+the inventory, and how much a machine matters raises or lowers the severity of its alerts. Write
+`samples/assets/home.yml`:
+
+```yaml
+assets:
+  - hostname: my-laptop
+    environment: lab
+    criticality: 4                       # 1 to 5: how much it matters
+    networks:
+      - {cidr: 192.168.1.23/32, is_primary: true}
+```
+
+and run `make seed SEED=home`, again whenever you change the file. The averages that D-005 needs are worked out
+every night at 02:00 UTC, and a machine is judged once 24 hours of its traffic are known.
+
+## 5. What to expect
+
+**The first alerts are not attacks.** Televisions, cameras and phones call their makers on a timer, and to D-004
+that looks like a program that calls home. In [recordings of a house](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)
+with about twenty such devices it raised 10 to 15 alerts a day, all of this kind.
+
+For each one, open the case and look at the device and at the address it calls. If you know the service, close
+the case as benign and add the address to this line of `.env`, on the machine where AegisNet runs. Add its network
+instead when the service uses several addresses:
+
+```bash
+BEACON_ALLOWED_DESTINATIONS=52.193.63.0/24,15.72.255.4
+```
+
+`make up` puts it into force. After a few days what is left is worth reading.
+
+**No alert does not mean that nothing is wrong.** On recordings of 54 infected computers the rules named 26.
+
+**An alert comes a minute or two after the traffic,** because the sender looks once a minute and a connection is
+written down when it ends. The pattern has to be complete first, and for D-004 that is ten calls within one hour
+of the clock.
+
+## 6. Good to know
+
+- **AegisNet may be away.** The sender keeps its place in the file and goes on when AegisNet answers again.
+  Files of whole days that began and ended meanwhile have to be sent by hand:
+
+  ```bash
+  zcat /var/log/suricata/eve.json.2.gz > day.json
+  sudo sh -c 'set -a; . /etc/aegisnet-sender.env; aegisnet-sender day.json --label "$(hostname)" --once'
+  ```
+
+- **The sender may be restarted.** It sends the current file again from the beginning, and AegisNet skips what it
+  already has. The same goes for a file sent twice by hand.
+- **The token runs out after 90 days.** The sender then says `AegisNet answered 401`. Make a new one, put it into
+  `/etc/aegisnet-sender.env` and run `sudo systemctl restart aegisnet-sender`.
+- **It takes space.** Twenty devices wrote about 125,000 records a day: 75 MB of log, of which Suricata's own
+  rotation keeps two weeks compressed, and 180 MB in the database. `RETENTION_ENABLED=true` in `.env` deletes
+  events after 90 days, every night. Without it nothing is ever deleted.
+- **It has a limit.** An hour with more than 200,000 records is not examined, and one sensor may hand over 200 MiB
+  an hour. This is meant for a house or a small office.
+- **Stop it with `make compose-down`.** `make down` deletes the database as well.
+
+These steps were followed one by one on two machines, and the system then ran by itself for a working day on
+recorded traffic that was played back live ([the rehearsal](evaluation.md#a-rehearsal-of-a-live-network-2026-12-27)).
+Nobody has yet written down how it does on a network of their own.

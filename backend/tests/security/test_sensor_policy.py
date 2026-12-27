@@ -1,0 +1,61 @@
+"""What somebody installs on a sensor of their own (docs/live-sensor.md) does what SECURITY.md says
+and no more. The sender itself is tested in tests/unit/test_send_events.py."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from aegisnet.domain.detectors.auth_burst import AuthBurstParams
+from tests.conftest import REPO_ROOT
+
+pytestmark = pytest.mark.security
+
+SENSOR = REPO_ROOT / "infra" / "sensor"
+SIGNATURES = [
+    line
+    for line in (SENSOR / "aegisnet.rules").read_text(encoding="utf-8").splitlines()
+    if line and not line.startswith("#")
+]
+
+
+def settings(unit: str) -> set[str]:
+    return set((SENSOR / unit).read_text(encoding="utf-8").splitlines())
+
+
+def test_a_signature_only_ever_reports() -> None:
+    sids = [int(sid) for line in SIGNATURES for sid in re.findall(r"\bsid:(\d+);", line)]
+
+    assert len(SIGNATURES) == len(sids) == len(set(sids)) == 6
+    assert all(line.startswith("alert ") for line in SIGNATURES)
+    assert all(9_200_001 <= sid <= 9_200_099 for sid in sids), "the range the file claims"
+
+
+def test_d_002_counts_every_alert_that_the_signatures_raise() -> None:
+    raised = [line for line in SIGNATURES if "flowbits:noalert" not in line]
+    said = [re.findall(r'msg:"([^"]+)"', line)[0].lower() for line in raised]
+
+    assert len(said) == 4, "HTTP, FTP, Telnet and SSH"
+    for text in said:
+        assert any(pattern in text for pattern in AuthBurstParams().signature_patterns), text
+
+
+def test_the_sender_has_no_privileges_to_lose() -> None:
+    assert settings("aegisnet-sender.service") >= {
+        "DynamicUser=yes",
+        "CapabilityBoundingSet=",
+        "NoNewPrivileges=yes",
+        "ProtectHome=yes",
+        "ProtectSystem=strict",
+        "RestrictAddressFamilies=AF_INET AF_INET6",
+    }
+
+
+def test_the_tunnel_opens_no_port_to_the_network() -> None:
+    (command,) = [
+        line for line in settings("aegisnet-tunnel.service") if line.startswith("ExecStart=")
+    ]
+
+    assert "-L 127.0.0.1:8000:127.0.0.1:8000 " in command
+    assert not re.search(r" -(g|R|D)\b|GatewayPorts", command)

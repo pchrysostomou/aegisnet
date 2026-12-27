@@ -104,7 +104,7 @@ make export REF=AEG-2026-0001 > case.md
 > The exported report opens by saying that it is not redacted, and its limitations say that it is
 > evidence of what the detectors saw, not proof of what happened. The investigation-brief feature is off
 > by default and **no outbound API call has ever been made from this repository**. `THREAT_MODEL.md` §6
-> maps all thirty-seven threats to named passing tests, and a test parses that table so it cannot quietly
+> maps all thirty-eight threats to named passing tests, and a test parses that table so it cannot quietly
 > go stale.
 
 ---

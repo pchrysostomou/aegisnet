@@ -1,7 +1,7 @@
 # Reviews of the threat model
 
-The [threat model](../../THREAT_MODEL.md) was gone through at every milestone gate and three more times
-after v1.0.0. This page keeps what each review found, in the order they happened. Every entry says
+The [threat model](../../THREAT_MODEL.md) was gone through at every milestone gate, and again for v2.2.0.
+This page keeps what each review found, in the order they happened. Every entry says
 what was true when it was written: a count of unfinished rows in one of them is true as at that
 review and nowhere else. The current answer is §6 of the threat model, which the test suite checks.
 
@@ -177,7 +177,7 @@ review and nowhere else. The current answer is §6 of the threat model, which th
 - Findings from external analysis were folded in during the first API work ([evidence log](status-log.md#evidence)): an upload's
   bytes no longer influence any file name, and the bootstrap script creates `.env` with mode 0600 in one call.
 
-## 2026-12-26, for v2.2.0
+## 2026-12-26 and 2026-12-27, for v2.2.0
 
 - **2026-12-26, two-step sign-in and password resets** (ADR-040). Six routes under `/api/v1/account` and
   the second step of the login. Five of the seven need the caller's own session; the two that cannot
@@ -209,3 +209,11 @@ review and nowhere else. The current answer is §6 of the threat model, which th
   command line is in the audit log (T-2.5). Where the document was wrong, the document changed: the
   thresholds of the rules are constants and not settings (R-12), nothing sends a public address (T-3.2),
   and the application's role may delete from one table (T-5.3).
+- **2026-12-27, a sensor on a network of one's own** (ADR-043). The repository now has things that run
+  outside the stack: a sender, two systemd services and six signatures. **T-1.11** is new and is about the
+  machine they run on. Trying the guide against an OpenSSH server showed that the line it gave for the
+  tunnel's key still let that key run commands, and open ports on AegisNet's machine; the line has a forced
+  command and a `permitlisten` now, and a test holds the guide to it. **R-6** used to be about timestamps
+  only, and says now that a sensor is believed altogether. No new route, no new egress of AegisNet itself
+  and no new rendered field. D-001 and D-002 read three more values out of the stored record, through a
+  constant query (T-1.2), and take a value of any other shape for none.

@@ -30,6 +30,9 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   sensor writes, once a minute, and loses no line when AegisNet is away, when it is restarted itself
   or when the log is rotated. `infra/sensor/` has it as a service, with an SSH tunnel for a sensor on
   another machine and signatures of failed logins for D-002, because Suricata's package brings none.
+- A rehearsal of all of it: for seven hours a sensor that was set up with that guide listened to recorded
+  traffic at its own pace, while the parts of the system were stopped one after the other
+  (`docs/evaluation.md` §9).
 - `BEACON_ALLOWED_DESTINATIONS`: addresses and networks that machines contact on a timer for good
   reason, which D-004 passes over. A typo or a network wider than /8 (/16 for IPv6) stops the
   start-up.

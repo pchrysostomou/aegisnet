@@ -396,7 +396,9 @@ signatures that go with it.
 
 ## 7. When a part fails
 
-Measured on 2026-12-26, by stopping each part of a running stack and asking it for everything.
+Measured on 2026-12-26, by stopping each part of a running stack and asking it for everything. What becomes of
+uploads was tried again on 2026-12-27, in [a rehearsal](docs/evaluation.md#a-rehearsal-of-a-live-network-2026-12-27)
+with a sensor that went on sending.
 
 | What is gone | What still works | What does not, and how it answers | When it is back |
 |---|---|---|---|

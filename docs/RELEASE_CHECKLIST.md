@@ -2,12 +2,12 @@
 
 ## Version 2.2.0
 
-Finished on 2026-12-26, and the last one.
+Finished on 2026-12-27, and the last one.
 
 | Check | Result |
 |---|---|
-| `make check` | Ruff, both import contracts, mypy and 2,377 hermetic tests passed. |
-| PostgreSQL 16 | `make test-db`: 124 database tests passed. |
+| `make check` | Ruff, both import contracts, mypy and 2,609 hermetic tests passed. |
+| PostgreSQL 16 | `make test-db`: 144 database tests passed. |
 | Dashboard | TypeScript, ESLint, 238 unit tests and the production build passed. |
 | Browser suite | 26 Playwright checks passed against the stack below, as an analyst and as a viewer. |
 | Load | `make load-test`: seven tests passed. |
@@ -15,7 +15,8 @@ Finished on 2026-12-26, and the last one.
 | An update from v2.1.1 | Cases, notes, briefs, accounts and reports were all there after `git pull`, `make up` and `make migrate`. |
 | Backup | Restored over the same database, into an empty stack with other passwords, and from the schema before this one. A file cut in the middle and a file that is no backup were refused with the database untouched. |
 | Outages | Each of the six services was stopped in turn. [What happened](../ARCHITECTURE.md#7-when-a-part-fails) |
-| Detector evaluation | All 39 labelled cases as labelled, and D-004 on recorded malware. [Methods and results](evaluation.md#d-004-version-2-on-recorded-malware-2026-12-26) |
+| Detector evaluation | All 43 labelled cases as labelled. Of the computers on recordings that nobody here had opened before, the rules name 26 of 54 infected ones and 3 of 18 clean ones. [Methods and results](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27) |
+| A sensor that listens | Seven hours of recorded traffic, played back at its own pace, with each part of the system stopped at least once. No record was lost. It is a rehearsal: nobody has run this version on a network of their own. [What happened](evaluation.md#a-rehearsal-of-a-live-network-2026-12-27) |
 | Documents | Every statement read against the code, and every link and anchor followed. |
 
 The tag belongs on a commit of `main` whose checks are all green.

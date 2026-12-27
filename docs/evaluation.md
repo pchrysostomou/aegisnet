@@ -820,6 +820,84 @@ The infected and the clean computers are from the
 [Stratosphere Laboratory](https://www.stratosphereips.org/datasets-overview), CTU-13 among them, and the household
 devices from the [UNSW IoT Analytics group](https://iotanalytics.unsw.edu.au/attack-data.html).
 
+### A rehearsal of a live network, 2026-12-27
+
+Every measurement above judged files. This one asked whether the whole system works by itself while the traffic
+passes. Nobody here has a network to listen to, so recorded traffic was played back at its own pace for seven
+hours, from 14:45 to 21:45 UTC, on a card that a sensor listened to. The sensor was a machine of its own, a container
+with Ubuntu 24.04 and the Suricata of its package, set up command by command with [the guide](live-sensor.md):
+signatures, sender and SSH tunnel, with AegisNet at the other end of the tunnel. Nobody clicked anything.
+
+**It says nothing new about the rules.** Both recordings had been judged above, the house as one of those that were
+set aside and the infected device as one that the rules were designed with. That D-004 would recognise them was known.
+
+**What was played:**
+
+- **a day of the same house,** 13 June 2018, with about twenty devices. The days before it and the hours before 14:45
+  had been imported as files, so that there was a past;
+- **an infected device** of IoT-23 (capture 34-1), with an address in that house. It called its server for the first
+  time at 15:14:56;
+- **machines that guess passwords,** over HTTP, FTP, Telnet and SSH, and others that have the right one;
+- **a scan** of 451 ports of one machine, one port a second, and **a camera** that stores 500 pictures over FTP.
+  These two, and most of the logins, were made for the purpose between containers with no way out.
+
+**What AegisNet did by itself:**
+
+| | Began | Alert and case |
+|---|---|---|
+| The infected device | 15:14:56 | 15:18:38, D-004, severity 4 and later 5 |
+| Passwords over HTTP | 15:37:30 | 15:37:39, D-002, severity 3. It names the machine that guessed |
+| Passwords over FTP | 15:41:00 | 15:41:39, the same. Those over Telnet, six minutes later, were added to it |
+| Passwords over SSH | 15:51:00 | 15:51:40, the same |
+| Passwords over FTP to a real server, by programs that ask for encryption first | 20:44:06 | 20:44:42, D-002, severity 3 with 11 failures. In the end all 30 are in the one alert, with severity 4 |
+| The scan | 18:00:10 | 18:01:56, D-001, severity 3 with 43 ports. A minute later 96 ports and severity 4, and in the end all 451 in the one alert |
+| A machine that asks for a page every few seconds with the right password | 15:36:30 | none |
+| 25 logins at that FTP server with the right password | 20:42:59 | none |
+| The camera | 17:44:13 | none |
+| The house's own devices | 14:45:00 | three, at 15:45:39, 15:52:39 and 21:21:44: devices that call a service on a timer, D-004, severity 4. Nine such alerts were there already from the imported hours, and six of them went on |
+
+**What went wrong on purpose:**
+
+| | What became of the records |
+|---|---|
+| The API was stopped for seven minutes | 1,262 had piled up at the sensor and arrived afterwards |
+| The log was rotated | None lost, none twice |
+| The sender was restarted | It sent the current file again, and AegisNet skipped the 1,759 that it already had. The version that ships remembers how far it got |
+| The machine at the end of the tunnel was away for four minutes | The tunnel came back by itself. 777 had piled up and arrived |
+| All of AegisNet was down for four minutes | 726 had piled up and arrived |
+| AegisNet was updated, five times | It took about 21 seconds each time, and none was lost |
+| The sender was away while the log was rotated twice | It went on where it had stopped, through both files. None lost, none twice |
+| Redis was restarted while uploads waited in it | It forgot three of them, with 359 records. AegisNet found their files five minutes later and imported them |
+| PostgreSQL was killed for a minute in the middle of an import | 7,500 of 28,060 lines had been read. The import was finished five minutes after it was back, each line once |
+| The sensor's token was revoked | 304 piled up, and arrived with the first upload that carried the new one |
+| A service of the house was allowed, and twenty minutes later it was not any more | The alert about it stood still meanwhile, and went on four minutes later |
+
+**What it came to.** The sensor wrote 46,004 records of traffic, 32 of which were lines that Suricata had written
+twice, letter for letter. The other 45,972 are all in the database, each of them once. Half were there within 34 seconds
+and nine in ten within a minute. Those that waited longest, eleven minutes, were written while the API was stopped.
+The same rules, run over the sensor's files afterwards, raise the 19 alerts that the running system raised or went on
+with in those seven hours, and no other.
+
+**What it found.** Four things that no file had shown:
+
+- An alert stayed as it was at first sight. A sweep every minute meets a scan at its first twenty ports, and that is
+  what the alert went on saying. It grows now ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)), and
+  the scan in the table above was made to show it.
+- The sensor does not label every file that travels over FTP, 44 of 50 at first. The camera would have been called a
+  scanner for the rest, and is not any more
+  ([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md#corrected-after-the-measurement)).
+- The first request after Redis was restarted was refused, although Redis was there. It is not any more.
+- Three times D-001 called the infected device a scanner. It was not scanning: its line was down, and its clock went
+  from one time server to the next. That is not corrected, and the rule's
+  [known limitations](detection-rules.md#d-001-port-scan) say why.
+
+**What it does not say.** Recorded traffic is not a live network. The sensor heard no more than one house's worth of
+devices, on a card that had nothing else to do. That card missed 132 of 589,210 packets, all in one moment, and
+529 of the 517,593 recorded ones were never played, because they are larger than it can carry. All of it ran on
+one computer. The code also changed on the way: four of the five updates brought what the rehearsal itself and two
+reviews had asked for, and the corrections of a third review came after it. Whoever runs AegisNet on a network of
+their own will find what this could not.
+
 ---
 
 ## 10. Rate limits under concurrency (2026-09-06)

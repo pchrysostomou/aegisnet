@@ -104,27 +104,27 @@ dedup key makes any overlap harmless.
 
 | Trigger | Interval | Who sends it |
 |---|---|---|
-| `POST /api/v1/detections/sweeps`, `make run-detectors MODE=async` | whatever the operator asked, at most 24 h | the API or the CLI |
-| `scheduled_sweep`, every `SWEEP_CADENCE_MINUTES` (10) | `[end − SWEEP_LOOKBACK_MINUTES, end)`, `end` = now floored to the cadence grid; 60 minutes by default | the `scheduler` service (periodiq) |
+| `POST /api/v1/detections/sweeps`, `make run-detectors MODE=async` | whatever the operator asked, at most 24 h. A rule sees nothing outside of it, so an interval of full hours is best | the API or the CLI |
+| `scheduled_sweep`, every `SWEEP_CADENCE_MINUTES` (10) | `[start, end)`: `end` = now floored to the cadence grid, `start` = the full hour at or before `end − SWEEP_LOOKBACK_MINUTES`, which is 60 by default | the `scheduler` service (periodiq) |
 | the post-ingest sweep, when a Suricata batch completes | the hours that the good lines of its file fall in, whether they are new or were already stored, neighbours joined into at most 24 h. More than a hundred separate stretches are swept by whole days | the worker after an import or an upload that it finished, the API after a `mode=sync` upload. A Zeek batch queues none, and neither does an import that the CLI runs itself (`make demo-ingest` without `MODE=async`). `POST_INGEST_SWEEP=false` turns it off |
 
 The lookback is why late events are not missed: an event that reaches the store within
-`lookback − cadence` minutes of its timestamp is inside the next scheduled interval. For a
-**flow** event the instant that counts is `flow.start`, which precedes the record's own
-timestamp by the flow's age (ADR-022), so the real margin is `lookback − cadence − age`. A
-flow long enough to exhaust it is swept by its own batch's post-ingest sweep, which covers the
-hours of the events in the file rather than a window off the wall clock, and only those: a connection
-that was open for a month brings back the hour in which it began, and not the month
-([ADR-045](adr/ADR-045-what-was-accepted-is-imported.md)). Lines that were already stored
-count too: they can be what an import that was cut off left behind, before any rule had looked at them.
-Rules
-with a one-hour window (D-004, D-005) are re-evaluated on the current partial hour bucket
-each tick; the first tick that finds the pattern creates the alert, later ticks hit the same
-dedup key. For D-004 that key lasts the UTC day, so a beacon that goes on is one alert whose
-`last_seen` keeps up with it. A scheduled message that waited more than `SCHEDULE_SKIP_DELAY_SECONDS` (300) on
-the queue is skipped; the next tick's lookback covers the gap. The nightly
-`nightly_baselines` actor recomputes `asset_baselines` at `BASELINE_RECOMPUTE_HOUR` (02:00 on
-the scheduler's clock, UTC in the image) over `BASELINE_WINDOW_DAYS` (7).
+`lookback − cadence` minutes of its timestamp is inside the next scheduled interval. For a **flow**
+event the instant that counts is `flow.start`, which precedes the record's own timestamp by the flow's
+age (ADR-022), so the real margin is `lookback − cadence − age`. A flow long enough to exhaust it is
+swept by its own batch's post-ingest sweep, which covers the hours of the events in the file rather than
+a window off the wall clock, and only those: a connection that was open for a month brings back the hour
+in which it began, and not the month ([ADR-045](adr/ADR-045-what-was-accepted-is-imported.md)). Lines
+that were already stored count too: they can be what an import that was cut off left behind, before any
+rule had looked at them. Rules with a one-hour window (D-004, D-005) are re-evaluated on the current
+partial hour bucket each tick; the first tick that finds the pattern creates the alert, later ticks hit
+the same dedup key. An hour that would have been quiet as a whole can therefore raise an alert while it
+goes on ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md#an-hour-that-is-not-over-yet)).
+For D-004 that key lasts the UTC day, so a beacon that goes on is one alert whose `last_seen` keeps up
+with it. A scheduled message that waited more than `SCHEDULE_SKIP_DELAY_SECONDS` (300) on the queue is
+skipped; the next tick's lookback covers the gap. The nightly `nightly_baselines` actor recomputes
+`asset_baselines` at `BASELINE_RECOMPUTE_HOUR` (02:00 on the scheduler's clock, UTC in the image) over
+`BASELINE_WINDOW_DAYS` (7).
 
 ## How the rules are scored (`make eval`)
 
@@ -210,8 +210,10 @@ a distributed scan from many sources is not detected
 A sweep of outside hosts that *all* answer looks like browsing and is not reported, and neither is malware
 that talks to dozens of living peers. The other way round, an honest machine with many dead contacts can trip
 the rule: a device whose list of time servers is out of date, a resolver whose name servers are gone, a mail
-server with many dead recipients. So can a device that stores many files over FTP with encryption, because the
-sensor cannot read which ports were agreed on.
+server with many dead recipients. So can every machine in use while the line to the outside is down, because
+then no door opens. Leaving out a machine that nobody answers would leave out worms: in 63 of the 68 alerts on a
+recorded one nothing outside had answered it either. A device that stores many files over FTP with encryption can
+trip the rule too, because the sensor cannot read which ports were agreed on.
 These are recorded rather than patched: each would need a different rule or a longer window and its own
 false-positive study.
 
@@ -437,8 +439,8 @@ irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs
 
 - **Rhythm does not say who is on the other end.** A push service or a cloud keep-alive passes the
   same tests as a command-and-control server. On eight days of a network of household devices the
-  rule raised 10 to 15 alerts a day, all of them benign. Listing those services is the operator's
-  part.
+  rule raises 14 to 19 alerts a day as a running system judges them, and 10 to 15 when every hour is
+  judged once and as a whole. All of them are benign. Listing those services is the operator's part.
 - **Ten connections in an hour are the least it can judge.** In the five unseen recordings that say which
   servers commanded the bots, 364 of the 479 hours of contact held fewer. Malware that rotates through many
   servers is slow towards each of them.

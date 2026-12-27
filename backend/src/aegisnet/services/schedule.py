@@ -3,7 +3,7 @@
 Two triggers feed the ``detection`` queue besides ``POST /detections/sweeps``:
 
 * the **scheduled sweep**: every ``SWEEP_CADENCE_MINUTES`` the scheduler fires an actor
-  that sweeps the last ``SWEEP_LOOKBACK_MINUTES`` ending on the cadence grid. Consecutive
+  that sweeps at least the last ``SWEEP_LOOKBACK_MINUTES`` ending on the cadence grid. Consecutive
   ticks overlap on purpose, so an event that arrives late still meets a sweep; the alert
   dedup key turns the overlap into a no-op rather than a duplicate;
 * the **post-ingest sweep**: when a Suricata batch completes, the hours that its lines fall in
@@ -57,12 +57,19 @@ def is_overdue(accepted: datetime, handed_over: datetime, now: datetime) -> bool
 def scheduled_interval(
     now: datetime, *, cadence_minutes: int, lookback_minutes: int
 ) -> tuple[datetime, datetime]:
-    """``[end - lookback, end)`` where ``end`` is ``now`` floored to the cadence grid, so
-    two ticks that fire a few seconds apart sweep the same interval."""
+    """From a full hour, at least ``lookback_minutes`` back, to ``now`` floored to the cadence
+    grid, so two ticks that fire a few seconds apart sweep the same interval.
+
+    A rule with a window of an hour judges hours of the clock. An interval that begins at half past
+    ten would show it the second half of that hour as if it were all of it, and the call that
+    breaks a rhythm may have been in the first.
+    """
     if now.tzinfo is None:
         raise SweepError("the scheduler's clock must be timezone-aware")
     end = window_bucket(now, cadence_minutes * 60)
-    start = end - timedelta(minutes=lookback_minutes)
+    start = window_bucket(end - timedelta(minutes=lookback_minutes), HOUR_SECONDS)
+    if end - start > MAX_WINDOW:
+        start += timedelta(seconds=HOUR_SECONDS)
     validate_interval(start, end)
     return start, end
 

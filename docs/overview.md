@@ -44,7 +44,7 @@ timeline, the brief and the notes.</sub></p>
 ## What it does not claim
 
 Accuracy on a real network. On recordings that nobody here had opened before, the rules name 26 of 54
-infected computers and 3 of 18 clean ones, and a house full of ordinary devices costs 10 to 15 alerts a
+infected computers and 3 of 18 clean ones, and a house full of ordinary devices costs 14 to 19 alerts a
 day until its services are listed. The rules for failed logins and for unusual volume have never met a
 real attack. [Results and denominators](evaluation.md)
 

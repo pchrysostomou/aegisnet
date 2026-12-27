@@ -3,7 +3,8 @@
 - Status: accepted
 - Date: 2026-12-27
 - Amends [ADR-018](ADR-018-detection-sweep-alert-storage-and-failure-isolation.md) (point 3: what a
-  re-sweep may change), [ADR-023](ADR-023-correlation-and-incidents.md) (when a case is described
+  re-sweep may change), [ADR-020](ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md) (where a
+  scheduled sweep begins), [ADR-023](ADR-023-correlation-and-incidents.md) (when a case is described
   again) and [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (what stays of
   a stored alert)
 
@@ -35,6 +36,18 @@ hour, at severity 5. A scan of a whole network would have been told as a scan of
 5. **What an analyst has judged stays as it was judged.** Neither the alerts of a closed case nor the case
    change.
 
+### An hour that is not over yet
+
+D-004 and D-005 judge hours of the clock, and a live system asks them every minute about one that is still
+going on. That makes an alert quick, and it has a price: a rhythm that holds for a quarter of an hour and
+breaks afterwards is an alert, and an alert that was raised stays. On
+[eight recorded days of a house](../evaluation.md#as-a-running-system-would-have-judged-them) the rules raise 90
+alerts when every hour is judged once, after it is over, and 125 when it is judged while it goes on.
+
+Another seven had no such excuse. The scheduled sweep covered the last sixty minutes. At twenty past ten those
+begin at twenty past nine, and the rules were shown the hour from nine without its first twenty minutes, as if
+that were all of it. **A scheduled sweep begins at a full hour now.**
+
 ## Consequences
 
 - An analyst can look at an alert twice and read two numbers. Both were true, and the evidence names the
@@ -49,8 +62,8 @@ hour, at severity 5. A scan of a whole network would have been told as a scan of
 
 ## Alternatives
 
-- **Wait until the window is over.** A scan would be told up to ten minutes late and a beacon up to an
-  hour. Hearing sooner is what a live sensor is for.
+- **Wait until the window is over.** It would spare a house about four alerts a day. A scan would be told up to
+  ten minutes late and a beacon up to an hour, and hearing sooner is what a live sensor is for.
 - **Raise another alert each time it has grown.** One scan would fill its case with alerts that differ in
   a number.
 - **Keep the first numbers beside the current ones.** Two sets of evidence would need explaining, and

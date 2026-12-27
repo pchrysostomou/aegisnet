@@ -25,6 +25,7 @@ from aegisnet.adapters.queue.names import (
     RESUME_UPLOADS_ACTOR,
     SCHEDULED_SWEEP_ACTOR,
 )
+from aegisnet.domain.detectors import default_detectors
 from aegisnet.domain.enums import IngestStatus, SourceType
 from aegisnet.domain.ports import BatchCounts, ImportedBatch
 from aegisnet.services.correlation_service import CorrelationRunError
@@ -59,7 +60,7 @@ def test_cron_lines_follow_the_settings() -> None:
 def test_scheduled_interval_ends_on_the_cadence_grid_and_looks_back() -> None:
     start, end = scheduled_interval(T, cadence_minutes=10, lookback_minutes=60)
     assert end == datetime(2026, 9, 5, 12, 30, tzinfo=UTC)
-    assert start == datetime(2026, 9, 5, 11, 30, tzinfo=UTC)
+    assert start == datetime(2026, 9, 5, 11, tzinfo=UTC)
     # Two ticks a few seconds apart sweep the same interval; dedup makes the overlap free.
     assert scheduled_interval(
         T + timedelta(seconds=40), cadence_minutes=10, lookback_minutes=60
@@ -67,6 +68,18 @@ def test_scheduled_interval_ends_on_the_cadence_grid_and_looks_back() -> None:
         start,
         end,
     )
+
+
+def test_a_scheduled_sweep_shows_no_rule_an_hour_without_its_beginning() -> None:
+    """Every rule's windows begin with the hour, so an interval that begins there cuts none."""
+    assert all(3600 % detector.spec.window_seconds == 0 for detector in default_detectors())
+    for lookback in (10, 60, 90, 1440):
+        for minute in range(0, 24 * 60, 5):
+            now = T.replace(hour=0, minute=0) + timedelta(minutes=minute)
+            start, end = scheduled_interval(now, cadence_minutes=10, lookback_minutes=lookback)
+            assert (start.minute, start.second) == (0, 0)
+            assert end - start <= timedelta(hours=24)
+            assert end - start >= min(timedelta(minutes=lookback), timedelta(hours=23))
 
 
 def test_scheduled_interval_refuses_a_naive_clock() -> None:

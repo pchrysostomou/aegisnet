@@ -1,4 +1,4 @@
-"""Measure four small recordings through the tool's command line, as the documents describe."""
+"""Measure small recordings through the tool's command line, as the documents describe."""
 
 import csv
 import importlib.util
@@ -7,9 +7,11 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
+from aegisnet.domain.eve.normalizer import normalize_line
 from tests.conftest import REPO_ROOT
 
 pytestmark = pytest.mark.unit
@@ -69,6 +71,17 @@ def folder(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.fixture()
+def tool(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    where = REPO_ROOT / "tools/measure_recordings.py"
+    spec = importlib.util.spec_from_file_location("measure_recordings", where)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
 def measure(folder: Path, *options: str) -> subprocess.CompletedProcess[str]:
     script = str(REPO_ROOT / "tools/measure_recordings.py")
     return subprocess.run(  # noqa: S603 - trusted interpreter and local script
@@ -96,6 +109,10 @@ def test_each_kind_of_recording_is_counted_its_own_way(folder: Path) -> None:
     }
     assert bot["events"] == 34 and bot["machines"] == {"10.0.2.15": {"D-004": 1}}, "first day only"
     assert desk["machines"] == {"10.0.0.8": {}} and house["alerts"] == {"D-004": 2}
+    assert house["raised"] == [
+        "D-004:src_ip=10.0.0.1:203.0.113.0/24:443:2018-06-13T00:00:00+00:00",
+        "D-004:src_ip=10.0.0.2:203.0.113.0/24:443:2018-06-13T00:00:00+00:00",
+    ]
 
     totals = report["totals"]
     assert totals["check_ins"]["hours"] == 3 and totals["check_ins"]["recognised"] == 2
@@ -105,16 +122,53 @@ def test_each_kind_of_recording_is_counted_its_own_way(folder: Path) -> None:
     assert set(report["rules"]) == {"D-001", "D-002", "D-003", "D-004", "D-005"}
 
 
+def test_a_running_system_judges_an_hour_before_it_is_over(folder: Path) -> None:
+    """A device that keeps time for fifteen minutes and then does not is no timer in the end, and
+    the alert of the first fifteen minutes is there all the same."""
+    noon = datetime(2018, 6, 13, 12, tzinfo=UTC)
+    calls = timer(noon, "10.0.0.1", "203.0.113.1", 15)
+    calls += [
+        connection(noon + timedelta(minutes=15, seconds=2 * second**2), "10.0.0.1", "203.0.113.1")
+        for second in range(1, 36)
+    ]
+    (folder / "house" / "eve.json").write_text("\n".join(calls) + "\n", encoding="utf-8")
+    afterwards, live = (
+        json.loads(measure(folder, *options).stdout) for options in ((), ("--live",))
+    )
+    assert (afterwards["live"], live["live"]) == (False, True)
+    assert afterwards["totals"]["network"]["alerts"] == {}
+    assert live["totals"]["network"]["alerts"] == {"D-004": 1}
+    for report in (afterwards, live):
+        assert report["totals"]["network"]["events"] == 50
+        assert report["recordings"][1]["machines"] == {"10.0.2.15": {"D-004": 1}}
+        assert report["totals"]["clean"]["named by any rule"] == 0
+
+
+@pytest.mark.parametrize(
+    ("protocol", "state", "silence"),
+    [
+        ("TCP", "new", 60),
+        ("TCP", "established", 600),
+        ("TCP", "closed", 60),
+        ("UDP", "new", 30),
+        ("UDP", "established", 300),
+        ("ICMP", "established", 300),
+    ],
+)
+def test_a_connection_is_written_down_when_it_has_been_silent_for_long_enough(
+    tool: ModuleType, protocol: str, state: str, silence: int
+) -> None:
+    noon = datetime(2018, 6, 13, 12, tzinfo=UTC)
+    record = json.loads(connection(noon, "10.0.0.1", SERVER)) | {"proto": protocol}
+    record["flow"] |= {"end": "2018-06-13T12:05:00.000000+0000", "state": state}
+    event = normalize_line(json.dumps(record), now=noon + timedelta(days=1))
+    assert tool.written_down(event) == noon + timedelta(minutes=5, seconds=silence)
+
+
 def test_an_hour_that_a_sweep_would_leave_out_is_left_out(
-    folder: Path, monkeypatch: pytest.MonkeyPatch
+    folder: Path, tool: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A sweep examines no hour that holds more events than it may load, however loud it was."""
-    where = REPO_ROOT / "tools/measure_recordings.py"
-    spec = importlib.util.spec_from_file_location("measure_recordings", where)
-    assert spec is not None and spec.loader is not None
-    tool = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, spec.name, tool)
-    spec.loader.exec_module(tool)
     [_, bot, _, _] = tool.recordings(folder / "list.csv", "held-out")
 
     whole = tool.measure(bot, folder / "bot" / "eve.json")
@@ -125,6 +179,8 @@ def test_an_hour_that_a_sweep_would_leave_out_is_left_out(
     assert cut["machines"] == {"10.0.2.15": {}}, "the hour with the thirty calls was too full"
     assert cut["hours too full to examine"] == 1
     assert cut["events"] == whole["events"] and cut["check_ins"] == whole["check_ins"]
+    live = tool.measure(bot, folder / "bot" / "eve.json", live=True)
+    assert live["machines"] == {"10.0.2.15": {"D-004": 1}}, "it was not too full from the start"
 
 
 def test_design_and_held_out_recordings_are_never_mixed(folder: Path) -> None:

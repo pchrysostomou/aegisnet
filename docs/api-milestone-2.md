@@ -64,7 +64,8 @@ already stored, in pieces of at most 24 hours: in the worker after an upload or 
 `POST /api/v1/ingest/eve?mode=sync`, whose `ingest.batch_created` audit entry carries `sweeps_queued`. A
 Zeek batch queues none, and neither does any batch with `POST_INGEST_SWEEP=false`.
 
-The `scheduler` service sends `scheduled_sweep` every ten minutes, for the last hour. It also sends
+The `scheduler` service sends `scheduled_sweep` every ten minutes, for the last full hour and what there is
+of this one. It also sends
 `nightly_baselines` at 02:00 and `nightly_retention` at 03:00 UTC; the second does nothing unless
 `RETENTION_ENABLED` is on.
 

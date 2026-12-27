@@ -37,7 +37,9 @@ tail -f /var/log/suricata/eve.json       # lines appear when something uses the 
 Everything else in Suricata's configuration can stay as it came. Four of AegisNet's five rules read the records
 of the connections themselves. The fifth, D-002, needs to be told when a login failed, and that is what
 [`aegisnet.rules`](../infra/sensor/aegisnet.rules) is for: Suricata's package brings no signatures of its own.
-If you already keep signatures up to date with `suricata-update`, give it this file with `--local` instead.
+The file covers SSH, FTP, Telnet, and web pages that ask for the password in the browser's own window. A page with
+a form of its own is not covered, and nothing inside HTTPS is. If you already keep signatures up to date with
+`suricata-update`, give it this file with `--local` instead.
 
 ## 3. Send what it writes
 
@@ -100,7 +102,7 @@ every night at 02:00 UTC, and a machine is judged once 24 hours of its traffic a
 
 **The first alerts are not attacks.** Televisions, cameras and phones call their makers on a timer, and to D-004
 that looks like a program that calls home. In [recordings of a house](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)
-with about twenty such devices it raised 10 to 15 alerts a day, all of this kind.
+with about twenty such devices it raises 14 to 19 alerts a day, all of this kind.
 
 For each one, open the case and look at the device and at the address it calls. If you know the service, close
 the case as benign and add the address to this line of `.env`, on the machine where AegisNet runs. Add its network
@@ -110,7 +112,11 @@ instead when the service uses several addresses:
 BEACON_ALLOWED_DESTINATIONS=52.193.63.0/24,15.72.255.4
 ```
 
-`make up` puts it into force. After a few days what is left is worth reading.
+`make up` puts it into force. In those recordings, whoever had done that every evening would have had 18 alerts to
+look at on the first day and about three on each day after it.
+
+**While your line is down,** D-001 may call a machine in use a scanner. It looks for doors that stay shut, and then
+all of them do.
 
 **No alert does not mean that nothing is wrong.** On recordings of 54 infected computers the rules named 26.
 

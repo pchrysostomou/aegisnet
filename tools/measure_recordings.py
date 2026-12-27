@@ -4,6 +4,10 @@ Each recording is a packet capture that this project's own sensor has read: LIST
 EVE_DIR holds ``<recording>/eve.json`` for each. A recording whose file is missing is an error, not
 a zero. The rules are those of the backend that runs this script, so two versions of a rule are
 compared by running it twice, once with the backend of each checkout.
+
+A recording is judged after the fact, every hour once and as a whole. A running system looks every
+minute, at hours that are not over yet, and an alert that it raised stays. ``--live`` judges the
+recordings the way that it would.
 """
 
 from __future__ import annotations
@@ -12,11 +16,13 @@ import argparse
 import csv
 import json
 import sys
+from bisect import insort
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from itertools import groupby, repeat
 from pathlib import Path
 
 from aegisnet.adapters.files.labelled import row_from_normalized
@@ -35,7 +41,13 @@ from aegisnet.domain.ports import EventRow
 KINDS = ("check-ins", "infected", "clean", "network")
 FIRST_DAY = timedelta(hours=24)
 HOUR = 3600
+SILENCE = {"TCP": {"new": 60, "established": 600, "closed": 60}}
+SILENCE_OTHERWISE = {"new": 30, "established": 300}
+"""After how many seconds without a packet Suricata writes a connection down, by its state. These
+are the values of the configuration that comes with it."""
 Server = tuple[str, int]
+Alerts = dict[str, tuple[str, str]]
+"""The dedup key of every alert, with the entity that it names and its rule."""
 
 
 @dataclass(frozen=True)
@@ -70,6 +82,20 @@ def recordings(path: Path, split: str) -> list[Recording]:
     return chosen
 
 
+def order(row: EventRow) -> tuple[datetime, int]:
+    return row.event_time, row.id.int
+
+
+def written_down(event: NormalizedEvent) -> datetime:
+    """When a sensor on a live network would have written this record. A connection is written down
+    once it is over, and a sensor that reads a recording does not wait for that."""
+    if event.event_type is not EventType.flow:
+        return event.event_time
+    flow = event.payload["flow"]
+    silence = SILENCE.get(event.proto or "", SILENCE_OTHERWISE).get(flow.get("state"), 0)
+    return datetime.fromisoformat(flow["end"]).astimezone(UTC) + timedelta(seconds=silence)
+
+
 def events(path: Path) -> list[EventRow]:
     """What an import would have stored. The recording's own last record stands for the present,
     because the clocks of some recordings start in 1970."""
@@ -86,8 +112,8 @@ def events(path: Path) -> list[EventRow]:
             event = normalize_line(line, now=present)
             if isinstance(event, NormalizedEvent) and event.event_hash not in seen:
                 seen.add(event.event_hash)
-                rows.append(row_from_normalized(event))
-    rows.sort(key=lambda row: (row.event_time, row.id.int))
+                rows.append(replace(row_from_normalized(event), ingested_at=written_down(event)))
+    rows.sort(key=order)
     return rows
 
 
@@ -141,7 +167,32 @@ def check_ins(rows: list[EventRow], entry: Recording, beaconing: Detector) -> Co
     return counts
 
 
-def measure(entry: Recording, path: Path) -> dict:
+def after_the_fact(rows: list[EventRow], detectors: dict[str, Detector]) -> Alerts:
+    return {
+        alert.dedup_key: (alert.entity.value, rule)
+        for rule, detector in detectors.items()
+        for window in windows(rows, detector.spec.window_seconds)
+        for alert in detector.run(window)
+    }
+
+
+def as_it_happens(rows: list[EventRow], detectors: dict[str, Detector]) -> Alerts:
+    """Once a minute, every hour that something new belongs to, with what is there of it so far."""
+    raised: Alerts = {}
+    hours: dict[int, list[EventRow]] = defaultdict(list)
+    arrivals = sorted(rows, key=lambda row: row.ingested_at)
+    for _, arrived in groupby(arrivals, key=lambda row: int(row.ingested_at.timestamp()) // 60):
+        touched = set()
+        for row in arrived:
+            hour = int(row.event_time.timestamp()) // HOUR
+            insort(hours[hour], row, key=order)
+            touched.add(hour)
+        for hour in touched:
+            raised |= after_the_fact(examined(hours[hour])[0], detectors)
+    return raised
+
+
+def measure(entry: Recording, path: Path, live: bool = False) -> dict:
     detectors = {detector.spec.rule_id: detector for detector in default_detectors()}
     rows = events(path)
     if rows and entry.kind != "check-ins":
@@ -154,14 +205,11 @@ def measure(entry: Recording, path: Path) -> dict:
     if entry.kind == "check-ins":
         return result
     shown, result["hours too full to examine"] = examined(rows)
-    raised = {
-        alert.dedup_key: (alert.entity.value, rule)
-        for rule, detector in detectors.items()
-        for window in windows(shown, detector.spec.window_seconds)
-        for alert in detector.run(window)
-    }
+    raised = as_it_happens(rows, detectors) if live else after_the_fact(shown, detectors)
     result["alerts"] = Counter(rule for _, rule in raised.values())
-    if entry.kind != "network":
+    if entry.kind == "network":
+        result["raised"] = sorted(raised)
+    else:
         result["machines"] = {
             machine: Counter(rule for entity, rule in raised.values() if entity == machine)
             for machine in sorted(entry.machines or busiest(rows))
@@ -196,6 +244,7 @@ def main() -> None:
     parser.add_argument("list", type=Path)
     parser.add_argument("eve_dir", type=Path)
     parser.add_argument("--split", default="held-out", help="design or held-out")
+    parser.add_argument("--live", action="store_true", help="judge them as a running system would")
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
     chosen = recordings(args.list, args.split)
@@ -203,9 +252,9 @@ def main() -> None:
     if missing := [str(path) for path in paths if not path.is_file()]:
         parser.error(f"not read by the sensor yet: {', '.join(missing)}")
     with ProcessPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(measure, chosen, paths))
+        results = list(pool.map(measure, chosen, paths, repeat(args.live)))
     rules = {detector.spec.rule_id: detector.spec.version for detector in default_detectors()}
-    report = {"rules": rules, "recordings": results, "totals": totals(results)}
+    report = {"rules": rules, "live": args.live, "recordings": results, "totals": totals(results)}
     json.dump(report, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
 

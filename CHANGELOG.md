@@ -156,6 +156,8 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 - An import that was cut off left lines behind that no rule ever looked at. Whoever sent the file again
   got them back as duplicates, and only the hours of the new lines were swept. A finished batch is swept
   over every hour that its lines fall in now, and over no other.
+- The sweep of every ten minutes showed D-004 and D-005 the rest of an hour as if it were all of it, so a
+  rhythm that was broken early in that hour looked unbroken. It begins at a full hour now (ADR-044).
 - What was accepted could still be lost. When PostgreSQL went away during an import, or Redis was restarted
   while uploads waited, the lines that were not stored yet were gone, although `202` had told the sender that
   they could be forgotten. The file stays in the spool until its batch is finished now, and is taken up again

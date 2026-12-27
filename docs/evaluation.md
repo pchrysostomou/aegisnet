@@ -698,13 +698,34 @@ connections to that server and nothing else.
 conclusion. A bot that goes round thirty servers calls each of them seldom. 133 of the hours were with servers
 that appear nowhere in the design recordings, and both versions recognise 44 of them.
 
+#### As a running system would have judged them
+
+The tables above judge every hour once, after it is over. A running system looks every minute, at an hour that is
+still going on, and an alert that it raised stays when the rhythm breaks later
+([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md#an-hour-that-is-not-over-yet)). With `--live` the
+same tool takes the records in the order in which a sensor on the wire would have written them down, and looks as
+often. The rules are the shipped ones, and nothing was chosen after these numbers were known.
+
+| | Every hour once | As it goes on |
+|---|---:|---:|
+| Infected computers named by any rule, of 54 | 26 | 27 |
+| Clean computers named by any rule, of 18 | 3 | 3 |
+| Alerts on the clean computers | 13 | 15 |
+| Alerts on the household network in four days | 47 | 64 |
+| Alerts on the four other days of the same house, which are design recordings | 43 | 61 |
+
+**What a house costs.** On its eight days that is 18, 14, 15, 14, 14, 17, 14 and 19 alerts, all of D-004, for the
+services that thirteen devices call. Most of them come back every day. Somebody who looks at each service once, and
+puts its network into `BEACON_ALLOWED_DESTINATIONS` in the evening, has 18 to look at on the first day and 23 on the
+seven days after it.
+
 **What this does not say.**
 
 - These are bots that a laboratory ran on purpose between 2011 and 2021, clean computers of the same
   laboratory from 2013 to 2017, and a household of 2018. They are not a sample of what a network meets today.
 - D-002 raised nothing, and D-005 judged nothing: it needs a day of a computer's past. Neither has ever met a
   real attack.
-- A recording is not a live network. The rules saw complete files, read after the fact.
+- A recording is not a live network. The next section comes closer to one.
 - The held-out recordings have been opened now. They cannot judge another version.
 
 <details>
@@ -789,11 +810,11 @@ suricata -c /etc/suricata/suricata.yaml -r <recording>.pcap -k none -l eve/<reco
 ENV=test uv run --project backend --frozen python tools/measure_recordings.py tools/recordings.csv eve
 ```
 
-`--split design` measures the other group. For the earlier versions, run the same tool with
-`PYTHONPATH=<checkout>/backend/src`: commit `aa5eb90` has D-001 version 1 and D-004 version 2, and `ffc5ae7` has
-D-001 version 2 and D-004 version 3. The first scoring stopped before it printed anything, because one
-recording has an hour with more events than a sweep may load. The tool was corrected in `ffc5ae7` and leaves such
-an hour out, as a sweep does.
+`--split design` measures the other group, and `--live` judges either as a running system would. For the earlier
+versions, run the same tool with `PYTHONPATH=<checkout>/backend/src`: commit `aa5eb90` has D-001 version 1 and
+D-004 version 2, and `ffc5ae7` has D-001 version 2 and D-004 version 3. The first scoring stopped before it
+printed anything, because one recording has an hour with more events than a sweep may load. The tool was
+corrected in `ffc5ae7` and leaves such an hour out, as a sweep does.
 
 The infected and the clean computers are from the
 [Stratosphere Laboratory](https://www.stratosphereips.org/datasets-overview), CTU-13 among them, and the household

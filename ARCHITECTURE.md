@@ -194,7 +194,7 @@ address, port, protocol and time ([sensor evidence](docs/sensor-evidence.md)).
 | What | Interval | Files its alerts into cases |
 |---|---|---|
 | A finished Suricata batch, imported by the worker or uploaded with `mode=sync` | The hours its good lines fall in, new or not, in pieces of at most 24 | yes |
-| The scheduler, every ten minutes | The last sixty minutes | yes |
+| The scheduler, every ten minutes | The last full hour and what there is of this one | yes |
 | An administrator, with `POST /api/v1/detections/sweeps` | The one that was asked for | yes |
 | `make run-detectors` | The one that was asked for | with `MODE=async`; otherwise `make correlate` does it |
 

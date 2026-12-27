@@ -76,7 +76,7 @@ All nine conditions were met. The evidence for each one is in the
 - **Real malware and clean computers.** 115 published recordings were read by this project's own sensor. 67 of
   them were set aside before anybody opened them, and scored once. Of 54 infected computers the rules name 26,
   among them all twelve bots that scan, and of 18 clean ones 3. Before D-001 was corrected that was 33 and 14:
-  it took browsing for a scan. A house full of ordinary devices costs 10 to 15 alerts a day
+  it took browsing for a scan. A house full of ordinary devices costs 14 to 19 alerts a day
   ([evaluation](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)).
 - **D-004 on contact with command-and-control servers.** Version 1 recognised 1 of 34 labelled hours in three
   public captures. Version 2 was designed on those. On fourteen others it recognises 94 of 212 hours, and on the
@@ -118,7 +118,7 @@ All nine conditions were met. The evidence for each one is in the
   matches a sensor. Only the output of a real sensor can show that, from the lab or from a recording,
   and it has to be looked at again for every new rule.
 - **Beaconing on legitimate periodic traffic.** A push service keeps time as well as malware does.
-  On a network of household devices D-004 raises 10 to 15 benign alerts a day until the operator
+  On a network of household devices D-004 raises 14 to 19 benign alerts a day until the operator
   lists those services in `BEACON_ALLOWED_DESTINATIONS`.
 - **Indirect prompt injection is contained, not eliminated.** Nothing an attacker writes in the
   traffic reaches the model. A page that it reads on a listed site is still somebody else's text,

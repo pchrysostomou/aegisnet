@@ -134,8 +134,9 @@ class Settings(BaseSettings):
 
     # ---- schedule and post-ingest sweeps (ADR-020)
     # The scheduler fires a sweep every SWEEP_CADENCE_MINUTES (must divide 60 so the ticks
-    # sit on a fixed grid) over the last SWEEP_LOOKBACK_MINUTES; late-arriving events are
-    # picked up by the overlap, duplicates are absorbed by the alert dedup key.
+    # sit on a fixed grid) over the last SWEEP_LOOKBACK_MINUTES, and from there back to the full
+    # hour; late-arriving events are picked up by the overlap, duplicates are absorbed by the
+    # alert dedup key.
     sweep_cadence_minutes: Annotated[int, Field(ge=1, le=60)] = 10
     sweep_lookback_minutes: Annotated[int, Field(ge=10, le=1440)] = 60
     # The nightly baseline recompute: hour on the scheduler's clock (UTC in the image).

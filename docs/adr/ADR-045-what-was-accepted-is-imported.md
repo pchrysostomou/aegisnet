@@ -61,8 +61,8 @@ compresses, looks and restarts in eighty random orders, and what arrives has to 
 
 - What a sensor hands over survives a restart of the database, of Redis, of the worker, or of all of them. It
   is imported at most ten minutes after everything is back, and swept then.
-- A sweep that waits in Redis when Redis is restarted is still lost. The sweep of the last sixty minutes, every
-  ten minutes, makes up for it on a live network. For an old file `make run-detectors` does.
+- A sweep that waits in Redis when Redis is restarted is still lost. The scheduled sweep of the last hour or
+  two, every ten minutes, makes up for it on a live network. For an old file `make run-detectors` does.
 - The import of a registered dataset is not tried again. Its file stays in `samples/`, and whoever asked for it
   can ask again.
 - An upload that waits is in the volume `ingest_spool` and nowhere else. `make backup` copies what has been

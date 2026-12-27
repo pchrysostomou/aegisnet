@@ -238,7 +238,13 @@ scored on, 40,959 of them joined half-way, each of its 432 alerts is the same, e
 ## Consequences
 
 - Somebody who browses the web is no longer a scanner. On the household network the rules raise about
-  twelve alerts a day instead of 44, all of them D-004's, all of them the timers of ordinary devices.
+  twelve alerts a day instead of 44, all of them D-004's, all of them the timers of ordinary devices. A running
+  system raises about sixteen, because it does not wait until an hour is over
+  ([ADR-044](ADR-044-an-alert-grows-with-what-it-describes.md#an-hour-that-is-not-over-yet)).
+- A machine that is cut off from the outside can look like a scanner, because no door opens for it. The
+  [rehearsal](../evaluation.md#a-rehearsal-of-a-live-network-2026-12-27) met one that went from one time server to
+  the next. It cannot be told from a worm that is kept in: in 63 of the 68 alerts on a recorded one nothing outside
+  had answered it either.
 - Malware that talks to dozens of living servers is not D-001's business any more. When its rhythm does not
   give it away either, no rule names it. In all, 28 of the 54 infected computers go unnamed. Ten of the 26
   that are named are the bots of one recording; without that recording it is 16 of 44.

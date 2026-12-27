@@ -205,6 +205,8 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 - A case with a timeline of more than twenty lines was cut to twenty for the model without a word
   about it. The packet says now that it was cut, and so does the brief made from it.
 - The incident queue said that it shows the newest activity first. It shows the newest case first.
+- `make seed` could not seed a file again in which a machine had another name than before, or two had swapped
+  their addresses. An address goes to whoever the file gives it to now (ADR-015).
 - Every document was checked against the code, and what had gone out of date was corrected on whichever
   side was wrong.
 - The weekly load job failed on 2026-12-21 with nothing broken. The read-limit burst happened to

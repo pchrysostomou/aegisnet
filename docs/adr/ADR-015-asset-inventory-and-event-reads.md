@@ -30,7 +30,11 @@ whose networks are replaced by a `PATCH`.
    creates the new ones atomically and patches the existing ones in place (fields and
    networks). `make seed` runs it on `samples/assets/lab-assets.yml`, which is confined
    to the samples directory exactly like a dataset (T-1.6). Bulk creation is atomic and
-   capped at 500 entries.
+   capped at 500 entries. *(Amended in 2.2.0, when a list of one's own machines began to be
+   seeded again after every change: an address goes to whoever the file gives it to. Two
+   machines may swap theirs, and one that the file does not name loses an address that it
+   does, and is retired if it has no other. Any other overlap is still refused, before
+   anything is written.)*
 4. **Revision `0002_asset_network_delete_grant`** grants the runtime role DELETE on
    `asset_networks` only. `audit_log` and `events` stay append-only for that role; the
    grants matrix test names the one exception.

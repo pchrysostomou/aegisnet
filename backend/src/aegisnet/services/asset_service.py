@@ -23,6 +23,7 @@ from aegisnet.domain.assets import (
     IPAddress,
     IPNetwork,
     NetworkOverlapError,
+    NetworkSpec,
     find_internal_overlaps,
     find_overlaps,
 )
@@ -41,6 +42,8 @@ _UNKNOWN_ASSET = "unknown asset"
 class SeedResult:
     created: int
     updated: int
+    retired: tuple[str, ...] = ()
+    """The machines whose last address the file gave to another one."""
 
 
 class AssetService:
@@ -73,34 +76,49 @@ class AssetService:
 
     async def bulk_create(self, specs: Sequence[AssetSpec]) -> tuple[AssetRecord, ...]:
         """Atomic: every asset is stored or none is."""
-        if len(specs) > MAX_BULK:
-            raise BulkTooLargeError(f"at most {MAX_BULK} assets per request")
-        hostnames = [spec.hostname for spec in specs if spec.hostname]
-        if len(set(hostnames)) != len(hostnames):
-            raise HostnameConflictError("duplicate hostname in request")
-        internal = find_internal_overlaps([n.cidr for n in spec.networks] for spec in specs)
-        if internal:
-            raise NetworkOverlapError(internal)
-        for hostname in hostnames:
-            await self._check_hostname_free(hostname)
+        self._check_among_themselves(specs)
+        for spec in specs:
+            await self._check_hostname_free(spec.hostname)
         await self._check_overlaps([n.cidr for spec in specs for n in spec.networks])
         return await self._store.create_many(specs, self._clock())
 
     async def seed(self, specs: Sequence[AssetSpec]) -> SeedResult:
-        """Idempotent seeding by hostname: new hostnames are created atomically, existing
-        ones are updated in place with the spec's fields and networks."""
+        """Make the inventory agree with a file about the machines that the file names. They are
+        known by hostname: a new one is created, a known one updated in place. An address goes
+        to whoever the file gives it to. A machine that the file does not name loses it then, and
+        is retired if it has no other. Everything is checked before anything is written."""
         if any(spec.hostname is None for spec in specs):
             raise HostnameConflictError("every seeded asset needs a hostname")
+        self._check_among_themselves(specs)
+        known: list[tuple[AssetSpec, AssetRecord]] = []
         new: list[AssetSpec] = []
-        existing: list[tuple[AssetRecord, AssetSpec]] = []
         for spec in specs:
             assert spec.hostname is not None
             record = await self._store.get_by_hostname(spec.hostname)
             if record is None:
                 new.append(spec)
             else:
-                existing.append((record, spec))
-        for record, spec in existing:
+                known.append((spec, record))
+
+        given = [network.cidr for spec in specs for network in spec.networks]
+        named = {record.id for _, record in known}
+        others = [n for n in await self._store.networks() if n.asset_id not in named]
+        kept = [network for network in others if network.cidr not in given]
+        if overlaps := find_overlaps(given, kept):
+            raise NetworkOverlapError(overlaps)
+
+        now, retired = self._clock(), []
+        for loser in dict.fromkeys(n.asset_id for n in others if n.cidr in given):
+            left = [
+                NetworkSpec(cidr=n.cidr, is_primary=n.is_primary)
+                for n in kept
+                if n.asset_id == loser
+            ]
+            if left:
+                await self._store.update(loser, AssetPatch(networks=left), now)
+            elif gone := await self._store.deactivate(loser, now):
+                retired.append(gone.hostname or str(gone.id))
+        for spec, record in known:
             patch = AssetPatch(
                 environment=spec.environment,
                 owner=spec.owner,
@@ -110,10 +128,10 @@ class AssetService:
                 networks=list(spec.networks),
                 is_active=True,
             )
-            await self.update(record.id, patch)
+            await self._store.update(record.id, patch, now)
         if new:
-            await self.bulk_create(new)
-        return SeedResult(created=len(new), updated=len(existing))
+            await self._store.create_many(new, now)
+        return SeedResult(created=len(new), updated=len(known), retired=tuple(retired))
 
     async def update(self, asset_id: UUID, patch: AssetPatch) -> AssetRecord:
         current = await self.get(asset_id)
@@ -135,6 +153,16 @@ class AssetService:
         return record
 
     # ---------------------------------------------------------------- checks
+    @staticmethod
+    def _check_among_themselves(specs: Sequence[AssetSpec]) -> None:
+        if len(specs) > MAX_BULK:
+            raise BulkTooLargeError(f"at most {MAX_BULK} assets per request")
+        hostnames = [spec.hostname for spec in specs if spec.hostname]
+        if len(set(hostnames)) != len(hostnames):
+            raise HostnameConflictError("duplicate hostname in request")
+        if internal := find_internal_overlaps([n.cidr for n in spec.networks] for spec in specs):
+            raise NetworkOverlapError(internal)
+
     async def _check_hostname_free(self, hostname: str | None) -> None:
         if hostname is not None and await self._store.get_by_hostname(hostname) is not None:
             raise HostnameConflictError("hostname already exists")

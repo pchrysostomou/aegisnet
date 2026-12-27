@@ -621,7 +621,13 @@ def cmd_seed(settings: Settings, samples_dir: Path, name: str) -> int:
     specs = load_seed_file(samples_dir, name)
     result = _run(settings, lambda s: s.assets.seed(specs))
     _emit(
-        {"seed": name, "assets": len(specs), "created": result.created, "updated": result.updated}
+        {
+            "seed": name,
+            "assets": len(specs),
+            "created": result.created,
+            "updated": result.updated,
+            "retired": list(result.retired),
+        }
     )
     return EXIT_OK
 

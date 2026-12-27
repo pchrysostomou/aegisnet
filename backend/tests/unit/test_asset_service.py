@@ -168,6 +168,65 @@ async def test_seed_creates_then_updates_by_hostname(
         await service.seed([AssetSpec.model_validate({"environment": "lab"})])
 
 
+async def _inventory(service: AssetService) -> dict[str | None, list[str]]:
+    page = await service.list(AssetFilter(limit=50))
+    return {record.hostname: [str(n.cidr) for n in record.networks] for record in page.items}
+
+
+async def test_a_file_that_changed_is_seeded_again(service: AssetService) -> None:
+    """The guide says to do that after every change (docs/live-sensor.md). A machine that got
+    another name and two that swapped their addresses used to end in an overlap."""
+    await service.seed([_spec("laptop", "192.168.1.23/32"), _spec("phone", "192.168.1.24/32")])
+
+    swapped = [_spec("laptop", "192.168.1.24/32"), _spec("phone", "192.168.1.23/32")]
+    assert (await service.seed(swapped)).retired == ()
+    assert await _inventory(service) == {
+        "laptop": ["192.168.1.24/32"],
+        "phone": ["192.168.1.23/32"],
+    }
+
+    renamed = [_spec("laptop", "192.168.1.24/32"), _spec("tablet", "192.168.1.23/32")]
+    outcome = await service.seed(renamed)
+    assert (outcome.created, outcome.updated, outcome.retired) == (1, 1, ("phone",))
+    resolved = await service.resolve(ip_address("192.168.1.23"))
+    assert resolved is not None and resolved.asset.hostname == "tablet"
+
+    # The old name comes back, and one that is left out stays what it was.
+    assert (await service.seed([_spec("phone", "192.168.1.23/32")])).retired == ("tablet",)
+    assert await _inventory(service) == {
+        "laptop": ["192.168.1.24/32"],
+        "phone": ["192.168.1.23/32"],
+    }
+
+
+async def test_a_machine_that_the_file_does_not_name_loses_only_what_the_file_gives_away(
+    service: AssetService,
+) -> None:
+    server = await service.create(_spec("server", "192.168.1.9/32", "192.168.1.10/32"))
+    assert (await service.seed([_spec("printer", "192.168.1.10/32")])).retired == ()
+    assert await _inventory(service) == {
+        "server": ["192.168.1.9/32"],
+        "printer": ["192.168.1.10/32"],
+    }
+    assert (await service.get(server.id)).networks[0].is_primary
+
+
+async def test_a_file_that_contradicts_the_inventory_or_itself_changes_nothing(
+    service: AssetService,
+) -> None:
+    await service.create(_spec("site", "192.168.1.0/24"))
+    await service.create(_spec("laptop", "10.0.0.23/32"))
+    before = await _inventory(service)
+    moved = _spec("laptop", "10.0.0.24/32")
+    with pytest.raises(NetworkOverlapError, match=r"192\.168\.1\.9/32 overlaps 192\.168\.1\.0/24"):
+        await service.seed([moved, _spec("phone", "192.168.1.9/32")])
+    with pytest.raises(NetworkOverlapError):
+        await service.seed([moved, _spec("phone", "10.0.0.24/32")])
+    with pytest.raises(HostnameConflictError, match="duplicate hostname"):
+        await service.seed([moved, moved])
+    assert await _inventory(service) == before
+
+
 async def test_list_validates_limit_and_cursor(service: AssetService) -> None:
     with pytest.raises(ValueError, match="between 1 and"):
         await service.list(AssetFilter(limit=201))

@@ -103,8 +103,9 @@ assets:
       - {cidr: 192.168.1.23/32, is_primary: true}
 ```
 
-and run `make seed SEED=home`, again whenever you change the file. The averages that D-005 needs are worked out
-every night at 02:00 UTC, and a machine is judged once 24 hours of its traffic are known.
+and run `make seed SEED=home`, again whenever you change the file. A machine that you take out of the file stays in
+the inventory until another one is given its address. The averages that D-005 needs are worked out every night at
+02:00 UTC, and a machine is judged once 24 hours of its traffic are known.
 
 ## 5. What to expect
 

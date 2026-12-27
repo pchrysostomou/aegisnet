@@ -33,6 +33,7 @@ from aegisnet.domain.ports import (
 )
 from aegisnet.services.correlation_service import CorrelationService
 from aegisnet.workers import actors
+from tests.db.conftest import somebody_waits
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
 
@@ -243,18 +244,6 @@ async def test_an_open_case_is_as_severe_as_its_alert_has_become(sessions) -> No
     assert (await _stored(sessions), await _cases(sessions)) == before
 
 
-async def _somebody_waits(engine: AsyncEngine) -> None:
-    """Until a statement waits for a row that another one holds. A role sees only its own."""
-    waits = text(
-        "SELECT count(*) FROM pg_stat_activity"
-        " WHERE usename = current_user AND wait_event_type = 'Lock'"
-    )
-    async with asyncio.timeout(20), engine.connect() as connection:
-        while not (await connection.execute(waits)).scalar_one():
-            await connection.rollback()
-            await asyncio.sleep(0.02)
-
-
 @pytest.mark.parametrize("rules", [("D-001", "D-005"), ("D-005", "D-001")])
 async def test_a_sweep_and_a_correlation_that_need_the_same_alerts_take_turns(
     sessions, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, rules: tuple[str, str]
@@ -273,7 +262,7 @@ async def test_a_sweep_and_a_correlation_that_need_the_same_alerts_take_turns(
         told = await seen_again(session, key, alert)
         if not linking:
             linking.append(asyncio.create_task(correlation.correlate(T0, T0 + timedelta(hours=1))))
-            await _somebody_waits(app_engine)
+            await somebody_waits(app_engine)
         return told
 
     monkeypatch.setattr(detection_store, "_seen_again", then_the_correlation_begins)
@@ -301,7 +290,7 @@ async def test_a_sweep_waits_for_a_case_that_is_being_closed(
         await append_one(self, *args, **options)
         later = replace(_grown(900, 4), last_seen=T0 + timedelta(minutes=9))
         sweeps.append(asyncio.create_task(alerts.create_many([later], NOW)))
-        await _somebody_waits(app_engine)
+        await somebody_waits(app_engine)
 
     monkeypatch.setattr(SqlIncidentStore, "_append_one", while_a_sweep_begins)
     await _close(sessions, case, IncidentStatus.closed_benign, NOW)
@@ -326,7 +315,7 @@ async def test_a_case_that_is_closed_while_a_sweep_writes_is_judged_with_what_it
         closing = asyncio.create_task(
             _close(sessions, case, IncidentStatus.closed_true_positive, NOW)
         )
-        await _somebody_waits(app_engine)
+        await somebody_waits(app_engine)
     await closing
     detail = await incidents.get(case.id)
     assert detail is not None and detail.incident.window_end == later["later"]
@@ -352,7 +341,7 @@ async def test_a_case_that_is_closed_while_it_waits_to_be_described_again_stays_
             text("UPDATE incidents SET status = 'closed_benign', closed_at = :now"), {"now": NOW}
         )
         waiting = asyncio.create_task(incidents.follow_alerts(NOW))
-        await _somebody_waits(app_engine)
+        await somebody_waits(app_engine)
     assert await waiting == 0
     [case] = await _cases(sessions)
     assert (case.status, case.severity) == (IncidentStatus.closed_benign, 3)

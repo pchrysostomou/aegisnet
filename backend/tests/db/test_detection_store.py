@@ -17,7 +17,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.asset_store import SqlAssetStore
-from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlDetectorRunStore, SqlRuleStore
+from aegisnet.adapters.db.detection_store import (
+    ALERTS_AT_ONCE,
+    SqlAlertStore,
+    SqlDetectorRunStore,
+    SqlRuleStore,
+)
 from aegisnet.adapters.db.event_read_store import SqlEventReadStore
 from aegisnet.adapters.db.ingest_store import SqlIngestStore
 from aegisnet.adapters.db.session import make_session_factory
@@ -36,6 +41,7 @@ from aegisnet.services.asset_service import AssetService
 from aegisnet.services.detection_service import DetectionService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from tests.conftest import REPO_ROOT, make_settings
+from tests.db.conftest import somebody_waits
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
 
@@ -271,6 +277,55 @@ async def test_alerts_dedup_at_the_database_and_link_their_samples_and_assets(se
     async with sessions() as session:
         links = (await session.execute(text("SELECT count(*) FROM alert_events"))).scalar_one()
     assert links == 6  # two samples for each of the three alerts, none for the refused duplicate
+
+
+async def test_a_sweep_with_many_alerts_lets_go_of_the_first_ones(
+    sessions, app_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    """Somebody who closes the case of one of them would have waited for all the others."""
+    rule = default_detectors()[0].spec
+    await SqlRuleStore(sessions).upsert(
+        rule_id=rule.rule_id,
+        name=rule.name,
+        version=rule.version,
+        base_severity=rule.base_severity,
+        window_seconds=rule.window_seconds,
+        params={},
+        description=rule.description,
+        mitre_hint=rule.mitre_hint,
+        now=T0,
+    )
+    store = SqlAlertStore(sessions)
+    alerts = [
+        NewAlert(
+            rule_id=rule.rule_id,
+            rule_version=rule.version,
+            dedup_key=f"k{number:04}",
+            severity=3,
+            confidence=0.5,
+            severity_rationale={},
+            entity_type=EntityType.src_ip,
+            entity_value="10.10.0.99",
+            first_seen=WINDOW_START,
+            last_seen=WINDOW_END,
+            evidence={},
+            event_count=1,
+            samples=(),
+            assets=(),
+        )
+        for number in range(ALERTS_AT_ONCE + 1)
+    ]
+    assert await store.create_many(alerts, T0) == len(alerts)
+    hold = text("SELECT id FROM alerts WHERE dedup_key = :key FOR UPDATE NOWAIT")
+
+    async with sessions() as somebody, somebody.begin():
+        await somebody.execute(hold, {"key": alerts[-1].dedup_key})
+        again = asyncio.create_task(store.create_many(alerts, T0))
+        await somebody_waits(app_engine)
+        async with sessions() as analyst:
+            await analyst.execute(hold, {"key": alerts[0].dedup_key})
+        assert not again.done()
+    assert await again == 0
 
 
 async def test_the_sweep_runs_end_to_end_on_postgres(sessions, service: DetectionService) -> None:  # type: ignore[no-untyped-def]

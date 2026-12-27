@@ -40,6 +40,7 @@ hour, at severity 5. A scan of a whole network would have been told as a scan of
 6. **Whoever writes to several alerts takes them in the order of their keys.** Two that each held an alert that
    the other one was waiting for would never finish, and PostgreSQL would cancel one of them. If that was the
    correlation of an old recording, its alerts would never get a case, because nobody looks at those hours again.
+   A sweep lets go of them after every hundred, so that nobody who closes a case has to wait for long.
 
 ### An hour that is not over yet
 

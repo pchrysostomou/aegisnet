@@ -13,7 +13,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from itertools import batched
+from typing import Any, Final
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, select, update
@@ -51,6 +52,10 @@ from aegisnet.domain.ports import (
     Page,
     RuleRecord,
 )
+
+ALERTS_AT_ONCE: Final = 100
+"""A transaction holds the alerts that it has written until it ends, and whoever wants to close the
+case of one of them waits for that. A hundred take less than a second, a thousand took eight."""
 
 
 def _rule(row: DetectionRule) -> RuleRecord:
@@ -321,43 +326,48 @@ async def _seen_again(session: AsyncSession, key: str, alert: NewAlert) -> str |
     return None if confirmed is None else f"{key}:after={confirmed}"
 
 
+async def _raise(session: AsyncSession, rule_id: UUID, alert: NewAlert, now: datetime) -> bool:
+    """Whether it is a new alert, which gets its samples and assets as well."""
+    alert_id = await _insert(session, rule_id, alert, now)
+    if alert_id is None:
+        return False
+    if alert.samples:
+        await session.execute(
+            pg_insert(AlertEvent)
+            .values(
+                [
+                    {"alert_id": alert_id, "event_id": event_id, "role": role}
+                    for event_id, role in alert.samples
+                ]
+            )
+            .on_conflict_do_nothing()
+        )
+    if alert.assets:
+        await session.execute(
+            pg_insert(AlertAsset)
+            .values(
+                [
+                    {"alert_id": alert_id, "asset_id": asset_id, "role": role}
+                    for asset_id, role in alert.assets
+                ]
+            )
+            .on_conflict_do_nothing()
+        )
+    return True
+
+
 class SqlAlertStore:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = session_factory
 
     async def create_many(self, alerts: Sequence[NewAlert], now: datetime) -> int:
-        if not alerts:
-            return 0
         created = 0
-        async with self._sessions() as session, session.begin():
-            rules = await _rule_ids(session)
-            for alert in sorted(alerts, key=lambda alert: alert.dedup_key):  # see hold_alerts
-                alert_id = await _insert(session, rules[alert.rule_id], alert, now)
-                if alert_id is None:
-                    continue
-                created += 1
-                if alert.samples:
-                    await session.execute(
-                        pg_insert(AlertEvent)
-                        .values(
-                            [
-                                {"alert_id": alert_id, "event_id": event_id, "role": role}
-                                for event_id, role in alert.samples
-                            ]
-                        )
-                        .on_conflict_do_nothing()
-                    )
-                if alert.assets:
-                    await session.execute(
-                        pg_insert(AlertAsset)
-                        .values(
-                            [
-                                {"alert_id": alert_id, "asset_id": asset_id, "role": role}
-                                for asset_id, role in alert.assets
-                            ]
-                        )
-                        .on_conflict_do_nothing()
-                    )
+        in_order = sorted(alerts, key=lambda alert: alert.dedup_key)  # see hold_alerts
+        for some in batched(in_order, ALERTS_AT_ONCE):
+            async with self._sessions() as session, session.begin():
+                rules = await _rule_ids(session)
+                for alert in some:
+                    created += await _raise(session, rules[alert.rule_id], alert, now)
         return created
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]:

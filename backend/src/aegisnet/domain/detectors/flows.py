@@ -1,10 +1,10 @@
 """What a flow record says about the other end of a conversation.
 
-Two rules ask whether a connection got anywhere: a scan is mostly attempts that did not
-(D-001), and so is malware whose server is gone (D-004). Counting packets cannot answer it,
-because a refusal is a packet too, and neither can sizes, because a health check that opens and
-closes a connection weighs as little as a refusal does. The sensor knows: it writes the union of
-the TCP flags it saw in each direction, and a side that never got past SYN was never let in.
+D-001 asks whether a connection got anywhere, because a scan is mostly attempts that did not.
+Counting packets cannot answer it, because a refusal is a packet too, and neither can sizes,
+because a health check that opens and closes a connection weighs as little as a refusal does. The
+sensor knows: it writes the union of the TCP flags it saw in each direction, and a side that never
+got past SYN was never let in.
 """
 
 from __future__ import annotations

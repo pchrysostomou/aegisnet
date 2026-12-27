@@ -335,7 +335,8 @@ of a command-and-control check-in. Version 2 was written against recorded malwar
 version 1 recognised almost nothing
 ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)). Read by this
 project's own sensor, it names 23 of 54 infected computers it had never seen, and 3 of 18 clean ones
-([measurements](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)). A version 3 was written, judged on the same recordings and
+([measurements](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)). A version 3 was
+written, judged on the same recordings and
 [not adopted](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md#d-004-version-3-tried-and-not-adopted).
 
 | | |
@@ -420,9 +421,9 @@ irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs
   same tests as a command-and-control server. On eight days of a network of household devices the
   rule raised 10 to 15 alerts a day, all of them benign. Listing those services is the operator's
   part.
-- **Ten connections in an hour are the least it can judge.** 364 of the 479 hours in which a bot of
-  five unseen botnets talked to one of its servers held fewer. Malware that rotates through many servers
-  is slow towards each of them.
+- **Ten connections in an hour are the least it can judge.** In the five unseen recordings that say which
+  servers commanded the bots, 364 of the 479 hours of contact held fewer. Malware that rotates through many
+  servers is slow towards each of them.
 - A beacon slower than one connection per six minutes does not reach ten in every hour, and one slower
   than six minutes and forty seconds never does.
 - Three shapes of recorded malware are missed below the steady-stream rate: a program that sleeps for

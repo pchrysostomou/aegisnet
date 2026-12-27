@@ -84,15 +84,39 @@ describe("periodic connection evidence", () => {
     const shown = (pattern: string) => renderToStaticMarkup(<BeaconEvidence alert={observation(pattern, {
       last_seen: "2026-09-05T21:40:00Z", evidence: { ...evidence, pattern },
     })} />);
-    const pairs = shown("regular_pairs");
-    expect(pairs).toContain("does not answer");
-    expect(pairs).toContain("97.5 %");
-    expect(pairs).toContain("2026-09-05 12:00:00Z to 2026-09-05 13:00:00Z");
-    expect(pairs).toContain("2026-09-05 21:40:00Z");
-    // A stream has no beat, so a share of intervals on it would be a number about nothing.
+    const even = shown("regular");
+    expect(even).toContain("Evenly spaced connections");
+    expect(even).toContain("Intervals close to the usual one</dt><dd>97.5 %");
+    expect(even).toContain("2026-09-05 12:00:00Z to 2026-09-05 13:00:00Z");
+    expect(even).toContain("2026-09-05 21:40:00Z");
+    expect(shown("<b>made up</b>")).not.toContain("made up");
+    expect(shown("<b>made up</b>")).not.toContain("97.5 %");
+  });
+
+  it("says what each measurement is a measurement of", () => {
+    const shown = (pattern: string) => renderToStaticMarkup(<BeaconEvidence alert={observation(pattern, {
+      evidence: { destination: peer, connections: 201, unanswered_connections: 198, mean_interval_seconds: 15,
+        regular_share: 0.4, pattern },
+    })} />);
+    expect(shown("regular_pauses")).toContain("Mean pause</dt><dd>15 s");
+    expect(shown("regular_pauses")).toContain("Pauses close to the usual one</dt><dd>40 %");
+    expect(shown("regular_among_others")).toContain("Connections on the beat</dt><dd>40 %");
+    const knocking = shown("unanswered");
+    expect(knocking).toContain("nobody answers");
+    expect(knocking).toContain("Unanswered or refused</dt><dd>198");
+    // There is no beat in it, so a share of intervals on one would be a number about nothing.
+    expect(knocking).not.toContain("40 %");
+  });
+
+  it("still reads the alerts that version 2 of the rule raised", () => {
+    const shown = (pattern: string) => renderToStaticMarkup(<BeaconEvidence alert={observation(pattern, {
+      evidence: { destination: peer, connections: 81, mean_interval_seconds: 11, regular_share: 0.975, pattern },
+    })} />);
+    expect(shown("regular_pairs")).toContain("pairs of connections");
+    expect(shown("regular_pairs")).toContain("97.5 %");
     expect(shown("steady_rate")).toContain("no fixed interval");
     expect(shown("steady_rate")).not.toContain("97.5 %");
-    expect(shown("<b>made up</b>")).not.toContain("made up");
+    expect(shown("steady_rate")).not.toContain("Unanswered");
   });
 
   it("keeps historical alerts readable when measurements are missing", () => {

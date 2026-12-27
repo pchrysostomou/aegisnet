@@ -14,6 +14,7 @@ from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
 
+from aegisnet.adapters.db.engine import sqlstate_of
 from aegisnet.adapters.files.spool import Spool, SpoolBusyError, UnknownSpoolError
 from aegisnet.domain.enums import IngestStatus
 from aegisnet.domain.pagination import MAX_LIMIT
@@ -64,7 +65,14 @@ class UploadService:
             if lines_at_fault(error):
                 self._spool.remove(name)
             else:
-                logger.warning("upload_kept", extra={"batch_id": str(batch_id)})
+                logger.warning(
+                    "upload_kept",
+                    extra={
+                        "batch_id": str(batch_id),
+                        "exception_type": type(error).__name__,
+                        "sqlstate": sqlstate_of(error),
+                    },
+                )
             raise
 
     async def overdue(self) -> list[tuple[BatchSummary, str]]:

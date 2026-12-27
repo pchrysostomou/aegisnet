@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.exc import DBAPIError
 
-from aegisnet.adapters.db.engine import DatabaseUnreachableError
+from aegisnet.adapters.db.engine import DatabaseUnreachableError, sqlstate_of
 from aegisnet.adapters.files.spool import Spool, UnknownSpoolError
 from aegisnet.domain.enums import IngestMethod, IngestStatus, SourceType
 from aegisnet.domain.models import NormalizedEvent
@@ -203,15 +203,17 @@ async def test_a_file_with_too_many_lines_is_not_kept(tmp_path: Path) -> None:
     ],
 )
 async def test_whatever_else_stops_an_import_leaves_the_file(
-    tmp_path: Path, error: Exception
+    tmp_path: Path, error: Exception, caplog: pytest.LogCaptureFixture
 ) -> None:
     """It is the only copy, and none of these is about what is in it."""
     store = Refusing(error)
     site = Site(tmp_path, store)
     batch_id, name = await site.accept()
-    with pytest.raises(type(error)):
+    with pytest.raises(type(error)), caplog.at_level("WARNING"):
         await site.uploads.finish(batch_id, name, site.then)
     assert site.status(batch_id) is IngestStatus.normalizing and site.waiting() == [name]
+    [kept] = [record for record in caplog.records if record.getMessage() == "upload_kept"]
+    assert kept.__dict__["sqlstate"] == sqlstate_of(error)
 
     store.error = None
     site.now += timedelta(minutes=5)

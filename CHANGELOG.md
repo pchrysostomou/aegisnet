@@ -97,8 +97,8 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 - An access token ends with its session, whether that ends by signing out, by a replayed refresh
   token or by a new password. It names the stored session it belongs to, so Redis is no longer asked
   who is signed in (ADR-042).
-- PostgreSQL that cannot be reached, and a job that cannot be queued, answer `503` with `Retry-After`
-  instead of `500`. The command line prints one line about it instead of a traceback.
+- PostgreSQL that cannot be reached or whose disk is full, and a job that cannot be queued, answer `503`
+  with `Retry-After` instead of `500`. The command line prints one line about it instead of a traceback.
 - The log line of an unexpected error names the lines of this package that it came through. It still
   leaves out the error's own text.
 - A claim that a brief calls `observed` is shown as a `reading` when it says more than an evidence
@@ -202,11 +202,11 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   gives the results.
 - `make brief` and `make export` left nothing in the audit log. They write the entry that the API
   writes, with `via: cli` in it.
+- `make seed` could not seed a file again in which a machine had another name than before, or two had swapped
+  their addresses. An address goes to whoever the file gives it to now (ADR-015).
 - A case with a timeline of more than twenty lines was cut to twenty for the model without a word
   about it. The packet says now that it was cut, and so does the brief made from it.
 - The incident queue said that it shows the newest activity first. It shows the newest case first.
-- `make seed` could not seed a file again in which a machine had another name than before, or two had swapped
-  their addresses. An address goes to whoever the file gives it to now (ADR-015).
 - Every document was checked against the code, and what had gone out of date was corrected on whichever
   side was wrong.
 - The weekly load job failed on 2026-12-21 with nothing broken. The read-limit burst happened to

@@ -412,9 +412,9 @@ And inside a running system:
 | What goes wrong | What happens |
 |---|---|
 | Lines that cannot be read | Each is stored as refused with a reason, and the rest of the file is imported |
+| The disk of PostgreSQL is full | Reading goes on. Whatever has to be stored is refused with a `503`, and the log says `database_disk_full`. An upload that was accepted before keeps its file, and is imported about an hour after there is room again at the latest |
 | A rule raises an error | That rule's run is stored as failed with the error, and the other rules go on |
 | An interval holds more than 200,000 events | It is swept in shorter ones, down to an hour. An hour that still holds more is skipped by every rule and the run says why, because half an answer would look like a whole one |
-| PostgreSQL has no room left | What would be stored is refused. An upload that was accepted before keeps its file, and is imported about an hour after there is room again at the latest |
 | Perplexity does not answer, refuses, or answers badly | Up to two more tries where another can help, then a failed brief with the reason. The case is not touched |
 | The same job runs twice | The same events, the same alerts and the same cases |
 | The code was updated and the tables were not | `503`. `make up`, the command line, the sign-in page and the log all say to run `make migrate` |

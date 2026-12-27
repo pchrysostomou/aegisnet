@@ -57,8 +57,8 @@ the `X-Correlation-ID` header of the response.
 | `503` | `service_unavailable`, `database_not_migrated` |
 
 `503` means that the request was fine and something it needs was not there: PostgreSQL cannot be
-reached, or a job could not be queued because Redis cannot (ADR-042). `Retry-After` says when to send it
-again. A query that took too long is a `503` as well, whose message asks for a narrower window or page
+reached or its disk is full, or a job could not be queued because Redis cannot be reached (ADR-042).
+`Retry-After` says when to send it again. A query that took too long is a `503` as well, whose message asks for a narrower window or page
 (ADR-036). `database_not_migrated` waits for whoever runs the stack: the code is newer than the tables, and
 `make migrate` has to run.
 

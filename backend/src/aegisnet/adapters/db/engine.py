@@ -37,6 +37,16 @@ TAKES_NOBODY: Final = ("08", "53300", "57P03")
 connection is taken, or it is starting or stopping. A wrong password is not one of them."""
 
 
+DISK_FULL: Final = "53100"
+"""The SQLSTATE of a write for which there was no room. Reading goes on."""
+
+
+def sqlstate_of(error: BaseException) -> str | None:
+    """What PostgreSQL calls the error, or None if it is not one of PostgreSQL's."""
+    state = getattr(getattr(error, "orig", None), "sqlstate", None)
+    return None if state is None else str(state)
+
+
 TAKES_NO_SUCH_VALUE: Final = ("22", "23")
 """How the SQLSTATE begins when what was to be stored is at fault: a number that does not fit, a
 character that a text may not have, a row that breaks a constraint."""
@@ -46,9 +56,7 @@ def value_refused(error: BaseException) -> bool:
     """Whether PostgreSQL would refuse the same thing again. Everything else that it says is about
     itself: it is stopping, its disk is full, its password was changed, its tables are of another
     version. All of that passes, and the same work succeeds afterwards."""
-    return str(getattr(getattr(error, "orig", None), "sqlstate", None)).startswith(
-        TAKES_NO_SUCH_VALUE
-    )
+    return (sqlstate_of(error) or "").startswith(TAKES_NO_SUCH_VALUE)
 
 
 NOT_MIGRATED: Final = frozenset({"42P01", "42703", "42704"})
@@ -58,7 +66,7 @@ from the models, so one of these says that the tables are another version's, or 
 
 def not_migrated(error: BaseException) -> bool:
     """Whether the database refused a statement because nobody has run `make migrate`."""
-    return getattr(getattr(error, "orig", None), "sqlstate", None) in NOT_MIGRATED
+    return sqlstate_of(error) in NOT_MIGRATED
 
 
 def _connect(dialect: Dialect, _record: object, args: Any, options: Any) -> Any:

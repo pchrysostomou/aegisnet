@@ -22,7 +22,12 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as NoFreeConnectionError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from aegisnet.adapters.db.engine import DatabaseUnreachableError, not_migrated
+from aegisnet.adapters.db.engine import (
+    DISK_FULL,
+    DatabaseUnreachableError,
+    not_migrated,
+    sqlstate_of,
+)
 from aegisnet.adapters.files.registry import (
     ChecksumMismatchError,
     DatasetNotFoundError,
@@ -166,14 +171,14 @@ STATEMENT_TIMEOUT_SQLSTATE: Final = "57014"
 
 async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """A statement the database gave up on is a `503`, not a `500`, and so is one whose
-    connection was lost, or that found the tables of another version.
+    connection was lost, that found the tables of another version, or no room on the disk.
 
     Every other driver error keeps the generic 500 path, delegated to explicitly rather than
     re-raised so nothing depends on middleware ordering. The distinction is worth drawing
     because each means something else to the caller: a cancelled statement is a query that asked
     for too much, so a narrower one may work; a lost connection says to send the same one again;
-    missing tables wait for whoever runs AegisNet; and anything else is a fault that no
-    repetition will cure.
+    missing tables and a full disk wait for whoever runs AegisNet; and anything else is a fault
+    that no repetition will cure.
 
     Nothing about the statement reaches the response or the log line. The engine is built with
     `hide_parameters=True`, so the bound values are not in the exception's string form either.
@@ -192,8 +197,19 @@ async def database_error_handler(request: Request, exc: Exception) -> JSONRespon
             "The database does not have this version's tables yet.",
             headers={"Retry-After": "30"},
         )
-    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
-    if sqlstate != STATEMENT_TIMEOUT_SQLSTATE:
+    if sqlstate_of(exc) == DISK_FULL:
+        logger.error(
+            "database_disk_full",
+            extra={**_where(request), "remedy": "make room on the disk of the database"},
+            exc_info=exc,
+        )
+        return _respond(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            "AegisNet cannot store anything at the moment. Try again later.",
+            headers={"Retry-After": "60"},
+        )
+    if sqlstate_of(exc) != STATEMENT_TIMEOUT_SQLSTATE:
         return await unhandled_exception_handler(request, exc)
     logger.warning("statement_timeout", extra=_where(request))
     return _respond(

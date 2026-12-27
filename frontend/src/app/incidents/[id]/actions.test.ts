@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "@/lib/api/client";
+import { ApiContractError, ApiError } from "@/lib/api/client";
 import { NotAuthenticated } from "@/lib/session";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -112,6 +112,24 @@ describe("writeNote", () => {
     const state = await writeNote(idle, form({ id: ID, body: "\u0007\u0007 x" }));
     expect(addNote).toHaveBeenCalled();
     expect(state.error).toBe("a note needs something in it");
+  });
+});
+
+describe("a request without an answer", () => {
+  it("may have been carried out, and is not called a failure", async () => {
+    for (const error of [
+      new TypeError("fetch failed"),
+      new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+      new ApiContractError("/notes", "shape"),
+    ]) {
+      addNote.mockRejectedValueOnce(error);
+      const state = await writeNote(idle, form({ id: ID, body: "half a note" }));
+      expect(state.ok).toBe(false);
+      expect(state.error).toContain("see whether that was saved");
+    }
+    addNote.mockRejectedValueOnce(new ApiError(503, "service_unavailable", ""));
+    const refused = await writeNote(idle, form({ id: ID, body: "half a note" }));
+    expect(refused.error).toBe("The note could not be saved.");
   });
 });
 

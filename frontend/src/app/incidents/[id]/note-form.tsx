@@ -22,7 +22,8 @@ export function NoteForm({ id }: { id: string }) {
         What you found. Markdown for emphasis, lists and `code`; links are not rendered. A note
         cannot be edited or deleted once written.
       </label>
-      <textarea id="body" name="body" rows={5} maxLength={8000} required />
+      {/* Read-only on its way, because what is added then would be emptied with the rest. */}
+      <textarea id="body" name="body" rows={5} maxLength={8000} readOnly={pending} required />
       <button type="submit" disabled={pending}>
         {pending ? "Saving…" : "Add note"}
       </button>

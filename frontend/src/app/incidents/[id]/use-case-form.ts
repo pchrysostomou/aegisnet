@@ -3,16 +3,9 @@
 import { unstable_rethrow } from "next/navigation";
 import { startTransition, useActionState, useEffect, useRef, type FormEvent } from "react";
 
-import { idle, type ActionState } from "./action-state";
+import { UNANSWERED, idle, type ActionState } from "./action-state";
 
 type CaseAction = (previous: ActionState, form: FormData) => Promise<ActionState>;
-
-const UNANSWERED: ActionState = {
-  error:
-    "AegisNet did not answer. Open this case in another tab to see whether that was saved. " +
-    "What you typed is still here.",
-  ok: false,
-};
 
 /**
  * A form on a case keeps what somebody typed until it is stored.
@@ -28,7 +21,7 @@ export function useCaseForm(send: CaseAction) {
         return await send(previous, typed);
       } catch (error) {
         unstable_rethrow(error);
-        return UNANSWERED;
+        return { error: UNANSWERED, ok: false };
       }
     },
     idle,

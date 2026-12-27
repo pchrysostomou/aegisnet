@@ -50,7 +50,18 @@ test.describe("on a case", () => {
 
     const notes = page.locator("ol.notes > li").filter({ hasText: NOTE });
     const before = await notes.count();
-    await add.click();
+    await test.step("and nothing is added to it on its way", async () => {
+      let arrive = () => {};
+      const onItsWay = new Promise<void>((resolve) => (arrive = resolve));
+      await page.route("**/incidents/*", async (route) => {
+        await onItsWay;
+        await route.continue();
+      });
+      await add.click();
+      await expect(form.getByRole("button", { name: "Saving…" })).toBeDisabled();
+      await expect(box).not.toBeEditable();
+      arrive();
+    });
     await expect(notes).toHaveCount(before + 1);
     await expect(box).toHaveValue("");
     await expect(said).toHaveCount(0);

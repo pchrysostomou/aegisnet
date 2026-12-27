@@ -13,3 +13,9 @@ export interface ActionState {
 }
 
 export const idle: ActionState = { error: null, ok: false };
+
+/** For every request without an answer. It may have been carried out all the same, and a note that
+ * is sent twice stays there twice. */
+export const UNANSWERED =
+  "AegisNet did not answer. Open this case in another tab to see whether that was saved. " +
+  "What you typed is still here.";

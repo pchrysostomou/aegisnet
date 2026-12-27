@@ -8,7 +8,7 @@ import { incidentStatus, isClosed } from "@/lib/api/schemas";
 import { text } from "@/lib/form";
 import { hasEnded } from "@/lib/session-ended";
 
-import type { ActionState } from "./action-state";
+import { UNANSWERED, type ActionState } from "./action-state";
 
 /** A case id only ever comes from a link this app rendered, but it arrives through a form, so
  * it is checked against the shape the API will accept rather than passed on trust. */
@@ -25,14 +25,11 @@ const ENDED =
  * and from here that would throw away the note somebody is writing. */
 function explain(error: unknown, fallback: string): string {
   if (hasEnded(error)) return ENDED;
-  if (error instanceof ApiError) {
-    if (error.isConflict) return error.message;
-    if (error.isForbidden) return "This account may not change a case.";
-    if (error.isNotFound) return "That case no longer exists.";
-    if (error.status === 422) {
-      return error.details[0]?.issue ?? "The server would not accept that.";
-    }
-  }
+  if (!(error instanceof ApiError)) return UNANSWERED;
+  if (error.isConflict) return error.message;
+  if (error.isForbidden) return "This account may not change a case.";
+  if (error.isNotFound) return "That case no longer exists.";
+  if (error.status === 422) return error.details[0]?.issue ?? "The server would not accept that.";
   return fallback;
 }
 

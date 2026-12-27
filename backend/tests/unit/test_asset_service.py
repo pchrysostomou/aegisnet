@@ -116,6 +116,26 @@ async def test_deactivate_hides_from_resolution_and_frees_its_networks(
     await service.create(_spec("new.example.test", "10.40.0.0/24"))  # no overlap with inactive
 
 
+async def test_a_machine_that_comes_back_does_not_take_its_address_from_another_one(
+    service: AssetService,
+) -> None:
+    """It kept the address on file when it was retired. With two owners the older one is asked
+    for, which is the wrong one."""
+    old = await service.create(_spec("old.example.test", "10.40.0.7/32"))
+    await service.deactivate(old.id)
+    assert (await service.update(old.id, AssetPatch(is_active=True))).is_active
+    await service.deactivate(old.id)
+    await service.create(_spec("new.example.test", "10.40.0.7/32"))
+
+    with pytest.raises(NetworkOverlapError, match=r"10\.40\.0\.7/32 overlaps 10\.40\.0\.7/32"):
+        await service.update(old.id, AssetPatch(is_active=True))
+    assert not (await service.update(old.id, AssetPatch(criticality=1))).is_active
+    elsewhere = AssetPatch.model_validate(
+        {"is_active": True, "networks": [{"cidr": "10.40.0.8/32"}]}
+    )
+    assert (await service.update(old.id, elsewhere)).is_active
+
+
 async def test_unknown_assets_raise(service: AssetService) -> None:
     with pytest.raises(AssetNotFoundError):
         await service.get(uuid4())
@@ -197,6 +217,12 @@ async def test_a_file_that_changed_is_seeded_again(service: AssetService) -> Non
         "laptop": ["192.168.1.24/32"],
         "phone": ["192.168.1.23/32"],
     }
+
+
+async def test_a_file_can_name_more_machines_than_a_request(service: AssetService) -> None:
+    machines = [_spec(f"pc-{n}", f"10.90.{n // 250}.{n % 250}/32") for n in range(501)]
+    assert (await service.seed(machines)).created == 501
+    assert (await service.seed(machines)).updated == 501
 
 
 async def test_a_machine_that_the_file_does_not_name_loses_only_what_the_file_gives_away(

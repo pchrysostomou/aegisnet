@@ -204,6 +204,10 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   writes, with `via: cli` in it.
 - `make seed` could not seed a file again in which a machine had another name than before, or two had swapped
   their addresses. An address goes to whoever the file gives it to now (ADR-015).
+- An asset that was activated again took its old address back from whoever had it by then, and both of them
+  owned it. It is refused with a `409` now, until one of the two has another address.
+- Two sweeps at the same moment on a new installation both wrote the rules into the empty table, and one of the
+  two was lost. They take turns now.
 - A case with a timeline of more than twenty lines was cut to twenty for the model without a word
   about it. The packet says now that it was cut, and so does the brief made from it.
 - The incident queue said that it shows the newest activity first. It shows the newest case first.

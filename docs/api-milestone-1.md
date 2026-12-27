@@ -204,7 +204,7 @@ What an upload can count on:
 - **After `202` it is imported.** The file is on the disk by then and stays there until its batch is finished.
   When the database or the queue goes away in between, the batch stays open and is taken up again within ten
   minutes of their return. When the database is there and refuses, because its disk is full for example, it is
-  tried again at least once an hour. Only a file that is itself at fault makes its batch `failed` (ADR-045).
+  tried again about once an hour. Only a file that is itself at fault makes its batch `failed` (ADR-045).
 - **Sending a file again is safe.** Nothing new is stored, and every line that was accepted the first
   time counts as a `duplicate`.
 - **A bad line costs only itself.** It is kept as a reject with its line number, a reason and an excerpt
@@ -264,7 +264,7 @@ hostname), `include_inactive`.
 **`PATCH /api/v1/assets/{asset_id}`** — `analyst`+ · a partial update, audited with what it was before and
 after. A field that is left out keeps its value, and `networks` replaces the whole list. `null` empties
 the hostname, the owner or the description, and is a `422` for anything else, because an asset has to have
-the rest.
+the rest. An asset that is activated again is a `409` if another one has its address by now.
 
 **`DELETE /api/v1/assets/{asset_id}`** — `admin` · deactivates it (`is_active: false`); what points at it
 stays.

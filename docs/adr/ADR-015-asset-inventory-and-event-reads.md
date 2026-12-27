@@ -20,7 +20,9 @@ whose networks are replaced by a `PATCH`.
    and `seed` check the new CIDRs against every network of every *other* active asset
    (`domain.assets.find_overlaps`) and inside the request itself
    (`find_internal_overlaps`); a hit raises `NetworkOverlapError` naming the pair. One
-   asset may hold nested networks of its own (a `/24` and a `/32` inside it).
+   asset may hold nested networks of its own (a `/24` and a `/32` inside it). *(Amended in
+   2.2.0: so is an asset that is activated again, because somebody else may have its
+   address by then.)*
 2. **Resolution implements the full precedence anyway**: longest prefix, then
    `is_primary`, then the oldest asset, then the lowest id. It is the SQL store's
    `ORDER BY` and the pure `resolve_ip` in the domain; the database suite inserts

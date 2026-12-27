@@ -28,7 +28,14 @@ from aegisnet.domain.assets import (
     find_overlaps,
 )
 from aegisnet.domain.pagination import check_limit, decode_time_id
-from aegisnet.domain.ports import AssetFilter, AssetRecord, AssetStore, Page, ResolvedAsset
+from aegisnet.domain.ports import (
+    AssetFilter,
+    AssetRecord,
+    AssetStore,
+    NetworkView,
+    Page,
+    ResolvedAsset,
+)
 
 
 def utc_now() -> datetime:
@@ -76,6 +83,8 @@ class AssetService:
 
     async def bulk_create(self, specs: Sequence[AssetSpec]) -> tuple[AssetRecord, ...]:
         """Atomic: every asset is stored or none is."""
+        if len(specs) > MAX_BULK:
+            raise BulkTooLargeError(f"at most {MAX_BULK} assets per request")
         self._check_among_themselves(specs)
         for spec in specs:
             await self._check_hostname_free(spec.hostname)
@@ -100,7 +109,7 @@ class AssetService:
             else:
                 known.append((spec, record))
 
-        given = [network.cidr for spec in specs for network in spec.networks]
+        given = dict.fromkeys(network.cidr for spec in specs for network in spec.networks)
         named = {record.id for _, record in known}
         others = [n for n in await self._store.networks() if n.asset_id not in named]
         kept = [network for network in others if network.cidr not in given]
@@ -137,8 +146,11 @@ class AssetService:
         current = await self.get(asset_id)
         if "hostname" in patch.model_fields_set and patch.hostname != current.hostname:
             await self._check_hostname_free(patch.hostname)
-        if patch.networks is not None:
-            await self._check_overlaps([n.cidr for n in patch.networks], exclude_asset_id=asset_id)
+        networks: Sequence[NetworkSpec | NetworkView] | None = patch.networks
+        if networks is None and patch.is_active and not current.is_active:
+            networks = current.networks  # somebody else may have its address by now
+        if networks is not None:
+            await self._check_overlaps([n.cidr for n in networks], exclude_asset_id=asset_id)
         updated = await self._store.update(asset_id, patch, self._clock())
         if updated is None:  # pragma: no cover - the row existed a moment ago
             raise AssetNotFoundError(_UNKNOWN_ASSET)
@@ -155,8 +167,6 @@ class AssetService:
     # ---------------------------------------------------------------- checks
     @staticmethod
     def _check_among_themselves(specs: Sequence[AssetSpec]) -> None:
-        if len(specs) > MAX_BULK:
-            raise BulkTooLargeError(f"at most {MAX_BULK} assets per request")
         hostnames = [spec.hostname for spec in specs if spec.hostname]
         if len(set(hostnames)) != len(hostnames):
             raise HostnameConflictError("duplicate hostname in request")

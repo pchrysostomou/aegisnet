@@ -105,7 +105,8 @@ What is counted:
   address that opened the most connections to the outside.
 - An **alert** is counted as a sweep would store it, so a beacon is one alert a day.
 
-The captures of IoT-23 are counted whole. Of every other recording only the first 24 hours are.
+The captures of IoT-23 are counted whole. Of every other recording only the first 24 hours are. An hour
+that holds more than 200,000 events is examined by no rule, as in a sweep, and is reported.
 
 On the recordings that were used for the design, which prove nothing, the count is:
 

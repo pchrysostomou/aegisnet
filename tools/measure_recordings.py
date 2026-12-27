@@ -20,7 +20,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from aegisnet.adapters.files.labelled import row_from_normalized
-from aegisnet.domain.detectors import Detector, EventWindow, default_detectors, is_internal
+from aegisnet.domain.detectors import (
+    MAX_WINDOW_EVENTS,
+    Detector,
+    EventWindow,
+    default_detectors,
+    is_internal,
+)
 from aegisnet.domain.enums import EventType
 from aegisnet.domain.eve.normalizer import normalize_line
 from aegisnet.domain.models import NormalizedEvent
@@ -95,6 +101,16 @@ def windows(rows: list[EventRow], seconds: int) -> Iterator[EventWindow]:
         yield EventWindow(start, start + timedelta(seconds=seconds), tuple(inside))
 
 
+def examined(rows: list[EventRow]) -> tuple[list[EventRow], int]:
+    """The rows that a sweep would show to the rules, and how many hours it would leave out: one
+    that holds more events than a sweep may load is examined by no rule."""
+    hours = Counter(int(row.event_time.timestamp()) // HOUR for row in rows)
+    full = {hour for hour, count in hours.items() if count > MAX_WINDOW_EVENTS}
+    if not full:
+        return rows, 0
+    return [row for row in rows if int(row.event_time.timestamp()) // HOUR not in full], len(full)
+
+
 def busiest(rows: list[EventRow]) -> set[str]:
     """The computer a recording is about when the list does not say: the address that opened the
     most connections to the outside."""
@@ -137,10 +153,11 @@ def measure(entry: Recording, path: Path) -> dict:
         result["check_ins"] = check_ins(rows, entry, detectors["D-004"])
     if entry.kind == "check-ins":
         return result
+    shown, result["hours too full to examine"] = examined(rows)
     raised = {
         alert.dedup_key: (alert.entity.value, rule)
         for rule, detector in detectors.items()
-        for window in windows(rows, detector.spec.window_seconds)
+        for window in windows(shown, detector.spec.window_seconds)
         for alert in detector.run(window)
     }
     result["alerts"] = Counter(rule for _, rule in raised.values())

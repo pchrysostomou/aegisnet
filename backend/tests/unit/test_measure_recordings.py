@@ -1,6 +1,7 @@
 """Measure four small recordings through the tool's command line, as the documents describe."""
 
 import csv
+import importlib.util
 import json
 import subprocess
 import sys
@@ -102,6 +103,28 @@ def test_each_kind_of_recording_is_counted_its_own_way(folder: Path) -> None:
     assert totals["clean"]["named by any rule"] == 0 and totals["clean"]["machines"] == 1
     assert totals["network"]["alerts"] == {"D-004": 2} and totals["network"]["machines"] == 0
     assert set(report["rules"]) == {"D-001", "D-002", "D-003", "D-004", "D-005"}
+
+
+def test_an_hour_that_a_sweep_would_leave_out_is_left_out(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sweep examines no hour that holds more events than it may load, however loud it was."""
+    where = REPO_ROOT / "tools/measure_recordings.py"
+    spec = importlib.util.spec_from_file_location("measure_recordings", where)
+    assert spec is not None and spec.loader is not None
+    tool = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, tool)
+    spec.loader.exec_module(tool)
+    [_, bot, _, _] = tool.recordings(folder / "list.csv", "held-out")
+
+    whole = tool.measure(bot, folder / "bot" / "eve.json")
+    assert whole["machines"] == {"10.0.2.15": {"D-004": 1}}
+    assert whole["hours too full to examine"] == 0
+    monkeypatch.setattr(tool, "MAX_WINDOW_EVENTS", 29)
+    cut = tool.measure(bot, folder / "bot" / "eve.json")
+    assert cut["machines"] == {"10.0.2.15": {}}, "the hour with the thirty calls was too full"
+    assert cut["hours too full to examine"] == 1
+    assert cut["events"] == whole["events"] and cut["check_ins"] == whole["check_ins"]
 
 
 def test_design_and_held_out_recordings_are_never_mixed(folder: Path) -> None:

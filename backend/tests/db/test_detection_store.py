@@ -4,6 +4,7 @@ labelled fixture ingested through the real pipeline."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -21,7 +22,7 @@ from aegisnet.adapters.db.event_read_store import SqlEventReadStore
 from aegisnet.adapters.db.ingest_store import SqlIngestStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.domain.assets import AssetSpec
-from aegisnet.domain.detectors import reproduce
+from aegisnet.domain.detectors import default_detectors, reproduce
 from aegisnet.domain.enums import (
     AlertAssetRole,
     DetectorRunStatus,
@@ -155,6 +156,30 @@ async def test_rules_upsert_to_the_code_version_and_keep_the_operator_flag(sessi
     assert bumped.enabled is False and bumped.updated_at == T0 + timedelta(3)
     assert await store.set_enabled("D-404", True, T0) is None
     assert [r.rule_id for r in await store.list()] == ["D-001"]
+
+
+async def test_the_first_sweeps_of_a_new_installation_can_begin_together(sessions) -> None:  # type: ignore[no-untyped-def]
+    """The scheduled one and the one after the first import, for example. Neither finds a rule,
+    and the one that wrote its rules second was cancelled."""
+    store, rule = SqlRuleStore(sessions), default_detectors()[0].spec
+    written = await asyncio.gather(
+        *(
+            store.upsert(
+                rule_id=rule.rule_id,
+                name=rule.name,
+                version=rule.version,
+                base_severity=rule.base_severity,
+                window_seconds=rule.window_seconds,
+                params={},
+                description=rule.description,
+                mitre_hint=rule.mitre_hint,
+                now=T0,
+            )
+            for _ in range(5)
+        )
+    )
+    assert [stored.id for stored in await store.list()] == [written[0].id]
+    assert {stored.id for stored in written} == {written[0].id}
 
 
 async def test_alerts_dedup_at_the_database_and_link_their_samples_and_assets(sessions) -> None:  # type: ignore[no-untyped-def]

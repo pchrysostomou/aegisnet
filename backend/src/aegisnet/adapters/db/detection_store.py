@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -121,42 +121,30 @@ class SqlRuleStore:
         mitre_hint: str | None,
         now: datetime,
     ) -> RuleRecord:
+        said: dict[str, Any] = {
+            "name": name,
+            "version": version,
+            "base_severity": base_severity,
+            "window_seconds": window_seconds,
+            "params": params,
+            "description": description,
+            "mitre_hint": mitre_hint,
+        }
+        # The first two sweeps of a new installation can both find no rules and both write them.
+        first = (
+            pg_insert(DetectionRule)
+            .values(rule_id=rule_id, updated_at=now, **said)
+            .on_conflict_do_nothing(index_elements=["rule_id"])
+        )
         async with self._sessions() as session, session.begin():
+            await session.execute(first)
             row = (
                 await session.execute(select(DetectionRule).where(DetectionRule.rule_id == rule_id))
-            ).scalar_one_or_none()
-            if row is None:
-                row = DetectionRule(
-                    rule_id=rule_id,
-                    name=name,
-                    version=version,
-                    base_severity=base_severity,
-                    window_seconds=window_seconds,
-                    params=params,
-                    description=description,
-                    mitre_hint=mitre_hint,
-                    updated_at=now,
-                )
-                session.add(row)
-            else:
-                changed = (
-                    row.name != name
-                    or row.version != version
-                    or row.base_severity != base_severity
-                    or row.window_seconds != window_seconds
-                    or dict(row.params) != params
-                    or row.description != description
-                    or row.mitre_hint != mitre_hint
-                )
-                if changed:
-                    row.name = name
-                    row.version = version
-                    row.base_severity = base_severity
-                    row.window_seconds = window_seconds
-                    row.params = params
-                    row.description = description
-                    row.mitre_hint = mitre_hint
-                    row.updated_at = now
+            ).scalar_one()
+            if any(getattr(row, field) != value for field, value in said.items()):
+                for field, value in said.items():
+                    setattr(row, field, value)
+                row.updated_at = now
             await session.flush()
             return _rule(row)
 
@@ -244,6 +232,20 @@ def _measured(alert: NewAlert) -> dict[str, Any]:
     }
 
 
+async def hold_alerts(session: AsyncSession, which: ColumnElement[bool]) -> None:
+    """Wait for whoever is writing to these alerts, and keep everybody else from it until this
+    transaction ends. Whoever needs several takes them in the order of their keys. Two that each
+    hold what the other one is waiting for would never finish, and PostgreSQL would cancel one.
+
+    A held alert can still be put into a case, because that only reads its id."""
+    await session.execute(
+        select(Alert.id)
+        .where(which)
+        .order_by(Alert.dedup_key.collate("C"))
+        .with_for_update(key_share=True)
+    )
+
+
 async def _insert(
     session: AsyncSession, rule_id: UUID, alert: NewAlert, now: datetime
 ) -> UUID | None:
@@ -279,9 +281,9 @@ async def _seen_again(session: AsyncSession, key: str, alert: NewAlert) -> str |
     threat and closed the case, the same activity after that moment is news: the answer is the
     key that raises it again. A case closed as a false positive or as benign has been judged and
     stays quiet."""
-    # A statement reads the case as it was when the statement began. So whoever else is changing
-    # the alert is waited for first, and somebody may close the case in the meantime.
-    await session.execute(select(Alert.id).where(Alert.dedup_key == key).with_for_update())
+    # A statement reads the case as it was when the statement began. So whoever has the alert is
+    # waited for first: another sweep, or an analyst who is closing its case.
+    await hold_alerts(session, Alert.dedup_key == key)
     judged = (
         select(IncidentAlert.alert_id)
         .join(Incident, Incident.id == IncidentAlert.incident_id)
@@ -329,7 +331,7 @@ class SqlAlertStore:
         created = 0
         async with self._sessions() as session, session.begin():
             rules = await _rule_ids(session)
-            for alert in alerts:
+            for alert in sorted(alerts, key=lambda alert: alert.dedup_key):  # see hold_alerts
                 alert_id = await _insert(session, rules[alert.rule_id], alert, now)
                 if alert_id is None:
                     continue

@@ -64,7 +64,7 @@ class Recording:
 
 def recordings(path: Path, split: str) -> list[Recording]:
     chosen = []
-    with path.open(encoding="utf-8", newline="") as stream:
+    with path.open(encoding="utf-8", newline="") as stream:  # NOSONAR - named by whoever runs this
         for row in csv.DictReader(stream):
             if row["kind"] not in KINDS:
                 raise ValueError(f"{row['recording']}: unknown kind {row['kind']!r}")

@@ -77,7 +77,10 @@ def _mark(start: bytes) -> str:
 
 
 def _open(file: Path) -> BinaryIO:
-    return cast(BinaryIO, gzip.open(file) if file.suffix == ".gz" else file.open("rb"))
+    # Whoever starts this names the log, and it opens nothing that they could not open themselves.
+    if file.suffix == ".gz":
+        return cast(BinaryIO, gzip.open(file))  # NOSONAR
+    return file.open("rb")  # NOSONAR
 
 
 def _mark_of(file: Path) -> str:
@@ -111,7 +114,7 @@ class Log:
         if place is None:
             self._turn_to(path)
             while new_only and self._block():
-                pass
+                pass  # what is there already is read, and not sent
 
     def read(self) -> bytes:
         """The next whole lines, or nothing while there are none."""
@@ -189,22 +192,8 @@ class Log:
         return not os.path.samestat(self.path.stat(), os.fstat(self._stream.fileno()))
 
     def _from_the_next(self) -> bytes:
-        """Go on with what came after the open file. When there is none open, because this has
-        just started or because the file was emptied, look for the one that was being read."""
-        files = self._files()
-        left = [(file, _mark_of(file)) for file in files]
-        if self._files() != files:
-            raise FileNotFoundError(f"{self.path} is being rotated")
-        marks = [mark for _, mark in left]
-        current, done = left[-1:], self._stream is not None
-        if self.place.first and self.place.first in marks:
-            left = left[marks.index(self.place.first) + done :] or current
-        else:
-            newer = [part for part in left[:-1] if part[0].stat().st_mtime_ns >= self.place.written]
-            left = newer + current
-        if not marks[-1] and (done or len(left) > 1):
-            left.pop()  # while it is empty, the sensor may still be writing to the one before it
-        for file, mark in left:
+        """Go on with what came after the open file."""
+        for file, mark in self._left():
             try:
                 self._turn_to(file, mark)
             except FileNotFoundError:
@@ -218,6 +207,25 @@ class Log:
             if block:
                 return block
         return b""
+
+    def _left(self) -> list[tuple[Path, str]]:
+        """The files that come after the open one, each with its mark. When there is none open,
+        because this has just started or because the file was emptied, they begin with the one that
+        was being read."""
+        files = self._files()
+        left = [(file, _mark_of(file)) for file in files]
+        if self._files() != files:
+            raise FileNotFoundError(f"{self.path} is being rotated")
+        marks = [mark for _, mark in left]
+        current, done = left[-1:], self._stream is not None
+        if self.place.first and self.place.first in marks:
+            left = left[marks.index(self.place.first) + done :] or current
+        else:
+            newer = [part for part in left[:-1] if part[0].stat().st_mtime_ns >= self.place.written]
+            left = newer + current
+        if not marks[-1] and (done or len(left) > 1):
+            left.pop()  # while it is empty, the sensor may still be writing to the one before it
+        return left
 
     def _files(self) -> dict[Path, int]:
         """What is still there of the log, the oldest first and the current one last, each with
@@ -256,7 +264,7 @@ class Log:
 def read_notes(file: Path, say: Callable[[str], None]) -> Place | None:
     """Where the last run got to, or nothing when there was none."""
     try:
-        text = file.read_text(encoding="utf-8")
+        text = file.read_text(encoding="utf-8")  # NOSONAR - named by whoever starts this
     except FileNotFoundError:
         return None
     try:
@@ -270,11 +278,11 @@ def read_notes(file: Path, say: Callable[[str], None]) -> Place | None:
 def write_notes(file: Path, place: Place) -> None:
     """Either the old notes are there after this or the new ones, even when the power fails."""
     fresh = file.with_name(f"{file.name}.new")
-    with fresh.open("w", encoding="utf-8") as stream:
+    with fresh.open("w", encoding="utf-8") as stream:  # NOSONAR - named by whoever starts this
         json.dump(place._asdict(), stream)
         stream.flush()
         os.fsync(stream.fileno())
-    fresh.replace(file)
+    fresh.replace(file)  # NOSONAR - the same file
 
 
 def upload(address: str, token: str, lines: bytes) -> None:
@@ -312,6 +320,35 @@ def _message(body: bytes) -> str:
         return ""
 
 
+def _records(block: bytes) -> list[bytes]:
+    return [
+        line
+        for line in block.splitlines(keepends=True)
+        if line.strip() and not any(mark in line for mark in ABOUT_THE_SENSOR)
+    ]
+
+
+def _deliver(
+    lines: list[bytes],
+    send: Callable[[bytes], None],
+    pause: Callable[[float], None],
+    say: Callable[[str], None],
+) -> bool:
+    """Send the lines until they are taken, and tell whether that had to wait."""
+    wait, waited = 5.0, False
+    while True:
+        try:
+            send(b"".join(lines))
+        except NotNowError as later:
+            rest = wait if later.seconds is None else later.seconds
+            say(f"{later}; trying again in {rest:.0f} s")
+            pause(rest)
+            wait, waited = min(LONGEST_PAUSE, wait * 2), True
+        else:
+            say(f"sent {len(lines)} records")
+            return waited
+
+
 def follow(
     log: Log,
     send: Callable[[bytes], None],
@@ -327,32 +364,16 @@ def follow(
         block = log.read()
         if once and not block:
             block = log.rest()
-        lines = [
-            line
-            for line in block.splitlines(keepends=True)
-            if line.strip() and not any(mark in line for mark in ABOUT_THE_SENSOR)
-        ]
-        wait, waited = 5.0, False
-        while lines:
-            try:
-                send(b"".join(lines))
-            except NotNowError as later:
-                rest = wait if later.seconds is None else later.seconds
-                say(f"{later}; trying again in {rest:.0f} s")
-                pause(rest)
-                wait, waited = min(LONGEST_PAUSE, wait * 2), True
-            else:
-                say(f"sent {len(lines)} records")
-                break
+        lines = _records(block)
+        waited = bool(lines) and _deliver(lines, send, pause, say)
         if block and notes is not None:
             write_notes(notes, log.place)
         if waited or len(block) > UPLOAD_BYTES // 2:
             continue  # there is probably more
-        if once:
-            if not block:
-                return
-        else:
+        if not once:
             pause(every)
+        elif not block:
+            return
 
 
 def ingest_address(url: str, label: str, *, allow_http: bool) -> str:

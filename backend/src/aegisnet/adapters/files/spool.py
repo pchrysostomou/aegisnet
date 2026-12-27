@@ -39,7 +39,8 @@ class SpoolTooLargeError(SpoolError):
 
 
 class UnknownSpoolError(SpoolError):
-    pass
+    def __init__(self) -> None:
+        super().__init__("unknown spool entry")
 
 
 class SpoolBusyError(SpoolError):
@@ -73,7 +74,7 @@ class Spool:
 
     def _path(self, name: str) -> Path:
         if not SPOOL_NAME.match(name):
-            raise UnknownSpoolError("unknown spool entry")
+            raise UnknownSpoolError
         return self._dir / name
 
     async def write(self, name: str, chunks: AsyncIterator[bytes], *, max_bytes: int) -> int:
@@ -105,7 +106,7 @@ class Spool:
     def open(self, name: str) -> Path:
         path = self._path(name)
         if not path.is_file():
-            raise UnknownSpoolError("unknown spool entry")
+            raise UnknownSpoolError
         return path
 
     @contextlib.contextmanager
@@ -115,14 +116,14 @@ class Spool:
         try:
             entry = self._path(name).open("rb")
         except FileNotFoundError as error:
-            raise UnknownSpoolError("unknown spool entry") from error
+            raise UnknownSpoolError from error
         with entry as handle:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise SpoolBusyError("spool entry is being imported") from error
             if not os.fstat(handle.fileno()).st_nlink:  # finished and removed a moment ago
-                raise UnknownSpoolError("unknown spool entry")
+                raise UnknownSpoolError
             yield
 
     def waiting(self) -> list[tuple[str, datetime]]:

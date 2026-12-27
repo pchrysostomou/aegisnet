@@ -102,7 +102,8 @@ every night at 02:00 UTC, and a machine is judged once 24 hours of its traffic a
 
 **The first alerts are not attacks.** Televisions, cameras and phones call their makers on a timer, and to D-004
 that looks like a program that calls home. In [recordings of a house](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)
-with about twenty such devices it raises 14 to 19 alerts a day, all of this kind.
+with about twenty such devices it raises 14 to 19 alerts a day, all of this kind. Most of them are marked critical:
+the severity says how clear the rhythm is and how much the machine matters, not who is at the other end.
 
 For each one, open the case and look at the device and at the address it calls. If you know the service, close
 the case as benign and add the address to this line of `.env`, on the machine where AegisNet runs. Add its network

@@ -8,11 +8,17 @@ content-addressed inside the Perplexity client.
 from __future__ import annotations
 
 from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from aegisnet.config import Settings
 
 
 def create_client(settings: Settings) -> Redis:
+    """A Redis that was started again has closed every connection that is kept here, and the next
+    command finds that out. It is given one more try, on a new connection. A Redis that is gone
+    refuses that one too, and one that does not answer is not asked twice."""
     # ``from_url`` is annotated as returning Any, so bind it to a typed name.
     client: Redis = Redis.from_url(
         settings.redis_url,
@@ -21,6 +27,7 @@ def create_client(settings: Settings) -> Redis:
         socket_connect_timeout=settings.probe_timeout_seconds,
         socket_timeout=settings.probe_timeout_seconds,
         health_check_interval=30,
+        retry=Retry(NoBackoff(), 1, supported_errors=(RedisConnectionError,)),
     )
     return client
 

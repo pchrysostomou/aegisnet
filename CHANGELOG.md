@@ -149,6 +149,8 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   restarting no longer signs anybody out either: the page says so and tries again.
 - With Redis stopped, every request of a signed-in user answered `500`, although the documents said
   that reads go on. They do now, and so do writing, renewing a session and signing out (ADR-042).
+- The first request after Redis was started again was refused, because it met a connection that the old
+  one had closed. It gets a second try on a new connection now.
 - A `500` asks the reader to quote its correlation id, and the id was missing from the body, the header
   and the log line. All three carry it.
 - An upload or an import that could not be queued left a batch that said `received` for ever. It is

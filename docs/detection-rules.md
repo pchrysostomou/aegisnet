@@ -441,6 +441,8 @@ irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs
   same tests as a command-and-control server. On eight days of a network of household devices the
   rule raises 14 to 19 alerts a day as a running system judges them, and 10 to 15 when every hour is
   judged once and as a whole. All of them are benign. Listing those services is the operator's part.
+- **The severity says how clear the rhythm is, not who is at the other end.** Ordinary devices keep time
+  very well, so most of those benign alerts are of severity 5, like that of an infected device.
 - **Ten connections in an hour are the least it can judge.** In the five unseen recordings that say which
   servers commanded the bots, 364 of the 479 hours of contact held fewer. Malware that rotates through many
   servers is slow towards each of them.

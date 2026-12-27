@@ -11,6 +11,7 @@ record without exposing anything to the caller.
 
 from __future__ import annotations
 
+import errno
 from typing import Any, Final
 
 from fastapi import FastAPI, Request, status
@@ -198,17 +199,7 @@ async def database_error_handler(request: Request, exc: Exception) -> JSONRespon
             headers={"Retry-After": "30"},
         )
     if sqlstate_of(exc) == DISK_FULL:
-        logger.error(
-            "database_disk_full",
-            extra={**_where(request), "remedy": "make room on the disk of the database"},
-            exc_info=exc,
-        )
-        return _respond(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "service_unavailable",
-            "AegisNet cannot store anything at the moment. Try again later.",
-            headers={"Retry-After": "60"},
-        )
+        return _no_room(request, exc, "database_disk_full", "make room on the disk of the database")
     if sqlstate_of(exc) != STATEMENT_TIMEOUT_SQLSTATE:
         return await unhandled_exception_handler(request, exc)
     logger.warning("statement_timeout", extra=_where(request))
@@ -216,6 +207,27 @@ async def database_error_handler(request: Request, exc: Exception) -> JSONRespon
         status.HTTP_503_SERVICE_UNAVAILABLE,
         "service_unavailable",
         "The database gave up on that query. Ask for a narrower window or page.",
+    )
+
+
+NO_ROOM: Final = frozenset({errno.ENOSPC, errno.EDQUOT})
+
+
+async def file_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """An upload is a file before it is a row, and that file can find the disk full as well."""
+    if getattr(exc, "errno", None) not in NO_ROOM:
+        return await unhandled_exception_handler(request, exc)
+    remedy = "make room for the uploads: in SPOOL_DIR, and in /tmp for a multipart one"
+    return _no_room(request, exc, "upload_disk_full", remedy)
+
+
+def _no_room(request: Request, exc: Exception, event: str, remedy: str) -> JSONResponse:
+    logger.error(event, extra={**_where(request), "remedy": remedy}, exc_info=exc)
+    return _respond(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "service_unavailable",
+        "AegisNet cannot store anything at the moment. Try again later.",
+        headers={"Retry-After": "60"},
     )
 
 
@@ -418,6 +430,7 @@ def register_error_handlers(app: FastAPI) -> None:
         app.add_exception_handler(too_large, payload_too_large_handler)
     app.add_exception_handler(UploadTimeoutError, upload_timeout_handler)
     app.add_exception_handler(DBAPIError, database_error_handler)
+    app.add_exception_handler(OSError, file_error_handler)
     for unreachable in (
         DatabaseUnreachableError,
         NoFreeConnectionError,

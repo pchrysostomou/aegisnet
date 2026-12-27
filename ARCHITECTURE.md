@@ -404,8 +404,8 @@ with a sensor that went on sending.
 |---|---|---|---|
 | Redis | Reading, moving cases, writing notes, renewing a session, signing out | Signing in, changing a password or the second step, uploading and asking for a brief: `429`, because nothing can count them. What needs the queue: `503`, after four to five seconds | Everything works again within seconds. Jobs that were waiting are lost, but not the uploads among them: their files are found within ten minutes. A lost sweep of older hours has to be asked for again |
 | PostgreSQL | `/healthz` and the sign-in page | Every other request: `503`, with `Retry-After` except from `/readyz`. The dashboard says that it could not load, and nobody is signed out | Everything works again in under a second. An upload that was being imported is finished within ten minutes. Any other job that was running has failed and is not tried again |
-| The API | The sign-in page, the worker, the scheduler and the command line | The dashboard says that it could not load, or that AegisNet is not available, and nobody is signed out | Everything works again as soon as the API is healthy |
-| The dashboard | Everything else | There is no page to open | It answers again within a second, and nobody is signed out |
+| The API | The sign-in page, the worker, the scheduler and the command line | The dashboard says that it could not load, or that AegisNet is not available, and nobody is signed out. What somebody is typing on a case stays there | Everything works again as soon as the API is healthy |
+| The dashboard | Everything else | There is no page to open. What is being typed on one that is open stays there | It answers again within a second, and nobody is signed out |
 | The worker | Everything else | Uploads are accepted and wait; no rule runs | It goes on with the queue at once. A job it was killed in the middle of starts again within two minutes |
 | The scheduler | Everything else | No sweep every ten minutes, no look for forgotten uploads, no baselines and no retention at night | It goes on with the next one that is due. What was missed is not made up for |
 
@@ -414,7 +414,7 @@ And inside a running system:
 | What goes wrong | What happens |
 |---|---|
 | Lines that cannot be read | Each is stored as refused with a reason, and the rest of the file is imported |
-| The disk of PostgreSQL is full | Reading goes on. Whatever has to be stored is refused with a `503`, and the log says `database_disk_full`. An upload that was accepted before keeps its file, and is imported about an hour after there is room again at the latest |
+| A disk is full, PostgreSQL's or the one that uploads wait on | Reading goes on. Whatever has to be stored there is refused with a `503`, and the log says `database_disk_full` or `upload_disk_full`. An upload that was accepted before keeps its file, and is imported about an hour after there is room again at the latest |
 | A rule raises an error | That rule's run is stored as failed with the error, and the other rules go on |
 | An interval holds more than 200,000 events | It is swept in shorter ones, down to an hour. An hour that still holds more is skipped by every rule and the run says why, because half an answer would look like a whole one |
 | Perplexity does not answer, refuses, or answers badly | Up to two more tries where another can help, then a failed brief with the reason. The case is not touched |

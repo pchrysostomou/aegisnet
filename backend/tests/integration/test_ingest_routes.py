@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import errno
+import os
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -182,6 +184,41 @@ def test_bodies_past_the_cap_are_refused_and_never_spooled(
     refusals = [e for e in wiring.audit_store.entries if e.action == "ingest.refused"]
     assert [e.detail["reason"] for e in refusals] == ["body_too_large", "body_too_large"]
     assert refusals[0].detail["declared"] == len(too_big) and refusals[0].actor_token_id
+
+
+@pytest.mark.parametrize(
+    ("fault", "status", "code"),
+    [
+        pytest.param(errno.ENOSPC, 503, "service_unavailable", id="the disk is full"),
+        pytest.param(errno.EDQUOT, 503, "service_unavailable", id="the share of it is used up"),
+        pytest.param(errno.EIO, 500, "internal_error", id="the disk is broken"),
+    ],
+)
+def test_an_upload_that_finds_no_room_for_its_file_may_come_again(
+    client: TestClient,
+    wiring: FakeWiring,
+    service_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fault: int,
+    status: int,
+    code: str,
+) -> None:
+    """The file comes before the batch, and on one machine its disk is the database's."""
+
+    def refuse(_descriptor: int) -> None:
+        raise OSError(fault, os.strerror(fault))
+
+    monkeypatch.setattr(os, "fsync", refuse)
+    with caplog.at_level("ERROR"):
+        response = _post(client, service_headers, BODY)
+
+    assert (response.status_code, response.json()["error"]["code"]) == (status, code)
+    assert ("retry-after" in response.headers) == (status == 503)
+    assert "disk" not in response.text and "space" not in response.text
+    named = [r.__dict__["remedy"] for r in caplog.records if r.getMessage() == "upload_disk_full"]
+    assert ["SPOOL_DIR" in remedy for remedy in named] == [True] * (status == 503)
+    assert _spooled(wiring) == [] and wiring.enqueued == [] and wiring.ingest_store.batches == {}
 
 
 def test_sync_mode_is_capped_by_lines(

@@ -223,7 +223,10 @@ had shown, and each was tried with real packets and both versions of Suricata th
   `SYN` either, but each of its probes is one empty packet, and it is still reported.
 - **D-001 counted the ports of FTP.** Every file travels to a port of its own that the two sides have just
   agreed on, so a camera that stores a picture every few seconds was a scanner. The sensor labels such a
-  connection `ftp-data`, and it is left out.
+  connection `ftp-data`, and it is left out. The [rehearsal](../evaluation.md#a-rehearsal-of-a-live-network-2026-12-27)
+  showed that it does not label all of them, 44 of 50 there: a file may set out before the sensor has read which
+  port was agreed on. So between two machines that it saw in an FTP session, an answered connection to a port from
+  1024 up is left out as well. A door that stays shut still counts, and that is what a scan mostly finds.
 - **D-002 turned every alert around that the server's packet had raised.** A page that attacks a browser is the
   server's packet as well, its class "Attempted User Privilege Gain" is on the rule's list, and the owner of
   the browser was named. Only a refusal is turned around now: an alert whose class says that something was

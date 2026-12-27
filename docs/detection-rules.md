@@ -151,7 +151,7 @@ computers scanners whenever somebody browsed
 | Base severity | 3 |
 | Window | 600 s |
 | Entity | `src_ip` (the scanning address) |
-| Events considered | `flow` records with a source address, a destination address and a destination port, except a conversation that the sensor [joined half-way](#whether-anybody-answered-and-who-spoke-adr-043) and one that it labels `ftp-data`, whose port the two sides had agreed on. Suricata `alert` records are ignored: a scan signature firing is the IDS's opinion, this rule forms its own from the flows |
+| Events considered | `flow` records with a source address, a destination address and a destination port, except a conversation that the sensor [joined half-way](#whether-anybody-answered-and-who-spoke-adr-043) and one whose port the two sides had agreed on: it is labelled `ftp-data`, or it was answered on a port from 1024 up between two machines that the sensor saw in an FTP session in the same window. Suricata `alert` records are ignored: a scan signature firing is the IDS's opinion, this rule forms its own from the flows |
 | MITRE hint | T1046 Network Service Discovery (informational only) |
 
 **Parameters** (`PortScanParams`, per source, per window; each 2 to 100 000):
@@ -194,7 +194,7 @@ either threshold. Both thresholds are inclusive.
 | `min_flows` keeps a handful of unrelated connections from being weighed | `negative/service-discovery-within-threshold`: 8 hosts × 2 ports twice, 32 flows, well under both thresholds |
 | Only `flow` records count, and only per source: high-volume traffic to one service is one target | `negative/dns-client-bursts`: 300 DNS queries to the resolver |
 | A conversation that the sensor joined half-way is no attempt | twenty-five open connections to a database, the server of which speaks first (`tests/detectors/test_port_scan.py`) |
-| A port agreed on inside an FTP login is no attempt | a camera that stores its pictures over FTP, each on a port of its own (the same file) |
+| A port agreed on inside an FTP login is no attempt, and one that stays shut was never agreed on | a camera that stores its pictures over FTP, each on a port of its own, not all of which the sensor labels (the same file) |
 
 **Positive cases.** `vertical-40-ports` (one host, 40 ports, no replies), `horizontal-30-hosts-445`
 (30 hosts, port 445, no replies), `mixed-with-noise` (25 hosts × 2 ports spread over eight minutes,

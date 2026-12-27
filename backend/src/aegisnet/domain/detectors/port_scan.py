@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Final
 
+from aegisnet.domain.assets import IPAddress
 from aegisnet.domain.detectors.addresses import is_internal
 from aegisnet.domain.detectors.flows import is_unanswered, joined_half_way
 from aegisnet.domain.detectors.model import (
@@ -35,6 +36,9 @@ SIGNAL_SATURATION: Final = 3.0
 FTP_DATA: Final = "ftp-data"
 """What the sensor calls a connection that was agreed on inside an FTP login. Every file gets a
 port of its own, so a camera that stores a picture every few seconds visits dozens."""
+FTP: Final = frozenset({"ftp", FTP_DATA})
+FIRST_FREE_PORT: Final = 1024
+"""Below it are the ports of well-known services, which nobody agrees on for a file."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,10 +58,32 @@ class PortScanParams:
                 raise DetectionError(f"{name} must be between 2 and 100000")
 
 
-def _is_attempt(event: EventRow) -> bool:
+type _Pair = frozenset[IPAddress | None]
+
+
+def _sharing_files(events: tuple[EventRow, ...]) -> set[_Pair]:
+    """The pairs of machines that the sensor saw in an FTP session with each other."""
+    return {frozenset((event.src_ip, event.dest_ip)) for event in events if event.app_proto in FTP}
+
+
+def _was_agreed_on(event: EventRow, sharing: set[_Pair]) -> bool:
+    """Whether this connection carried a file of an FTP session. The sensor says so of most, and
+    not of all: when the file sets out within a moment, it may see the first packet before it has
+    read which port the two agreed on. A port that stayed shut was never agreed on."""
+    if event.app_proto == FTP_DATA:
+        return True
+    return (
+        event.dest_port is not None
+        and event.dest_port >= FIRST_FREE_PORT
+        and frozenset((event.src_ip, event.dest_ip)) in sharing
+        and not is_unanswered(event)
+    )
+
+
+def _is_attempt(event: EventRow, sharing: set[_Pair]) -> bool:
     """A record of somebody trying a port of somebody else's choosing: neither the middle of an
     old conversation nor a port that the two had just agreed on."""
-    if event.event_type is not EventType.flow or event.app_proto == FTP_DATA:
+    if event.event_type is not EventType.flow or _was_agreed_on(event, sharing):
         return False
     return not joined_half_way(event)
 
@@ -155,10 +181,11 @@ class PortScanDetector:
 
     def run(self, window: EventWindow) -> list[DetectionResult]:
         per_source: dict[str, dict[tuple[str, int], list[EventRow]]] = {}
+        sharing = _sharing_files(window.events)
         for event in window.events:
             if event.src_ip is None or event.dest_ip is None or event.dest_port is None:
                 continue
-            if not _is_attempt(event):
+            if not _is_attempt(event, sharing):
                 continue
             target = (str(event.dest_ip), event.dest_port)
             per_source.setdefault(str(event.src_ip), {}).setdefault(target, []).append(event)

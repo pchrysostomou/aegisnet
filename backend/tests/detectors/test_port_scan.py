@@ -134,13 +134,39 @@ def test_an_old_conversation_is_no_attempt_and_a_scan_without_an_opening_is() ->
     assert hit.evidence["distinct_dest_ports"] == 25, "a FIN, NULL, Xmas or ACK scan"
 
 
+FILE_PORTS = [50_000 + 13 * index for index in range(25)]
+
+
+def _login() -> EventRow:
+    [row] = _rows([("10.10.0.5", 21)], answered=True)
+    return replace(row, app_proto="ftp")
+
+
 def test_a_camera_that_stores_its_pictures_over_ftp_is_no_scanner() -> None:
-    """Each file travels to a port that the two agreed on a moment before."""
+    """Each file travels to a port that the two agreed on a moment before, and the sensor names
+    most of those connections, not all. In active mode it is the server that calls."""
     detector = PortScanDetector()
-    pictures = _rows([("10.10.0.5", 50_000 + 13 * index) for index in range(25)], answered=True)
-    assert detector.run(_window([replace(row, app_proto="ftp-data") for row in pictures])) == []
-    [hit] = detector.run(_window(pictures))
-    assert hit.evidence["distinct_dest_ports"] == 25
+    for source, target in ((SCANNER, "10.10.0.5"), ("10.10.0.5", SCANNER)):
+        files = _rows([(target, port) for port in FILE_PORTS], src=source, answered=True)
+        [hit] = detector.run(_window(files))
+        assert hit.evidence["distinct_dest_ports"] == 25, "nothing says that these are files"
+        assert detector.run(_window([replace(files[0], app_proto="ftp-data"), *files[1:]])) == []
+        assert detector.run(_window([_login(), *files])) == []
+
+
+@pytest.mark.parametrize(
+    ("host", "ports", "answered"),
+    [
+        ("10.10.0.5", FILE_PORTS, False),
+        ("10.10.0.5", [port % 1000 + 1 for port in FILE_PORTS], True),
+        ("10.10.0.6", FILE_PORTS, True),
+    ],
+    ids=["doors that stay shut", "ports of well-known services", "another machine"],
+)
+def test_an_ftp_login_hides_no_scan(host: str, ports: list[int], answered: bool) -> None:
+    tried = _rows([(host, port) for port in ports], answered=answered)
+    [hit] = PortScanDetector().run(_window([_login(), *tried]))
+    assert hit.evidence["distinct_dest_ports"] >= 25
 
 
 def test_only_what_counts_brings_a_scan_over_the_least_number_of_connections() -> None:

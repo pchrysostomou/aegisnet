@@ -77,7 +77,8 @@ def test_indicator_matching_reads_signature_and_category_case_insensitively() ->
     patterns = AuthBurstParams().signature_patterns
     assert is_auth_failure(alert_row(WINDOW_START), patterns)
     assert is_auth_failure(
-        alert_row(WINDOW_START, signature="x", category="attempted user PRIVILEGE GAIN"), patterns
+        alert_row(WINDOW_START, signature="x", category="UNSUCCESSFUL User Privilege Gain"),
+        patterns,
     )
     assert not is_auth_failure(
         alert_row(WINDOW_START, signature="ET INFO STUN", category="Misc activity"), patterns
@@ -165,21 +166,27 @@ def test_the_one_who_guesses_is_named_whichever_side_the_signature_matched() -> 
     assert unsaid.entity.value == ATTACKER
 
 
-def test_a_page_that_attacks_browsers_is_not_taken_for_a_server_that_refuses_logins() -> None:
-    """Both are the server's packets and both belong to a "privilege gain" class. Only what turns
-    a login down was provoked by the other side."""
+def test_an_attack_on_a_program_is_not_a_login() -> None:
+    """The class of a failed login says "privilege gain", and so do those of three thousand
+    signatures for something else: a request that attacks a web server, a page that attacks
+    a browser."""
     detector = AuthBurstDetector()
-    exploit = from_the_servers_side(
-        _burst(12, 60, signature="ET WEB_CLIENT Possible Browser Memory Corruption Attempt")
-    )
-    [hit] = detector.run(_window(exploit))
-    assert hit.entity.value == "10.10.0.20" and hit.evidence["distinct_targets"] == 1
+    for category in (
+        "Attempted Administrator Privilege Gain",
+        "Attempted User Privilege Gain",
+        "Successful Administrator Privilege Gain",
+    ):
+        attack = _burst(40, 60, signature="ET EXPLOIT Apache log4j RCE Attempt", category=category)
+        assert detector.run(_window(attack)) == []
+        assert detector.run(_window(from_the_servers_side(attack))) == []
 
-    refusal = from_the_servers_side(
-        _burst(12, 60, signature="Bad reply", category="Unsuccessful User Privilege Gain")
+
+def test_a_login_that_only_the_class_calls_unsuccessful_is_one_all_the_same() -> None:
+    refusal = _burst(
+        12, 60, signature="GPL INFO PCAnywhere", category="Unsuccessful User Privilege Gain"
     )
-    [hit] = detector.run(_window(refusal))
-    assert hit.entity.value == ATTACKER
+    [hit] = AuthBurstDetector().run(_window(from_the_servers_side(refusal)))
+    assert hit.entity.value == ATTACKER and hit.evidence["sample_targets"] == ["10.10.0.20:22"]
 
 
 def test_an_alert_with_half_its_addresses_is_not_guessed_at() -> None:

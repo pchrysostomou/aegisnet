@@ -162,6 +162,35 @@ def test_the_tunnel_signal_needs_many_random_names_under_one_domain() -> None:
     assert detector.run(_window(cdn)) == []
 
 
+def test_the_domain_that_it_names_is_the_tunnel_and_not_the_one_with_the_most_names() -> None:
+    """A name server that asks for a whole organisation asks for more of its own names than any
+    tunnel has. An alert that named the organisation would send somebody the wrong way."""
+    ordinary: list[EventRow] = []
+    for i in range(150):
+        ordinary += _pair(WINDOW_START + timedelta(seconds=i), f"svc{i:03d}.example.org")
+    tunnel: list[EventRow] = []
+    for i in range(60):
+        name = f"{_label(i, 32)}.t.exfil-example.com"
+        tunnel += _pair(WINDOW_START + timedelta(seconds=200 + i), name)
+    for rows in (ordinary + tunnel, tunnel + ordinary):
+        [hit] = DnsAnomalyDetector().run(_window(rows))
+        assert hit.evidence["signals"] == ["tunnel"]
+        assert hit.evidence["top_domain"] == "exfil-example.com"
+        assert hit.evidence["top_domain_names"] == 60
+        assert hit.signal_strength == pytest.approx(60 / 50 / 3, abs=1e-4)
+
+
+def test_without_a_tunnel_it_names_the_domain_with_the_most_names() -> None:
+    rows: list[EventRow] = []
+    for i in range(60):
+        domain = "many.example" if i % 3 else "few.example"
+        rows += _pair(WINDOW_START + timedelta(seconds=i), f"host{i}.{domain}", rcode="NXDOMAIN")
+    [hit] = DnsAnomalyDetector().run(_window(rows))
+    assert hit.evidence["signals"] == ["nxdomain"]
+    assert hit.evidence["top_domain"] == "many.example"
+    assert hit.evidence["top_domain_names"] == 40
+
+
 @pytest.mark.parametrize("suricata", [7, 8])
 def test_a_storm_names_whoever_asked_and_not_the_name_server(suricata: int) -> None:
     rows: list[EventRow] = []

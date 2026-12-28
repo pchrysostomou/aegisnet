@@ -39,8 +39,10 @@ DEFAULT_PATTERNS: Final = (
     "invalid user",
     "failed password",
     "password guess",
-    "privilege gain",
+    "unsuccessful user privilege gain",
 )
+"""The last is the name of a class, that of a login which was turned down. It is asked for in full,
+because the classes of attacks on programs end in the same two words."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,22 +75,10 @@ def is_auth_failure(event: EventRow, patterns: tuple[str, ...]) -> bool:
     return any(pattern in text for pattern in patterns)
 
 
-def is_refusal(event: EventRow, patterns: tuple[str, ...]) -> bool:
-    """Whether the server's packet turned a login down. A web page that attacks a browser is the
-    server's packet as well, in the class "Attempted User Privilege Gain", but its signature says
-    nothing about a login, and there it is the server that attacks."""
-    if event.direction != "to_client":
-        return False
-    signature, category = (event.sig_signature or "").lower(), (event.sig_category or "").lower()
-    return "unsuccessful" in category or any(pattern in signature for pattern in patterns)
-
-
-def attempt(
-    event: EventRow, patterns: tuple[str, ...]
-) -> tuple[IPAddress | None, IPAddress | None, int | None]:
+def attempt(event: EventRow) -> tuple[IPAddress | None, IPAddress | None, int | None]:
     """Who tried to log in, on which host and at which port. A signature that matched the
     server's refusal is written down from the server's side, with the server as the source."""
-    if is_refusal(event, patterns):
+    if event.direction == "to_client":
         return event.dest_ip, event.src_ip, event.src_port
     return event.src_ip, event.dest_ip, event.dest_port
 
@@ -169,7 +159,7 @@ class AuthBurstDetector:
         for event in window.events:
             if not is_auth_failure(event, params.signature_patterns):
                 continue
-            source_ip, host, port = attempt(event, params.signature_patterns)
+            source_ip, host, port = attempt(event)
             if source_ip is not None:
                 per_source.setdefault(str(source_ip), _Tally()).add(event, host, port)
 

@@ -191,21 +191,20 @@ class DnsAnomalyDetector:
                 results.append(result)
         return results
 
-    def _busiest_domain(self, tally: _Tally) -> tuple[float, str, int, int]:
-        """The tunnelling signal (zero when no domain qualifies), then the domain outside the
-        allow-list with the most distinct names, how many, and how many of those look random."""
+    def _domain_to_name(self, tally: _Tally) -> tuple[float, str, int, int]:
+        """The tunnelling signal (zero when no domain qualifies), then the domain that an alert
+        names, how many distinct names it has, and how many of those look random. That is the
+        busiest tunnel, or else the busiest domain, and never one on the allow-list."""
         params = self.params
-        tunnel = 0.0
-        top_domain, top_names, top_suspicious = "", 0, 0
+        domains: list[tuple[bool, int, int, str]] = []
         for domain, names in tally.per_domain.items():
             if is_allowed(domain, params.allowed_suffixes):
                 continue
-            suspicious = sum(1 for n in names if looks_random(n, params.entropy_threshold))
-            if len(names) > top_names:
-                top_domain, top_names, top_suspicious = domain, len(names), suspicious
-            if len(names) >= params.unique_subdomains and suspicious * 2 >= len(names):
-                tunnel = max(tunnel, len(names) / params.unique_subdomains)
-        return tunnel, top_domain, top_names, top_suspicious
+            random = sum(1 for n in names if looks_random(n, params.entropy_threshold))
+            tunnels = len(names) >= params.unique_subdomains and random * 2 >= len(names)
+            domains.append((tunnels, len(names), random, domain))
+        tunnels, count, random, domain = max(domains, default=(False, 0, 0, ""))
+        return count / params.unique_subdomains if tunnels else 0.0, domain, count, random
 
     def _evaluate(
         self, client: str, tally: _Tally, window: EventWindow, bucket: object
@@ -213,7 +212,7 @@ class DnsAnomalyDetector:
         params = self.params
         signals: dict[Signal, float] = {}
 
-        tunnel, top_domain, top_names, top_suspicious = self._busiest_domain(tally)
+        tunnel, top_domain, top_names, top_suspicious = self._domain_to_name(tally)
         if tunnel > 0.0:
             signals["tunnel"] = tunnel
 

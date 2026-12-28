@@ -31,7 +31,7 @@ import random
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2
 SEED = 20260906
 
 SCENARIO_FILE = Path("samples/scenarios/multi-stage-01.ndjson")
@@ -50,6 +50,8 @@ BEACON_TARGET = "203.0.113.55"
 UPLOAD_TARGET = "198.51.100.44"
 UPDATE_MIRROR = "198.51.100.7"
 AUTH_TARGET = "198.51.100.21"
+BEACON_NAME = "status.cdn-edge.example.test"
+UPLOAD_NAME = "drop.files.example.test"
 
 # Seven days of history, then the hour everything happens in. The history exists so D-005 has
 # a baseline to be surprised by: a rule that compares against history needs history, and a
@@ -328,14 +330,29 @@ def exfiltration(r: Renderer, when: datetime) -> list[dict]:
     ]
 
 
+def handshake(flow: dict, name: str) -> dict:
+    """What the sensor says about the start of an encrypted connection: the name that the client
+    asked for, from which an alert knows what its destination is called (ADR-049)."""
+    return {
+        "timestamp": flow["flow"]["start"],
+        "flow_id": flow["flow_id"],
+        "in_iface": SENSOR_INTERFACE,
+        "event_type": "tls",
+        **{key: flow[key] for key in ("src_ip", "src_port", "dest_ip", "dest_port", "proto")},
+        "tls": {"sni": name, "version": "TLS 1.3"},
+    }
+
+
 def build() -> tuple[list[dict], dict]:
     """Every record, in time order, and the ground truth that goes with it."""
     r = Renderer(SEED)
     records = history(r)
     records += port_scan(r, SUSPECT, ATTACK_HOUR + timedelta(minutes=2))
     records += auth_burst(r, ATTACK_HOUR + timedelta(minutes=12))
-    records += beacon(r, ATTACK_HOUR + timedelta(minutes=20))
-    records += exfiltration(r, ATTACK_HOUR + timedelta(minutes=40))
+    check_ins = beacon(r, ATTACK_HOUR + timedelta(minutes=20))
+    records += check_ins + [handshake(flow, BEACON_NAME) for flow in check_ins]
+    upload = exfiltration(r, ATTACK_HOUR + timedelta(minutes=40))
+    records += upload + [handshake(flow, UPLOAD_NAME) for flow in upload]
     # The unrelated host. Its only purpose is to be *not* part of the story: a correlation
     # engine that swept it into the first case would score a contamination above zero.
     records += port_scan(r, BYSTANDER, ATTACK_HOUR + timedelta(minutes=6), ports=32)

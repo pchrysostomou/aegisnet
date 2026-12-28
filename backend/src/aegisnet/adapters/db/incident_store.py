@@ -27,7 +27,9 @@ from aegisnet.adapters.db.detection_store import alert_record, hold_alerts
 from aegisnet.adapters.db.known_services import known_since, remember, take_back
 from aegisnet.adapters.db.models import (
     Alert,
+    AlertAsset,
     AlertEvent,
+    Asset,
     DetectionRule,
     Event,
     Incident,
@@ -160,7 +162,8 @@ class SqlIncidentStore:
             )
             session.add(row)
             await session.flush()
-            await self._link(session, row.id, incident.alert_ids, source=source, now=now)
+            if await self._link(session, row.id, incident.alert_ids, source=source, now=now):
+                await self._describe(session, row.id, incident.correlation_key, now=now)
             await self._append(session, row.id, entries, now=now)
             await session.refresh(row)
             return _incident(row)
@@ -233,14 +236,31 @@ class SqlIncidentStore:
         now: datetime,
         window_end: datetime | None = None,
     ) -> int:
-        """Title, severity and rule count from every alert the case holds; returns the severity."""
+        """Title, severity, rule count and machine from every alert the case holds; returns the
+        severity."""
         members = await session.execute(
             select(DetectionRule.rule_id, Alert.severity)
             .join(Alert, Alert.rule_id == DetectionRule.id)
             .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
             .where(IncidentAlert.incident_id == incident_id)
         )
-        described = describe_case(correlation_key, [(rule, level) for rule, level in members])
+        # What the inventory called the machine when its latest alert was raised.
+        machine = (
+            await session.execute(
+                select(Asset.id, Asset.hostname)
+                .join(AlertAsset, AlertAsset.asset_id == Asset.id)
+                .join(Alert, Alert.id == AlertAsset.alert_id)
+                .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+                .where(IncidentAlert.incident_id == incident_id)
+                .order_by(Alert.first_seen.desc(), Alert.id.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+        described = describe_case(
+            correlation_key,
+            [(rule, level) for rule, level in members],
+            hostname=None if machine is None else machine.hostname,
+        )
         await session.execute(
             update(Incident)
             .where(Incident.id == incident_id)
@@ -248,6 +268,7 @@ class SqlIncidentStore:
                 severity=described.severity.value,
                 severity_rationale=described.severity.rationale(),
                 title=described.title,
+                primary_asset_id=Incident.primary_asset_id if machine is None else machine.id,
                 # A window grows and never shrinks. PostgreSQL's greatest() ignores a NULL.
                 window_end=func.greatest(Incident.window_end, window_end),
                 distinct_rule_count=described.severity.distinct_rules,

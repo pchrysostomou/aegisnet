@@ -91,17 +91,28 @@ test("a viewer traces the volume alert back to both sensor records", async ({ pa
   await expect(observation.getByText(/^Batch /)).toBeVisible();
 });
 
-test("a viewer can inspect the primary beacon destination and its recorded interval", async ({ page }) => {
+test("a viewer reads what the machine did, whom it called by name, and what the rule asks for", async ({
+  page,
+}) => {
   await page.goto("/incidents");
   const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
   await row.getByRole("link", { name: /AEG-/ }).click();
-  await page.getByRole("table", { name: "Case alerts" }).getByRole("link", { name: "D-004" }).click();
-  const evidence = page.getByRole("region", { name: "Periodic connections" });
-  await expect(evidence.getByText("Primary destination", { exact: true })).toBeVisible();
-  await expect(evidence.getByText("Connections to primary destination", { exact: true })).toBeVisible();
-  await expect(evidence.getByText("Unavailable")).toHaveCount(0);
-  await expect(evidence.locator("dd").first()).toHaveText(/:\d+$/);
-  await expect(evidence.getByText("Mean interval", { exact: true })).toBeVisible();
+  const named = "203.0.113.55:8443 (status.cdn-edge.example.test)";
+  const alert = page.getByRole("table", { name: "Case alerts" }).getByRole("row", { name: /D-004/ });
+  await expect(alert).toContainText("Periodic beaconing");
+  await expect(alert).toContainText(`called ${named} 14 times, about every 60 s`);
+
+  await alert.getByRole("link", { name: "D-004" }).click();
+  await expect(page.getByRole("heading", { name: "D-004 Periodic beaconing" })).toBeVisible();
+  const measured = page.getByRole("table", { name: "What the rule measured" });
+  await expect(measured.getByRole("row", { name: /^Primary destination/ })).toContainText(named);
+  await expect(measured.getByRole("row", { name: /^Connections to it/ })).toContainText("at least 10");
+  await expect(page.getByText(/^First call on record: 2026-09-05/)).toBeVisible();
+  const names = page.getByRole("table", { name: "What the addresses are called" });
+  await expect(names.getByRole("row", { name: /203\.0\.113\.55/ })).toContainText("(TLS)");
+
+  await page.getByRole("link", { name: /^← AEG-/ }).click();
+  await expect(page.getByRole("heading", { name: "Alerts in this case" })).toBeVisible();
 });
 
 test.describe("a tab that was left open", () => {

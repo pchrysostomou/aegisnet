@@ -128,6 +128,16 @@ class AlertStatus(StrEnum):
 
 
 @unique
+class NameSource(StrEnum):
+    """Where an address has a name from, the most telling first."""
+
+    inventory = "inventory"
+    tls = "tls"
+    http = "http"
+    dns = "dns"
+
+
+@unique
 class BaselineMetric(StrEnum):
     outbound_bytes_per_hour = "outbound_bytes_per_hour"
     distinct_dest_per_hour = "distinct_dest_per_hour"

@@ -17,7 +17,10 @@ test("a case closed as expected is remembered until somebody undoes it", async (
   await expect(box).toHaveCount(0);
   await form.getByLabel("New status").selectOption("closed_benign");
   await expect(box).not.toBeChecked();
-  const service = (await form.locator("#remember-what li").innerText()).trim();
+  const service = "10.10.0.42 → 203.0.113.0/24, port 8443";
+  const offered = form.locator("#remember-what li");
+  await expect(offered).toContainText(`${service} (status.cdn-edge.example.test)`);
+  await expect(offered).toContainText("First call on record: 2026-09-05");
   await box.check();
   await form.getByLabel(/Why/).fill("the lab's own beacon");
   await form.getByRole("button", { name: "Move" }).click();

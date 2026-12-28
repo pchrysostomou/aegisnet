@@ -9,7 +9,7 @@ domain) holds in both directions (ADR-014). The ingest service writes through
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, fields
 from datetime import datetime
@@ -32,6 +32,7 @@ from aegisnet.domain.enums import (
     IncidentStatus,
     IngestMethod,
     IngestStatus,
+    NameSource,
     RejectReason,
     SampleRole,
     ServiceTokenRole,
@@ -451,6 +452,8 @@ class SensorObservation:
     proto: str | None
     bytes_toserver: int | None
     dns_query: str | None
+    sig_signature: str | None
+    sig_signature_id: int | None
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -463,6 +466,48 @@ class Service:
 
     def __str__(self) -> str:
         return f"{self.device} -> {self.network} port {self.port}"
+
+
+@dataclass(frozen=True, slots=True)
+class FirstContact:
+    """How far back the stored events know a service, and the device that uses it."""
+
+    at: datetime
+    device_since: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AddressName:
+    """A name that a device asked for when it reached this address, or the one in the inventory."""
+
+    address: str
+    name: str
+    source: NameSource
+
+
+@dataclass(frozen=True, slots=True)
+class NameSeen(AddressName):
+    times: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class AddressFacts:
+    """What was found for the addresses of some alerts."""
+
+    names: tuple[AddressName, ...] = ()
+    first_contacts: Mapping[Service, FirstContact] = field(default_factory=dict)
+
+
+class AddressBook(Protocol):
+    """What is on record about an address besides the alert. Looked up when somebody reads."""
+
+    async def names(
+        self, addresses: Sequence[str], *, device: str | None, since: datetime, until: datetime
+    ) -> tuple[NameSeen, ...]:
+        """The names in the inventory, and those that ``device`` asked for in that time."""
+        ...
+
+    async def first_contacts(self, services: Sequence[Service]) -> dict[Service, FirstContact]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -485,11 +530,18 @@ class KnownServiceRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class CaseRef:
+    id: UUID
+    case_number: str
+
+
+@dataclass(frozen=True, slots=True)
 class AlertDetail:
     alert: AlertRecord
     events: tuple[tuple[UUID, SampleRole], ...]
     assets: tuple[tuple[UUID, AlertAssetRole], ...]
     observations: tuple[SensorObservation, ...] = ()
+    case: CaseRef | None = None
     known_service: KnownServiceRecord | None = None
     """Why nobody was told: this alert is about a service that somebody knows."""
 

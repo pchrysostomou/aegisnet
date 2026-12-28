@@ -13,6 +13,7 @@ import {
   incidentPage,
   note,
   notePage,
+  ruleList,
   timelinePage,
   type BriefList,
   type IncidentDetail,
@@ -20,6 +21,7 @@ import {
   type IncidentStatus,
   type Note,
   type NotePage,
+  type Rule,
   type TimelinePage,
 } from "./schemas";
 
@@ -152,10 +154,19 @@ export async function exportReport(id: string): Promise<string> {
   );
 }
 
+/** What each rule is called and looks for, as the registry says it. */
+export async function listRules(): Promise<Rule[]> {
+  const { data } = await apiRequest("/api/v1/detections/rules", {
+    schema: ruleList,
+    accessToken: await requireAccessToken(),
+  });
+  return data;
+}
 
 export async function getAlert(id: string) {
   const { data } = await apiRequest(`/api/v1/alerts/${encodeURIComponent(id)}`, {
-    schema: alertDetail, accessToken: await requireAccessToken(),
+    schema: alertDetail,
+    accessToken: await requireAccessToken(),
   });
   return data;
 }

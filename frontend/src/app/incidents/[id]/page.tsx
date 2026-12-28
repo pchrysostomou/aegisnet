@@ -9,7 +9,7 @@ import { BriefPanel } from "@/components/brief-panel";
 import { SafeMarkdown } from "@/components/safe-markdown";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
-import { getIncident, listBriefs, listNotes } from "@/lib/api/incidents";
+import { getIncident, listBriefs, listNotes, listRules } from "@/lib/api/incidents";
 import type { TimelineEntry } from "@/lib/api/schemas";
 import { canWrite, currentUserOrNull } from "@/lib/session";
 import { serviceText } from "@/lib/service-text";
@@ -45,8 +45,14 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
   let incident;
   let notes;
   let briefs;
+  let rules;
   try {
-    [incident, notes, briefs] = await Promise.all([getIncident(id), listNotes(id), listBriefs(id)]);
+    [incident, notes, briefs, rules] = await Promise.all([
+      getIncident(id),
+      listNotes(id),
+      listBriefs(id),
+      listRules(),
+    ]);
   } catch (error) {
     signInAgainIfEnded(error, `/incidents/${id}`);
     if (error instanceof ApiError && (error.isNotFound || error.status === 422)) notFound();
@@ -144,7 +150,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <section aria-labelledby="alerts-heading">
         <h3 id="alerts-heading">Alerts in this case</h3>
-        <CaseAlerts alerts={incident.alerts} />
+        <CaseAlerts alerts={incident.alerts} names={incident.names} rules={rules} />
         {known.length === 0 ? null : (
           <p className="notice">
             Known, so later alerts about it open no case:{" "}

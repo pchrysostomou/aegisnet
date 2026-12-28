@@ -38,6 +38,7 @@ from aegisnet.domain.enums import AuditResult
 from aegisnet.domain.ports import RateLimiter
 from aegisnet.logging import correlation_id_var, get_logger
 from aegisnet.services.account_service import AccountService
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthService
@@ -89,6 +90,7 @@ class AppServices:
     """Queues ``recompute_baselines(window_days)``; returns a message id."""
     incidents: IncidentService
     known_services: KnownServices
+    addresses: AddressService
     briefs: BriefService
     reports: ReportService
 

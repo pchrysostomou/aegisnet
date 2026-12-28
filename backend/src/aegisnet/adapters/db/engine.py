@@ -41,6 +41,10 @@ DISK_FULL: Final = "53100"
 """The SQLSTATE of a write for which there was no room. Reading goes on."""
 
 
+STATEMENT_TIMEOUT: Final = "57014"
+"""The SQLSTATE of a statement that `statement_timeout` has cut off (T-2.6)."""
+
+
 def sqlstate_of(error: BaseException) -> str | None:
     """What PostgreSQL calls the error, or None if it is not one of PostgreSQL's."""
     state = getattr(getattr(error, "orig", None), "sqlstate", None)

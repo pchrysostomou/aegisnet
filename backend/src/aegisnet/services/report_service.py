@@ -32,6 +32,7 @@ from aegisnet.domain.ports import (
 )
 from aegisnet.domain.reports import render_report
 from aegisnet.logging import get_logger
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.asset_service import AssetService
 
 MAX_TIMELINE_ENTRIES = 2_000
@@ -72,6 +73,7 @@ class ReportService:
         events: EventReadStore,
         ingest: IngestStore,
         assets: AssetService,
+        addresses: AddressService,
     ) -> None:
         self._incidents = incidents
         self._briefs = briefs
@@ -79,6 +81,7 @@ class ReportService:
         self._events = events
         self._ingest = ingest
         self._assets = assets
+        self._addresses = addresses
 
     async def markdown(self, incident_id: UUID, *, provenance: bool = True) -> tuple[str, str]:
         """The case number and the document, in that order.
@@ -110,6 +113,7 @@ class ReportService:
         document = render_report(
             incident=detail.incident,
             alerts=detail.alerts,
+            names=(await self._addresses.about(detail.alerts)).names,
             assets=assets,
             timeline=timeline,
             notes=notes,

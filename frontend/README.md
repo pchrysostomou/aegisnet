@@ -58,10 +58,10 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 | `src/app/incidents/` | The queue and its filters, server-rendered |
 | `src/app/incidents/[id]/` | The case view, its server actions, the three controls an analyst gets, and the `report.md` route handler |
 | `src/app/alerts/[id]/` | The evidence behind one alert |
-| `src/components/` | What the pages draw with: badges, timestamps, titles, the alert table of a case, the volume and beacon evidence, `SafeMarkdown`, the brief panel, the citation list, the new-password fields, the section links. All display only except `masthead`, which asks the API who is signed in |
+| `src/components/` | What the pages draw with: badges, timestamps, titles, the alert table of a case, what a rule measured, what the sensor saw, `SafeMarkdown`, the brief panel, the citation list, the new-password fields, the section links. All display only except `masthead`, which asks the API who is signed in |
 | `src/lib/api/` | The one module that talks to the API, and the schemas it parses with |
 | `src/lib/session.ts` | Cookie names, lifetimes, when a cookie needs https, and the role check the UI draws controls from |
-| `src/lib/` (the rest) | `session-ended.ts` (back to `/login` when the API has ended the session), `safe-path.ts` (where a sign-in may land), `visible.ts` (writes out characters that do not show), `form.ts`, `qr.ts`, `beacon-evidence.ts` |
+| `src/lib/` (the rest) | `session-ended.ts` (back to `/login` when the API has ended the session), `safe-path.ts` (where a sign-in may land), `visible.ts` (writes out characters that do not show), `form.ts`, `qr.ts`, `evidence.ts` (one reader per rule: what it measured, in a sentence and a table), `names.ts`, `service-text.ts`, `beacon-evidence.ts` |
 | `src/app/assets/`, `src/app/audit/` | The inventory, and the audit trail an admin reads |
 | `src/app/api/health/` | What Compose's healthcheck calls |
 | `src/proxy.ts` | Renews an expired session before the render, redirects signed-out users to `/login`, and answers `503` with a page that tries again when the API cannot be reached |

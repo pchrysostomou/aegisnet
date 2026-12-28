@@ -51,6 +51,7 @@ from aegisnet.domain.ports import (
     AlertFilter,
     AlertRecord,
     BaselineRecord,
+    CaseRef,
     DetectorRunRecord,
     NewAlert,
     Page,
@@ -475,10 +476,18 @@ class SqlAlertStore:
             observations = (
                 await read_observations(session, alert_id) if include_observations else ()
             )
+            case = (
+                await session.execute(
+                    select(Incident.id, Incident.case_number)
+                    .join(IncidentAlert, IncidentAlert.incident_id == Incident.id)
+                    .where(IncidentAlert.alert_id == alert_id)
+                )
+            ).one_or_none()
             quiet_for = row.known_service_id
             known = None if quiet_for is None else await read_known(session, quiet_for)
         return AlertDetail(
             observations=observations,
+            case=None if case is None else CaseRef(case.id, case.case_number),
             known_service=known,
             alert=alert_record(row, rule_id),
             events=tuple((event_id, SampleRole(role)) for event_id, role in events),

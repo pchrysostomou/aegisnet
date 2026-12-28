@@ -16,17 +16,23 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from aegisnet.adapters.db.asset_store import SqlAssetStore
 from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlRuleStore
 from aegisnet.adapters.db.incident_store import SqlIncidentStore
+from aegisnet.adapters.db.models import AlertAsset
 from aegisnet.adapters.db.session import make_session_factory
+from aegisnet.domain.assets import AssetSpec
 from aegisnet.domain.enums import (
+    AlertAssetRole,
     AlertStatus,
+    AssetEnvironment,
     EntityType,
     IncidentStatus,
     TimelineEntryType,
 )
 from aegisnet.domain.ports import (
     AlertFilter,
+    CaseRef,
     IncidentFilter,
     NewAlert,
     NewIncident,
@@ -51,6 +57,8 @@ async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
             "incidents",
             "alerts",
             "detection_rules",
+            "asset_networks",
+            "assets",
         ):
             await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
         await connection.execute(text("ALTER SEQUENCE incident_case_seq RESTART WITH 1"))
@@ -67,8 +75,8 @@ def store(sessions) -> SqlIncidentStore:  # type: ignore[no-untyped-def]
     return SqlIncidentStore(sessions)
 
 
-async def _alerts(sessions, count: int, *, rule: str = "D-001") -> list:  # type: ignore[no-untyped-def]
-    """`count` stored alerts to put in cases, through the real alert store."""
+async def _alerts(sessions, count: int, *, rule: str = "D-001", worst: int = 3) -> list:  # type: ignore[no-untyped-def]
+    """`count` stored alerts to put in cases, through the real alert store, the worst one last."""
     rules = SqlRuleStore(sessions)
     await rules.upsert(
         rule_id=rule,
@@ -88,7 +96,7 @@ async def _alerts(sessions, count: int, *, rule: str = "D-001") -> list:  # type
                 rule_id=rule,
                 rule_version=1,
                 dedup_key=f"{rule}:{KEY}:{index}",
-                severity=3,
+                severity=worst if index == count - 1 else 3,
                 confidence=0.8,
                 severity_rationale={"result": 3},
                 entity_type=EntityType.src_ip,
@@ -200,6 +208,35 @@ async def test_extending_a_case_grows_its_window_and_never_shrinks_it(
     assert len(detail.alert_ids) == 3
 
 
+async def test_a_case_is_named_after_the_machine_of_its_latest_alert_that_has_one(
+    store: SqlIncidentStore, sessions
+) -> None:  # type: ignore[no-untyped-def]
+    """The name from the inventory stands next to the address that keeps the case together."""
+    first, second, third = await _alerts(sessions, 3)
+    assets = SqlAssetStore(sessions)
+    before, after = [
+        await assets.create(AssetSpec(hostname=name, environment=AssetEnvironment.lab), T0)
+        for name in ("guest", "kitchen-plug")
+    ]
+    async with sessions() as session, session.begin():
+        for alert, asset in ((first, before), (third, after)):
+            session.add(
+                AlertAsset(alert_id=alert.id, asset_id=asset.id, role=AlertAssetRole.source)
+            )
+    record = await store.open_case(_new_case((first.id,)), [], now=NOW)
+    assert (record.title, record.primary_asset_id) == (f"D-001 on guest ({HOST})", before.id)
+    assert record.correlation_key == KEY
+
+    for alert, machine in ((second, before), (third, after)):
+        await store.extend(record.id, (alert.id,), [], window_end=T0 + timedelta(hours=1), now=NOW)
+        detail = await store.get(record.id)
+        assert detail is not None
+        assert detail.incident.title == f"D-001 on {machine.hostname} ({HOST})"
+        assert detail.incident.primary_asset_id == machine.id
+    told = await SqlAlertStore(sessions).get(second.id)
+    assert told is not None and told.case == CaseRef(record.id, record.case_number)
+
+
 async def test_a_case_says_the_same_thing_about_an_alert_once(
     store: SqlIncidentStore, sessions
 ) -> None:  # type: ignore[no-untyped-def]
@@ -254,11 +291,11 @@ async def test_a_closure_without_its_timestamp_is_refused_by_the_database(
 async def test_listing_filters_by_status_severity_and_key(
     store: SqlIncidentStore, sessions, migrator_engine: AsyncEngine
 ) -> None:  # type: ignore[no-untyped-def]
-    alerts = await _alerts(sessions, 3)
-    low = await store.open_case(_new_case((alerts[0].id,), severity=2), [], now=NOW)
-    high = await store.open_case(_new_case((alerts[1].id,), severity=5), [], now=NOW)
+    alerts = await _alerts(sessions, 3, worst=5)
+    low = await store.open_case(_new_case((alerts[0].id,)), [], now=NOW)
+    high = await store.open_case(_new_case((alerts[2].id,)), [], now=NOW)
     other = await store.open_case(
-        _new_case((alerts[2].id,), correlation_key="src_ip=10.10.0.9"), [], now=NOW
+        _new_case((alerts[1].id,), correlation_key="src_ip=10.10.0.9"), [], now=NOW
     )
     async with migrator_engine.begin() as connection:
         await connection.execute(

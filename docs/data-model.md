@@ -233,14 +233,14 @@ What is normal for an asset, used by D-005. A nightly job writes it, never a det
 |---|---|---|
 | `id` | uuid PK | |
 | `case_number` | text UNIQUE | `AEG-2026-0001`, from the sequence `incident_case_seq` |
-| `title` | text | the rules that fired and the address the case is about, over every alert in it |
+| `title` | text | the rules that fired and the machine the case is about, over every alert in it: its name in the inventory, when it has one, and its address |
 | `severity` | smallint 1–5 | the highest of its alerts, one more when three different rules or more fired |
 | `severity_rationale` | jsonb | the arithmetic that produced it, so that it can be worked out again rather than believed (ADR-023) |
 | `status` | enum(`new`,`triaging`,`investigating`,`contained_recommended`,`closed_true_positive`,`closed_false_positive`,`closed_benign`) | |
 | `correlation_key` | text | the entity that groups its alerts, `src_ip=10.10.0.42` |
 | `window_start` / `window_end` | timestamptz | from the first alert to the last |
 | `distinct_rule_count` | int ≥ 1 | |
-| `primary_asset_id` | uuid NULL → `assets` | reserved: nothing sets it yet |
+| `primary_asset_id` | uuid NULL → `assets` | the machine, from the newest alert that names one (ADR-049) |
 | `assigned_to` | uuid NULL → `users` | reserved: nothing sets it yet |
 | `closed_at` / `closure_reason` | timestamptz NULL / text NULL | `closed_at` is set exactly while the status is a closed one, which a check enforces |
 | `created_at` / `updated_at` | timestamptz | |

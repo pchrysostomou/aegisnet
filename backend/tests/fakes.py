@@ -68,15 +68,18 @@ from aegisnet.domain.ports import (
     BatchProvenance,
     BatchSummary,
     BriefRecord,
+    CaseRef,
     CaseService,
     DetectorRunRecord,
     EventQuery,
     EventRow,
     EventStats,
+    FirstContact,
     IncidentDetail,
     IncidentFilter,
     IncidentRecord,
     KnownServiceRecord,
+    NameSeen,
     NetworkView,
     NewAlert,
     NewBrief,
@@ -97,6 +100,7 @@ from aegisnet.domain.ports import (
     UserRecord,
 )
 from aegisnet.services.account_service import AccountService
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
@@ -837,7 +841,9 @@ class FakeIncidentStore:
     """The incident store in memory, with the two constraints that matter kept honest: an
     alert belongs to one case, and a case says the same thing about an alert once."""
 
-    def __init__(self, alert_store: FakeAlertStore | None = None) -> None:
+    def __init__(
+        self, alert_store: FakeAlertStore | None = None, asset_store: FakeAssetStore | None = None
+    ) -> None:
         self.rows: dict[UUID, IncidentRecord] = {}
         self.alerts: dict[UUID, UUID] = {}
         """alert id -> incident id, which is the UNIQUE that makes a re-run a no-op."""
@@ -849,6 +855,7 @@ class FakeIncidentStore:
         self._alert_store = alert_store
         """Where the linked alerts come from on a detail; ``None`` means the detail carries
         their ids only, which is all the correlation tests ever look at."""
+        self._asset_store = asset_store
         self.known = FakeKnownServiceStore() if alert_store is None else alert_store.known
 
     @asynccontextmanager
@@ -885,9 +892,10 @@ class FakeIncidentStore:
         )
         self.rows[record.id] = record
         self.timeline[record.id] = []
-        self._link(record.id, incident.alert_ids)
+        if self._link(record.id, incident.alert_ids) and self._members(record.id):
+            self._describe(record.id, now)
         self._append(record.id, entries, now)
-        return record
+        return self.rows[record.id]
 
     async def newest_open_for_key(self, correlation_key: str) -> IncidentRecord | None:
         candidates = [
@@ -923,18 +931,36 @@ class FakeIncidentStore:
         linked = self._link(incident_id, alert_ids)
         self._append(incident_id, entries, now)
         if linked:
-            members = [(a.rule_id, a.severity) for a in self._members(incident_id)]
-            described = describe_case(current.correlation_key, members)
-            self.rows[incident_id] = replace(
-                current,
-                severity=described.severity.value,
-                severity_rationale=dict(described.severity.rationale()),
-                title=described.title,
-                window_end=max(current.window_end, window_end),
-                distinct_rule_count=described.severity.distinct_rules,
-                updated_at=now,
-            )
+            end = max(current.window_end, window_end)
+            self.rows[incident_id] = replace(current, window_end=end)
+            self._describe(incident_id, now)
         return linked
+
+    def _describe(self, incident_id: UUID, now: datetime) -> None:
+        current, members = self.rows[incident_id], self._members(incident_id)
+        machine = self._machine(members)
+        described = describe_case(
+            current.correlation_key,
+            [(alert.rule_id, alert.severity) for alert in members],
+            hostname=None if machine is None else machine.hostname,
+        )
+        self.rows[incident_id] = replace(
+            current,
+            severity=described.severity.value,
+            severity_rationale=dict(described.severity.rationale()),
+            title=described.title,
+            primary_asset_id=current.primary_asset_id if machine is None else machine.id,
+            distinct_rule_count=described.severity.distinct_rules,
+            updated_at=now,
+        )
+
+    def _machine(self, members: Sequence[AlertRecord]) -> AssetRecord | None:
+        if self._alert_store is None or self._asset_store is None:
+            return None
+        for alert in sorted(members, key=lambda a: (a.first_seen, a.id.int), reverse=True):
+            for asset_id, _ in self._alert_store.links.get(alert.id, ((), ()))[1]:
+                return self._asset_store.rows.get(asset_id)
+        return None
 
     async def follow_alerts(self, now: datetime) -> int:
         changed = 0
@@ -1155,6 +1181,8 @@ class FakeIncidentStore:
             if self._alert_store is not None and alert_id in self._alert_store.rows:
                 claimed = self._alert_store.rows[alert_id]
                 self._alert_store.rows[alert_id] = replace(claimed, status=AlertStatus.correlated)
+                case = CaseRef(incident_id, self.rows[incident_id].case_number)
+                self._alert_store.cases[alert_id] = case
         return linked
 
     def _append(
@@ -1239,6 +1267,26 @@ class FakeBriefStore:
         return found[0] if found else None
 
 
+class FakeAddressBook:
+    """Answers with what a test wrote into it, and remembers what it was asked."""
+
+    def __init__(self) -> None:
+        self.seen: list[NameSeen] = []
+        self.contacts: dict[Service, FirstContact] = {}
+        self.asked: list[dict[str, object]] = []
+
+    async def names(
+        self, addresses: Sequence[str], *, device: str | None, since: datetime, until: datetime
+    ) -> tuple[NameSeen, ...]:
+        self.asked.append(
+            {"addresses": tuple(addresses), "device": device, "since": since, "until": until}
+        )
+        return tuple(name for name in self.seen if name.address in addresses)
+
+    async def first_contacts(self, services: Sequence[Service]) -> dict[Service, FirstContact]:
+        return {s: contact for s, contact in self.contacts.items() if s in services}
+
+
 class FakeKnownServiceStore:
     """What the partial index of the real table promises holds here as well: a service is known
     once at a time."""
@@ -1299,6 +1347,8 @@ class FakeKnownServiceStore:
 class FakeAlertStore:
     def __init__(self) -> None:
         self.known = FakeKnownServiceStore()
+        self.cases: dict[UUID, CaseRef] = {}
+        """alert id -> the case that holds it, which the incident store writes down"""
         self.quiet: dict[UUID, UUID] = {}
         """alert id -> the known service that it was kept quiet for"""
         self.rows: dict[UUID, AlertRecord] = {}
@@ -1389,7 +1439,13 @@ class FakeAlertStore:
         # same answer here.
         events, assets = self.links.get(alert_id, ((), ()))
         known = self.known.rows[self.quiet[alert_id]] if alert_id in self.quiet else None
-        return AlertDetail(alert=record, events=events, assets=assets, known_service=known)
+        return AlertDetail(
+            alert=record,
+            events=events,
+            assets=assets,
+            case=self.cases.get(alert_id),
+            known_service=known,
+        )
 
 
 class FakeBaselineStore:
@@ -1479,9 +1535,11 @@ class FakeWiring:
         self.baselines = BaselineService(
             self.asset_store, self.event_store, self.baseline_store, clock=self.clock
         )
-        self.incident_store = FakeIncidentStore(self.alert_store)
+        self.incident_store = FakeIncidentStore(self.alert_store, self.asset_store)
         self.incidents = IncidentService(self.incident_store, clock=self.clock)
         self.known_services = KnownServices(self.alert_store.known, clock=self.clock)
+        self.address_book = FakeAddressBook()
+        self.addresses = AddressService(self.address_book)
         self.brief_store = FakeBriefStore()
         self.reports = ReportService(
             self.incident_store,
@@ -1490,6 +1548,7 @@ class FakeWiring:
             events=self.event_store,
             ingest=self.ingest_store,
             assets=self.assets,
+            addresses=self.addresses,
         )
         self.briefs = BriefService(
             self.incident_store,
@@ -1550,6 +1609,7 @@ class FakeWiring:
             enqueue_baselines=enqueue_baselines,
             incidents=self.incidents,
             known_services=self.known_services,
+            addresses=self.addresses,
             briefs=self.briefs,
             reports=self.reports,
         )

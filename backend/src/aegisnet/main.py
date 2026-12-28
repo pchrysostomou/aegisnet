@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from aegisnet.adapters.cache import redis_client
 from aegisnet.adapters.cache.rate_limiter import RedisRateLimiter, RedisTokenDenylist
 from aegisnet.adapters.db import engine as db_engine
+from aegisnet.adapters.db.address_book import SqlAddressBook
 from aegisnet.adapters.db.asset_store import SqlAssetStore
 from aegisnet.adapters.db.audit_store import SqlAuditStore
 from aegisnet.adapters.db.auth_store import (
@@ -68,6 +69,7 @@ from aegisnet.api.v1 import (
 from aegisnet.config import Settings, get_settings
 from aegisnet.logging import configure_logging, correlation_id_var, get_logger
 from aegisnet.services.account_service import AccountService
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
@@ -102,6 +104,7 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
     incident_store = SqlIncidentStore(sessions)
     brief_store = SqlBriefStore(sessions)
     alert_store = SqlAlertStore(sessions)
+    addresses = AddressService(SqlAddressBook(sessions))
     ingest_store = SqlIngestStore(sessions)
     user_store = SqlUserStore(sessions)
     auth_service = AuthService(
@@ -154,6 +157,7 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
         enqueue_baselines=enqueue_baselines,
         incidents=IncidentService(incident_store),
         known_services=KnownServices(SqlKnownServiceStore(sessions)),
+        addresses=addresses,
         reports=ReportService(
             incident_store,
             brief_store,
@@ -161,6 +165,7 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
             events=events_store,
             ingest=ingest_store,
             assets=asset_service,
+            addresses=addresses,
         ),
         briefs=BriefService(
             incident_store,

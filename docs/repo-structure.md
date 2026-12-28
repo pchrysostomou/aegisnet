@@ -117,13 +117,16 @@ aegisnet/
 │   │   │   ├── incidents.py           the workflow as data: transitions, severity, case number
 │   │   │   ├── reports.py             the deterministic Markdown renderer (ADR-032)
 │   │   │   ├── totp.py                one-time codes for two-step sign-in (ADR-040)
+│   │   │   ├── names.py               the addresses in some alerts, and what each is called (ADR-049)
+│   │   │   ├── known_services.py      a regular connection that somebody expects (ADR-048)
 │   │   │   ├── storable.py            what PostgreSQL cannot hold, refused before it gets there
 │   │   │   └── assets.py  auth.py  pagination.py  retention.py  text.py
 │   │   │
 │   │   ├── services/                  use-cases; orchestrate domain + adapters
 │   │   │   ├── ingest_service.py  detection_service.py  correlation_service.py
 │   │   │   ├── baseline_service.py  brief_service.py  report_service.py
-│   │   │   ├── incident_service.py  asset_service.py  event_read_service.py
+│   │   │   ├── incident_service.py  known_services.py  address_service.py
+│   │   │   ├── asset_service.py  event_read_service.py
 │   │   │   ├── auth_service.py  account_service.py  audit_service.py  retention_service.py
 │   │   │   └── evaluation_service.py  scenario_service.py  schedule.py
 │   │   │
@@ -172,14 +175,15 @@ aegisnet/
 │   │   │                              alert) · assets/ · audit/, and two route handlers:
 │   │   │                              api/health/, which Compose's healthcheck calls, and
 │   │   │                              incidents/[id]/report.md/ (the export)
-│   │   ├── components/                kebab-case: badges · beacon-evidence · brief-panel ·
+│   │   ├── components/                kebab-case: alert-evidence · badges · brief-panel ·
 │   │   │                              case-alerts · case-title · citation-list · masthead ·
 │   │   │                              new-password · safe-markdown · section-nav ·
-│   │   │                              severity-profile · timestamp · volume-evidence
+│   │   │                              sensor-observations · severity-profile · timestamp
 │   │   └── lib/                       api/ (client.ts, the one module that calls the API; its zod
 │   │                                  schemas; account, incidents and inventory), session.ts,
 │   │                                  session-ended.ts, safe-path.ts, visible.ts, form.ts, qr.ts,
-│   │                                  beacon-evidence.ts
+│   │                                  evidence.ts (what a rule measured, in words), names.ts,
+│   │                                  service-text.ts, beacon-evidence.ts
 │   ├── e2e/                           the Playwright suite; two auth setup projects
 │   └── playwright/                    .auth/ holds live sessions and is gitignored
 │

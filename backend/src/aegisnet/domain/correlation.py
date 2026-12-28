@@ -103,8 +103,8 @@ class Proposal:
     def severity(self) -> Severity:
         return severity_of((a.severity for a in self.alerts), (a.rule_id for a in self.alerts))
 
-    def title(self, asset_hostname: str | None = None) -> str:
-        return title_for(self.rule_ids, self.entity_value, asset_hostname)
+    def title(self) -> str:
+        return title_for(self.rule_ids, self.entity_value)
 
     def joins(self, alert: AlertFacts, *, gap: timedelta = DEFAULT_JOIN_GAP) -> bool:
         """Would this alert continue the story? Same entity, and beginning no later than

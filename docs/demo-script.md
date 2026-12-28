@@ -28,7 +28,7 @@ Quickstart says why, and [the transcript](fresh-clone-transcript.txt) what happe
 make demo-scenario
 ```
 
-**About twenty seconds.** It seeds the inventory, imports a committed 303-event scenario and one matching
+**About twenty seconds.** It seeds the inventory, imports a committed 318-event scenario and one matching
 Zeek connection, computes a week of baselines so D-005 knows what normal looks like, sweeps the seven
 hours that hold the attack and a later scan, and correlates.
 

@@ -38,7 +38,7 @@ datasets:
   - id: demo-scenario-multi-stage-01
     path: scenarios/multi-stage-01.ndjson
     manifest: scenarios/multi-stage-01.manifest.json
-    sha256: d0e8ef0987d2c182fc4d4c907760c8bcff4ebcb00f98cb3ec64a308827f5405e
+    sha256: e609cb1bd381160c4d58860b7bc0bae4962a3685fb74d37f675ccea41d8b55a0
     format: suricata_eve_ndjson
     licence: MIT (generated in this repository by tools/gen_demo_scenario.py)
     citation: null

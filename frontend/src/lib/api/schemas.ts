@@ -50,6 +50,9 @@ export const entityType = z.enum(["asset", "src_ip", "dest_ip", "domain"]);
 export const alertStatus = z.enum(["open", "correlated", "suppressed"]);
 export const sourceType = z.enum(["suricata_eve", "zeek_conn", "zeek_dns"]);
 
+/** Where an address has its name from, the most telling first (ADR-049). */
+export const nameSource = z.enum(["inventory", "tls", "http", "dns"]);
+
 /** 1..5, the only severities the backend will emit. */
 export const severity = z.number().int().min(1).max(5);
 
@@ -93,8 +96,20 @@ export type Alert = z.infer<typeof alert>;
 /** A device, the network it calls at the rhythm of a machine, and the port (ADR-048). */
 const service = z.object({ device: z.string(), network: z.string(), port: z.number().int() });
 
+/** What an address is called: by the inventory, or by the machine that asked for it. */
+export const addressName = z.object({ address: z.string(), name: z.string(), source: nameSource });
+export type AddressName = z.infer<typeof addressName>;
+
+/** The first call that is on record, and the first record of the device itself. */
+export const firstContact = z.object({ at: isoDateTime, device_since: isoDateTime });
+export type FirstContact = z.infer<typeof firstContact>;
+
 /** The regular connections a case is about. `known_since` is null while they are reported. */
-export const caseService = service.extend({ known_since: isoDateTime.nullable() });
+export const caseService = service.extend({
+  known_since: isoDateTime.nullable(),
+  first_contact: firstContact.nullable(),
+  names: z.array(z.string()),
+});
 export type CaseService = z.infer<typeof caseService>;
 
 export const knownService = service.extend({
@@ -109,17 +124,36 @@ export const knownService = service.extend({
 });
 export type KnownService = z.infer<typeof knownService>;
 
-export const alertDetail = alert.extend({
-  known_service: knownService.nullable(),
-  observations: z.array(z.object({
-    sample_id: z.uuid(), event_id: z.uuid(), batch_id: z.uuid(),
-    source_type: sourceType, source_label: z.string(),
-    sensor_uid: z.string().nullable(), event_time: isoDateTime, event_type: z.string(),
-    src_ip: z.string().nullable(), dest_ip: z.string().nullable(),
-    src_port: z.number().int().nullable(), dest_port: z.number().int().nullable(), proto: z.string().nullable(),
-    bytes_toserver: z.number().nonnegative().nullable(), dns_query: z.string().nullable(),
-  })),
+/** One record behind an alert, as the sensor wrote it. */
+export const sensorObservation = z.object({
+  sample_id: z.uuid(), event_id: z.uuid(), batch_id: z.uuid(),
+  source_type: sourceType, source_label: z.string(),
+  sensor_uid: z.string().nullable(), event_time: isoDateTime, event_type: z.string(),
+  src_ip: z.string().nullable(), dest_ip: z.string().nullable(),
+  src_port: z.number().int().nullable(), dest_port: z.number().int().nullable(), proto: z.string().nullable(),
+  bytes_toserver: z.number().nonnegative().nullable(), dns_query: z.string().nullable(),
+  sig_signature: z.string().nullable(), sig_signature_id: z.number().int().nullable(),
 });
+export type SensorObservation = z.infer<typeof sensorObservation>;
+
+export const alertDetail = alert.extend({
+  incident_id: z.uuid().nullable(),
+  case_number: z.string().nullable(),
+  names: z.array(addressName),
+  first_contact: firstContact.nullable(),
+  known_service: knownService.nullable(),
+  observations: z.array(sensorObservation),
+});
+
+/** A rule in its own words, from the registry. */
+export const rule = z.object({
+  rule_id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  mitre_hint: z.string().nullable(),
+});
+export const ruleList = z.array(rule);
+export type Rule = z.infer<typeof rule>;
 
 export const timelineEntry = z.object({
   id: z.uuid(),
@@ -144,6 +178,7 @@ export type BriefSource = z.infer<typeof briefSource>;
 
 export const incidentDetail = incident.extend({
   services: z.array(caseService),
+  names: z.array(addressName),
   alerts: z.array(alert),
   timeline: z.array(timelineEntry),
   timeline_truncated: z.boolean(),

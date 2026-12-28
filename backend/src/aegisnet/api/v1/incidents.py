@@ -52,8 +52,11 @@ def _actor(principal: Principal) -> UUID | None:
 
 
 async def _detail(svc: AppServices, incident_id: UUID) -> IncidentDetailOut:
+    detail = await svc.incidents.get(incident_id)
     return IncidentDetailOut.from_detail(
-        await svc.incidents.get(incident_id), brief_offer=await svc.briefs.offer(incident_id)
+        detail,
+        await svc.addresses.about(detail.alerts),
+        brief_offer=await svc.briefs.offer(incident_id),
     )
 
 

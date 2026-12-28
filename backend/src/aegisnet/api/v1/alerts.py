@@ -61,4 +61,5 @@ async def list_alerts(
 async def get_alert(
     alert_id: UUID, svc: Annotated[AppServices, Depends(services)]
 ) -> AlertDetailOut:
-    return AlertDetailOut.from_detail(await svc.detection.get_alert(alert_id))
+    detail = await svc.detection.get_alert(alert_id)
+    return AlertDetailOut.from_detail(detail, await svc.addresses.about([detail.alert]))

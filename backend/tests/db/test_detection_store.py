@@ -418,6 +418,7 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
     store = SqlEventReadStore(sessions)
     start = WINDOW_START
     end = start + timedelta(hours=1)
+    signature = {"signature_id": 2008124, "signature": "ET MALWARE Likely Bot", "severity": 1}
     eve = {
         "timestamp": start.isoformat(),
         "src_ip": "10.0.0.1",
@@ -464,6 +465,9 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
     )
     events, truncated = await store.load(start, end, max_events=2)
     assert len(events) == 2
+    hit = {**eve, "timestamp": end.isoformat(), "event_type": "alert", "alert": signature}
+    await ingest.ingest([json.dumps(hit)], PROVENANCE)
+    (matched,), _ = await store.load(end, end + timedelta(minutes=1), max_events=2)
     assert not truncated
     assert await store.hourly_outbound_bytes([ip_network("10.0.0.1/32")], start, end) == (
         (start, 300),
@@ -484,7 +488,7 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
         last_seen=start,
         evidence={},
         event_count=2,
-        samples=tuple((e.id, SampleRole.first) for e in events),
+        samples=tuple((e.id, SampleRole.first) for e in (*events, matched)),
         assets=(),
     )
     alerts = SqlAlertStore(sessions)
@@ -494,10 +498,61 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
     assert sorted(o.source_type.value for o in detail.observations) == [
         "suricata_eve",
         "suricata_eve",
+        "suricata_eve",
         "zeek_conn",
         "zeek_dns",
     ]
+    # Whoever reads "known malware" wants to know which signature said so.
+    assert {
+        (o.event_type.value, o.sig_signature_id, o.sig_signature) for o in detail.observations
+    } == {
+        ("dns", None, None),
+        ("flow", None, None),
+        ("alert", 2008124, "ET MALWARE Likely Bot"),
+    }
+    assert detail.case is None
     match = next(o for o in detail.observations if o.source_type is SourceType.zeek_conn)
     assert match.sensor_uid == "C123"
     assert match.bytes_toserver == 250
     assert match.batch_id == batch_id
+
+
+async def test_the_samples_come_in_the_order_of_time(sessions, service: DetectionService) -> None:  # type: ignore[no-untyped-def]
+    flow = {"event_type": "flow", "src_ip": "10.0.0.1", "dest_ip": "192.0.2.1", "proto": "TCP"}
+    ingest = IngestService(
+        SqlIngestStore(sessions), limits_from_settings(make_settings()), clock=lambda: T0
+    )
+    minutes = [4, 1, 3, 0, 2]
+    await ingest.ingest(
+        [
+            json.dumps(
+                flow
+                | {"timestamp": (WINDOW_START + timedelta(minutes=minute)).isoformat()}
+                | {"src_port": 4000 + minute, "dest_port": 443}
+            )
+            for minute in minutes
+        ],
+        PROVENANCE,
+    )
+    events, _ = await SqlEventReadStore(sessions).load(WINDOW_START, WINDOW_END, max_events=10)
+    alert = NewAlert(
+        rule_id="D-005",
+        rule_version=1,
+        dedup_key="order",
+        severity=3,
+        confidence=0.8,
+        severity_rationale={},
+        entity_type=EntityType.src_ip,
+        entity_value="10.0.0.1",
+        first_seen=WINDOW_START,
+        last_seen=WINDOW_END,
+        evidence={},
+        event_count=5,
+        samples=tuple((e.id, SampleRole.sample) for e in events),
+        assets=(),
+    )
+    await service.sync_rules()
+    alerts = SqlAlertStore(sessions)
+    assert await alerts.create_many([alert], T0) == 1
+    detail = await service.get_alert((await alerts.list(AlertFilter())).items[0].id)
+    assert [o.src_port for o in detail.observations] == [4000, 4001, 4002, 4003, 4004]

@@ -78,7 +78,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
       {page.items.length === 0 ? (
         <p className="empty">No case matches these filters.</p>
       ) : (
-        <table className="queue-table">
+        <table className="queue-table stacks">
           <caption>
             {page.items.length} case{page.items.length === 1 ? "" : "s"}
             {page.next_cursor || filters.cursor ? " on this page" : ""} · newest case first
@@ -96,7 +96,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
           <tbody>
             {page.items.map((incident) => (
               <tr key={incident.id}>
-                <td className="case-cell">
+                <td className="case-cell wide">
                   <Link href={`/incidents/${incident.id}`}>
                     <span className="case-number mono">{incident.case_number}</span>
                     <span className="case-title">
@@ -112,7 +112,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
                 </td>
                 <td className="mono" data-label="Entity">{visible(incident.correlation_key)}</td>
                 <td className="numeric" data-label="Rules">{incident.distinct_rule_count}</td>
-                <td data-label="Last activity">
+                <td className="wide" data-label="Last activity">
                   <Timestamp value={incident.window_end} />
                 </td>
               </tr>

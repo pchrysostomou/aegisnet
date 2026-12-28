@@ -180,6 +180,12 @@ main h3[id] { scroll-margin-top: 1rem; }
 .remember label { font-weight: 550; }
 .remember ul { list-style: none; margin: 0.35rem 0; padding: 0 0 0 1.5rem; }
 .remember .control-note { padding-left: 1.5rem; }
+.first-contact { display: block; font-size: 0.82rem; color: var(--muted-text); }
+.rule-name { display: block; }
+.finding { overflow-wrap: anywhere; }
+.case-head > .finding { max-width: 65ch; margin: 0 0 1rem; font-size: 1.05rem; }
+.evidence th[scope="row"] { font: inherit; text-transform: none; letter-spacing: 0; color: inherit; background: none; border-top: 0; }
+.table-scroll + .control-note { margin-top: 0.65rem; }
 section { margin-top: 1.75rem; }
 section h3, main > h3 { font: 500 1.75rem/1.2 var(--display); margin: 0 0 0.9rem; }
 
@@ -343,13 +349,15 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
   .severity-profile { width: min(100%, 22rem); }
   .filters { gap: 0.65rem; }
   .filters .field { flex: 1 1 8rem; }
-  .filters select, .filters input { width: 100%; min-width: 0; }
-  .queue-table, .queue-table tbody, .queue-table caption { display: block; }
-  .queue-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .queue-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; padding: 1rem 0.8rem; border-top: 1px solid var(--rule); }
-  .queue-table td { padding: 0; border: 0; }
-  .queue-table .case-cell, .queue-table td:last-child { width: auto; grid-column: 1 / -1; }
-  .queue-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }
+  .filters select, .filters input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+  /* Each row of these tables becomes a block of its own, with the headings beside the values. */
+  .stacks, .stacks tbody, .stacks caption { display: block; }
+  .stacks thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .stacks tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; padding: 1rem 0.8rem; border-top: 1px solid var(--rule); }
+  .stacks td { padding: 0; border: 0; }
+  .stacks .wide { width: auto; grid-column: 1 / -1; }
+  .stacks td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }
+  th, td { padding-inline: 0.6rem; }
   .recovery-codes { columns: 1; }
   .login-spread { grid-template-columns: 1fr; }
   .login-picture { order: -1; min-height: 7.5rem; background-position: 50% 38%; }

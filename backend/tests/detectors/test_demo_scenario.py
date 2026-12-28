@@ -77,7 +77,7 @@ def test_every_correlation_target_in_the_evaluation_plan_is_met(report) -> None:
 def test_the_scenario_is_clean_input_and_all_four_rules_speak(report) -> None:  # type: ignore[no-untyped-def]
     assert report.rejected == 0, "the data is the spec; a rejected line is a broken fixture"
     assert report.rules_fired == ("D-001", "D-002", "D-004", "D-005")
-    assert report.events == 303
+    assert report.events == 318
     assert report.alerts_produced == 6
 
 

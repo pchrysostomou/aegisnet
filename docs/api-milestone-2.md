@@ -29,12 +29,20 @@ an alert is closed, a later sweep that finds more of the same makes `evidence`, 
 - `events`: the saved samples, at most 50, each with its `event_id` and `role`
   (`first|last|peak|sample`);
 - `assets`: `asset_id` and `role` (`source|destination`);
-- `observations`: each saved sample again, with its columns, and up to five Zeek records that match it
-  ([`sensor-evidence.md`](sensor-evidence.md)). A row has `sample_id`, `event_id`, `batch_id`,
+- `observations`: each saved sample again, in the order of time, with its columns, and up to five Zeek records that
+  match it ([`sensor-evidence.md`](sensor-evidence.md)). A row has `sample_id`, `event_id`, `batch_id`,
   `source_type`, `source_label`, `sensor_uid`, `event_time`, `event_type`, `src_ip`, `dest_ip`,
-  `src_port`, `dest_port`, `proto`, `bytes_toserver` and `dns_query`;
+  `src_port`, `dest_port`, `proto`, `bytes_toserver`, `dns_query`, `sig_signature` and `sig_signature_id`;
+- `incident_id` and `case_number` of the case that holds the alert, or null;
 - `known_service`: why a `suppressed` alert opened no case, in the shape of the
-  [list](api-milestone-3.md#known-services), and null for every other alert.
+  [list](api-milestone-3.md#known-services), and null for every other alert;
+- `names`: what the addresses of the alert are called, as `{ "address", "name", "source" }`, where `source` is
+  `inventory`, `tls`, `http` or `dns`. At most three for one address, the most telling first (ADR-049). A name is text
+  from the network that anybody may have chosen;
+- `first_contact`: for a regular connection, `{ "at", "device_since" }`: when this device first called this network and
+  port, and since when the device itself is on record. Null for the other rules.
+
+`names` is empty and `first_contact` null when looking them up takes longer than two seconds.
 
 `404 not_found` otherwise.
 

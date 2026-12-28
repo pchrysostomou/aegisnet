@@ -25,6 +25,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from aegisnet.adapters.db.engine import (
     DISK_FULL,
+    STATEMENT_TIMEOUT,
     DatabaseUnreachableError,
     not_migrated,
     sqlstate_of,
@@ -167,10 +168,6 @@ async def validation_exception_handler(
     )
 
 
-STATEMENT_TIMEOUT_SQLSTATE: Final = "57014"
-"""PostgreSQL's `query_canceled`. What `statement_timeout` produces (T-2.6)."""
-
-
 async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """A statement the database gave up on is a `503`, not a `500`, and so is one whose
     connection was lost, that found the tables of another version, or no room on the disk.
@@ -201,7 +198,7 @@ async def database_error_handler(request: Request, exc: Exception) -> JSONRespon
         )
     if sqlstate_of(exc) == DISK_FULL:
         return _no_room(request, exc, "database_disk_full", "make room on the disk of the database")
-    if sqlstate_of(exc) != STATEMENT_TIMEOUT_SQLSTATE:
+    if sqlstate_of(exc) != STATEMENT_TIMEOUT:
         return await unhandled_exception_handler(request, exc)
     logger.warning("statement_timeout", extra=_where(request))
     return _respond(

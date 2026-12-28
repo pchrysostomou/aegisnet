@@ -32,10 +32,10 @@ page size ≤ 200. Filters: `status`, `open` (`true` hides closed cases), `sever
 `correlation_key` (`src_ip=10.10.0.42`).
 ```json
 { "items": [ { "id": "…", "case_number": "AEG-2026-0001",
-  "title": "3 rules on 203.0.113.20: D-001, D-003, D-004", "severity": 4,
+  "title": "3 rules on ws-42.lab.example.test (10.10.0.42): D-001, D-003, D-004", "severity": 4,
   "severity_rationale": { "formula": "min(5, max(member severities) + (1 if distinct rules >= 3 else 0))",
   "member_max": 3, "distinct_rules": 3, "escalated": true, "result": 4 },
-  "status": "new", "primary_asset_id": null, "correlation_key": "src_ip=203.0.113.20",
+  "status": "new", "primary_asset_id": "…", "correlation_key": "src_ip=10.10.0.42",
   "window_start": "…", "window_end": "…", "distinct_rule_count": 3, "assigned_to": null,
   "closed_at": null, "closure_reason": null, "created_at": "…", "updated_at": "…" } ],
   "next_cursor": null }
@@ -44,9 +44,10 @@ page size ≤ 200. Filters: `status`, `open` (`true` hides closed cases), `sever
 **`GET /api/v1/incidents/{id}`** — `incidents.read` · the case, plus `alerts` (the linked
 alerts in full, oldest first, in the shape `GET /alerts` returns), `timeline` (the newest 200
 entries, in the order they happened), `timeline_truncated`, `allowed_transitions`, `brief_offer`: where
-[a brief](api-milestone-5.md) would come from if somebody asked now, or null, and `services`: the regular
-connections that the case is about, as `{ "device", "network", "port", "known_since" }`, where `known_since` is null
-while they are reported.
+[a brief](api-milestone-5.md) would come from if somebody asked now, or null, `names`: what the addresses of its alerts
+are called, as in [`GET /alerts/{id}`](api-milestone-2.md#alerts-read-only), and `services`: the regular connections
+that the case is about, as `{ "device", "network", "port", "known_since", "first_contact", "names" }`, where
+`known_since` is null while they are reported and `names` holds only the names in that network.
 `404 not_found` otherwise. A timeline entry is:
 ```json
 { "id": "…", "occurred_at": "…", "entry_type": "status_change", "summary": "Status changed from new to triaging",

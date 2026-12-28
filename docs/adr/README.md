@@ -52,3 +52,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-046](ADR-046-a-signature-that-knows-malware-opens-a-case.md) | A signature that knows malware opens a case |
 | [ADR-047](ADR-047-the-sample-brief-stands-on-sample-data-only.md) | The sample brief stands on sample data only |
 | [ADR-048](ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md) | Whoever closes a case can say that a service is expected |
+| [ADR-049](ADR-049-an-alert-says-what-the-addresses-are-called.md) | An alert says what the addresses are called, and what it measured |

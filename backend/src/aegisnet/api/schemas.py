@@ -41,7 +41,10 @@ from aegisnet.domain.incidents import (
     allowed_from,
     is_closed,
 )
+from aegisnet.domain.names import names_in
 from aegisnet.domain.ports import (
+    AddressFacts,
+    AddressName,
     AlertDetail,
     AlertRecord,
     AssetRecord,
@@ -52,6 +55,7 @@ from aegisnet.domain.ports import (
     DetectorRunRecord,
     EventRow,
     EventStats,
+    FirstContact,
     IncidentDetail,
     IncidentRecord,
     KnownServiceRecord,
@@ -522,19 +526,39 @@ class KnownServicePage(BaseModel):
         return cls(items=items, next_cursor=page.next_cursor)
 
 
+class FirstContactOut(BaseModel):
+    at: datetime
+    device_since: datetime
+    """The first record of the device itself. A contact as old as that says little."""
+
+    @classmethod
+    def of(cls, contact: FirstContact | None) -> FirstContactOut | None:
+        return None if contact is None else cls(at=contact.at, device_since=contact.device_since)
+
+
 class AlertDetailOut(AlertOut):
+    incident_id: UUID | None
+    case_number: str | None
     observations: list[SensorObservation]
     events: list[AlertEventLink]
     assets: list[AlertAssetLink]
+    names: list[AddressName]
+    """What the addresses of this alert are called: asked for by the device, or in the inventory."""
+    first_contact: FirstContactOut | None
+    """When the device first called the service that this alert is about, as far as is on record."""
     known_service: KnownServiceOut | None
     """Why this alert has no case: somebody knows the service that it is about."""
 
     @classmethod
-    def from_detail(cls, detail: AlertDetail) -> AlertDetailOut:
+    def from_detail(cls, detail: AlertDetail, facts: AddressFacts) -> AlertDetailOut:
         base = AlertOut.from_record(detail.alert).model_dump()
-        known = detail.known_service
+        known, case = detail.known_service, detail.case
         return cls(
             **base,
+            incident_id=None if case is None else case.id,
+            case_number=None if case is None else case.case_number,
+            names=list(facts.names),
+            first_contact=FirstContactOut.of(next(iter(facts.first_contacts.values()), None)),
             known_service=None if known is None else KnownServiceOut.from_record(known),
             observations=list(detail.observations),
             events=[AlertEventLink(event_id=e, role=r) for e, r in detail.events],
@@ -750,11 +774,16 @@ class CaseServiceOut(BaseModel):
     network: str
     port: int
     known_since: datetime | None
+    first_contact: FirstContactOut | None
+    names: list[str]
+    """What the addresses of this network are called."""
 
 
 class IncidentDetailOut(IncidentOut):
     services: list[CaseServiceOut]
     """The regular connections that this case is about. Closing it as benign can make them known."""
+    names: list[AddressName]
+    """What the addresses in its alerts are called."""
     alerts: list[AlertOut]
     timeline: list[TimelineEntryOut]
     timeline_truncated: bool
@@ -767,7 +796,7 @@ class IncidentDetailOut(IncidentOut):
 
     @classmethod
     def from_detail(
-        cls, detail: IncidentDetail, *, brief_offer: BriefSource | None
+        cls, detail: IncidentDetail, facts: AddressFacts, *, brief_offer: BriefSource | None
     ) -> IncidentDetailOut:
         base = IncidentOut.from_record(detail.incident).model_dump()
         return cls(
@@ -778,9 +807,12 @@ class IncidentDetailOut(IncidentOut):
                     network=found.service.network,
                     port=found.service.port,
                     known_since=found.known_since,
+                    first_contact=FirstContactOut.of(facts.first_contacts.get(found.service)),
+                    names=list(names_in(found.service.network, facts.names)),
                 )
                 for found in detail.services
             ],
+            names=list(facts.names),
             brief_offer=brief_offer,
             alerts=[AlertOut.from_record(a) for a in detail.alerts],
             timeline=[TimelineEntryOut.from_record(e) for e in detail.timeline],

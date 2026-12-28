@@ -1,5 +1,6 @@
 import type { CaseService } from "@/lib/api/schemas";
-import { serviceText } from "@/lib/service-text";
+import { firstContactText, serviceText } from "@/lib/service-text";
+import { visible } from "@/lib/visible";
 
 /** Offered with "closed (benign)" alone: it is the one status that says something about the service
  * rather than about the rule or about an attack (ADR-048). What will be hidden is written out. */
@@ -15,8 +16,14 @@ export function RememberServices({ services }: Readonly<{ services: readonly Cas
       <div id="remember-what">
         <ul>
           {reported.map((service) => (
-            <li key={serviceText(service)} className="mono">
-              {serviceText(service)}
+            <li key={serviceText(service)}>
+              <span className="mono">
+                {serviceText(service)}
+                {service.names.length > 0 ? ` (${service.names.map(visible).join(", ")})` : ""}
+              </span>
+              {service.first_contact ? (
+                <span className="first-contact">{firstContactText(service.first_contact)}</span>
+              ) : null}
             </li>
           ))}
         </ul>

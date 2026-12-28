@@ -22,6 +22,7 @@ KNOWN = "/api/v1/known-services"
 T0 = datetime(2026, 9, 5, 9, 0, tzinfo=UTC)
 PLUG = "10.10.0.42"
 SERVICE = {"device": PLUG, "network": "203.0.113.0/24", "port": 443}
+REPORTED = SERVICE | {"known_since": None, "first_contact": None, "names": []}
 BENIGN = {"status": "closed_benign", "remember_services": True, "closure_reason": "the plug"}
 
 
@@ -66,7 +67,9 @@ async def test_a_case_closed_as_known_does_not_come_back_the_next_day(
     client: TestClient, wiring: FakeWiring, analyst_headers: dict[str, str], case: UUID
 ) -> None:
     before = client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json()
-    assert before["services"] == [{**SERVICE, "known_since": None}]
+    assert before["services"] == [
+        {**SERVICE, "known_since": None, "first_contact": None, "names": []}
+    ]
 
     closed = move(client, case, analyst_headers, BENIGN)
 
@@ -163,7 +166,9 @@ async def test_a_case_that_is_opened_again_takes_back_what_it_made_known(
     move(client, case, analyst_headers, BENIGN)
     wiring.clock.advance(timedelta(minutes=5))
     reopened = move(client, case, analyst_headers, {"status": "investigating"})
-    assert reopened.json()["services"] == [{**SERVICE, "known_since": None}]
+    assert reopened.json()["services"] == [
+        {**SERVICE, "known_since": None, "first_contact": None, "names": []}
+    ]
     assert "reported again" in reopened.json()["timeline"][-1]["summary"]
     assert client.get(KNOWN, headers=analyst_headers).json()["items"] == []
 

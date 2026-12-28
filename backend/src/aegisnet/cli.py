@@ -70,6 +70,7 @@ from sqlalchemy.exc import DBAPIError
 
 from aegisnet.adapters.cache import redis_client
 from aegisnet.adapters.db import engine as db_engine
+from aegisnet.adapters.db.address_book import SqlAddressBook
 from aegisnet.adapters.db.asset_store import SqlAssetStore
 from aegisnet.adapters.db.audit_store import SqlAuditStore
 from aegisnet.adapters.db.auth_store import (
@@ -120,6 +121,7 @@ from aegisnet.domain.ports import (
 )
 from aegisnet.logging import configure_logging
 from aegisnet.services.account_service import MAX_RESET_TTL, RESET_TTL, AccountService
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
@@ -226,6 +228,7 @@ class Services:
             events=events_store,
             ingest=SqlIngestStore(sessions),
             assets=self.assets,
+            addresses=AddressService(SqlAddressBook(sessions)),
         )
         self.briefs = BriefService(
             self.incidents,

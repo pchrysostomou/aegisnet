@@ -172,7 +172,7 @@ def title_for(rule_ids: Iterable[str], entity: str, asset_hostname: str | None =
     rules = sorted(set(rule_ids))
     if not rules:
         raise IncidentError("an incident names at least one rule")
-    subject = asset_hostname or entity
+    subject = f"{asset_hostname} ({entity})" if asset_hostname else entity
     if len(rules) == 1:
         body = f"{rules[0]} on {subject}"
     elif len(rules) == 2:
@@ -190,8 +190,11 @@ class CaseDescription:
     severity: Severity
 
 
-def describe_case(correlation_key: str, members: Iterable[tuple[str, int]]) -> CaseDescription:
-    """Title and severity from **all** of a case's alerts, as ``(rule id, severity)`` pairs.
+def describe_case(
+    correlation_key: str, members: Iterable[tuple[str, int]], hostname: str | None = None
+) -> CaseDescription:
+    """Title and severity from **all** of a case's alerts, as ``(rule id, severity)`` pairs, and
+    from what the inventory calls the machine.
 
     A case is described again each time it grows, and always from the whole membership. A run
     only sees the alerts nobody has claimed yet, so describing the case from what a run found
@@ -201,7 +204,7 @@ def describe_case(correlation_key: str, members: Iterable[tuple[str, int]]) -> C
     rules = [rule for rule, _ in pairs]
     entity = correlation_key.partition("=")[2] or correlation_key
     return CaseDescription(
-        title=title_for(rules, entity), severity=severity_of((s for _, s in pairs), rules)
+        title=title_for(rules, entity, hostname), severity=severity_of((s for _, s in pairs), rules)
     )
 
 

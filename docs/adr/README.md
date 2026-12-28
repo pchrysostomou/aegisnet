@@ -49,3 +49,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-043](ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) | The rules are judged on what their own sensor sees |
 | [ADR-044](ADR-044-an-alert-grows-with-what-it-describes.md) | An alert grows with what it describes |
 | [ADR-045](ADR-045-what-was-accepted-is-imported.md) | What was accepted is imported |
+| [ADR-046](ADR-046-a-signature-that-knows-malware-opens-a-case.md) | A signature that knows malware opens a case |

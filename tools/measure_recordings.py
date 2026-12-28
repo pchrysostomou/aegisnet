@@ -8,6 +8,9 @@ compared by running it twice, once with the backend of each checkout.
 A recording is judged after the fact, every hour once and as a whole. A running system looks every
 minute, at hours that are not over yet, and an alert that it raised stays. ``--live`` judges the
 recordings the way that it would.
+
+Today's signatures know the malware of ten years ago. ``--signatures-of-the-day`` leaves out those
+that were written after the day of the recording.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import groupby, repeat
 from pathlib import Path
 
@@ -58,6 +61,7 @@ class Recording:
 
     name: str
     kind: str
+    recorded: date
     machines: frozenset[str]
     servers: frozenset[Server]
 
@@ -75,6 +79,7 @@ def recordings(path: Path, split: str) -> list[Recording]:
                 Recording(
                     row["recording"],
                     row["kind"],
+                    date.fromisoformat(row["recorded"]),
                     frozenset(row["machines"].split()),
                     frozenset((address, int(port)) for address, port in servers),
                 )
@@ -96,9 +101,18 @@ def written_down(event: NormalizedEvent) -> datetime:
     return datetime.fromisoformat(flow["end"]).astimezone(UTC) + timedelta(seconds=silence)
 
 
-def events(path: Path) -> list[EventRow]:
-    """What an import would have stored. The recording's own last record stands for the present,
-    because the clocks of some recordings start in 1970."""
+def existed(event: NormalizedEvent, day: date) -> bool:
+    """Whether the signature behind an alert had been written by that day. One without a date is
+    of the sensor or of this project, and says nothing about malware."""
+    alert = event.payload.get("alert") or {}
+    [written] = (alert.get("metadata") or {}).get("created_at", ["1970_01_01"])
+    return date(*map(int, written.split("_"))) <= day
+
+
+def events(path: Path, day: date | None = None) -> list[EventRow]:
+    """What an import would have stored, of alerts only those whose signature existed on ``day``.
+    The recording's own last record stands for the present, because the clocks of some recordings
+    start in 1970."""
     with path.open(encoding="utf-8") as stream:
         records = (json.loads(line) for line in stream)
         # the sensor stamps its own statistics with the time at which it read the recording
@@ -110,6 +124,8 @@ def events(path: Path) -> list[EventRow]:
     with path.open(encoding="utf-8") as stream:
         for line in stream:
             event = normalize_line(line, now=present)
+            if day and isinstance(event, NormalizedEvent) and not existed(event, day):
+                continue
             if isinstance(event, NormalizedEvent) and event.event_hash not in seen:
                 seen.add(event.event_hash)
                 rows.append(replace(row_from_normalized(event), ingested_at=written_down(event)))
@@ -192,9 +208,9 @@ def as_it_happens(rows: list[EventRow], detectors: dict[str, Detector]) -> Alert
     return raised
 
 
-def measure(entry: Recording, path: Path, live: bool = False) -> dict:
+def measure(entry: Recording, path: Path, live: bool = False, of_the_day: bool = False) -> dict:
     detectors = {detector.spec.rule_id: detector for detector in default_detectors()}
-    rows = events(path)
+    rows = events(path, entry.recorded if of_the_day else None)
     if rows and entry.kind != "check-ins":
         rows = [row for row in rows if row.event_time < rows[0].event_time + FIRST_DAY]
     span = rows[-1].event_time - rows[0].event_time if rows else timedelta(0)
@@ -245,6 +261,11 @@ def main() -> None:
     parser.add_argument("eve_dir", type=Path)
     parser.add_argument("--split", default="held-out", help="design or held-out")
     parser.add_argument("--live", action="store_true", help="judge them as a running system would")
+    parser.add_argument(
+        "--signatures-of-the-day",
+        action="store_true",
+        help="only the signatures that existed when the recording was made",
+    )
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
     chosen = recordings(args.list, args.split)
@@ -252,9 +273,11 @@ def main() -> None:
     if missing := [str(path) for path in paths if not path.is_file()]:
         parser.error(f"not read by the sensor yet: {', '.join(missing)}")
     with ProcessPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(measure, chosen, paths, repeat(args.live)))
+        how = repeat(args.live), repeat(args.signatures_of_the_day)
+        results = list(pool.map(measure, chosen, paths, *how))
     rules = {detector.spec.rule_id: detector.spec.version for detector in default_detectors()}
     report = {"rules": rules, "live": args.live, "recordings": results, "totals": totals(results)}
+    report["signatures of the day"] = args.signatures_of_the_day
     json.dump(report, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
 

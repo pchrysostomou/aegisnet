@@ -156,6 +156,24 @@ def test_a_trouble_of_the_database_that_somebody_can_end_is_one_line(
     assert one_line in said and "mfa_salt" not in said
 
 
+def test_an_import_answers_with_the_batch_and_nothing_that_only_python_can_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It is the first answer that whoever tries the quickstart gets to see."""
+    from aegisnet import cli
+
+    wiring = FakeWiring(make_settings(secret_key=TEST_SECRET_KEY), tmp_path)
+    monkeypatch.setattr(cli, "_run", lambda _settings, action: asyncio.run(action(wiring)))
+    asked = ["import-dataset", "demo-scenario-zeek-conn", "--source-label", "demo-zeek"]
+
+    assert main(["--samples-dir", str(SAMPLES), *asked]) == EXIT_OK
+
+    batch = json.loads(capsys.readouterr().out.splitlines()[-1])  # the log lines come before it
+    assert batch["counts"] == {"received": 1, "stored": 1, "duplicate": 0, "rejected": 0}
+    assert (batch["status"], batch["source_label"]) == ("complete", "demo-zeek")
+    assert "(" not in json.dumps(batch), "a value that JSON has no word for is no answer"
+
+
 # ---------------------------------------------------------------- the report export
 
 

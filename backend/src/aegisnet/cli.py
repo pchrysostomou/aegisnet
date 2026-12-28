@@ -582,9 +582,10 @@ def cmd_import(settings: Settings, samples_dir: Path, args: argparse.Namespace) 
         return {"batch_id": batch_id, "status": "received", "message_id": message_id}
 
     if args.mode == "sync":
-        summary = _run(settings, run_sync)
-        _emit(summary)
-        return EXIT_OK if summary.status is IngestStatus.complete else EXIT_FAILED
+        batch = _run(settings, run_sync)
+        # The hours that it covers are for a sweep, and a week of them is 169 lines to nobody.
+        _emit({name: value for name, value in asdict(batch).items() if name != "hours"})
+        return EXIT_OK if batch.status is IngestStatus.complete else EXIT_FAILED
     _emit(_run(settings, run_async))
     return EXIT_OK
 

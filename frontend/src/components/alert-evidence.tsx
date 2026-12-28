@@ -59,8 +59,8 @@ export function SignatureNames({ signatures }: Readonly<{ signatures: readonly S
           <tbody>
             {signatures.map(({ id, text }) => (
               <tr key={id}>
-                <td className="mono">{id}</td>
-                <td>{visible(text)}</td>
+                <td className="mono whole">{id}</td>
+                <td className="finding">{visible(text)}</td>
               </tr>
             ))}
           </tbody>
@@ -95,7 +95,7 @@ export function AddressNames({ names }: Readonly<{ names: readonly AddressName[]
           <tbody>
             {names.map(({ address, name, source }) => (
               <tr key={`${address}/${source}/${name}`}>
-                <td className="mono">{address}</td>
+                <td className="mono address">{address}</td>
                 <td className="mono">{visible(name)}</td>
                 <td>{sources[source]}</td>
               </tr>

@@ -46,7 +46,7 @@ describe("the signatures behind an alert", () => {
         ]}
       />,
     );
-    expect(html).toContain("<td class=\"mono\">2022952</td><td>ET MALWARE Ransomware Locky CnC Beacon</td>");
+    expect(html).toMatch(/>2022952<\/td><td[^>]*>ET MALWARE Ransomware Locky CnC Beacon<\/td>/);
     expect(html).toContain("&lt;b&gt;Echo&lt;/b&gt;&lt;U+202E&gt;");
   });
 

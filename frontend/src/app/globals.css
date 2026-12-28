@@ -184,6 +184,7 @@ main h3[id] { scroll-margin-top: 1rem; }
 .first-contact { display: block; font-size: 0.82rem; color: var(--muted-text); }
 .rule-name { display: block; }
 .finding { overflow-wrap: anywhere; }
+.address { min-width: 15ch; }  /* four numbers of an IPv4 address stay on one line, and IPv6 may wrap */
 .case-head > .finding { max-width: 65ch; margin: 0 0 1rem; font-size: 1.05rem; }
 .evidence th[scope="row"], .sensors th[scope="row"] { font: inherit; text-transform: none; letter-spacing: 0; color: inherit; background: none; border-top: 0; }
 .table-scroll + .control-note { margin-top: 0.65rem; }

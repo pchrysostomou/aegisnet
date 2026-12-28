@@ -828,6 +828,30 @@ class KnownService(Base):
     )
 
 
+class SensorReportRow(Base):
+    """What a sensor last said about itself, one row for each token (ADR-050)."""
+
+    __tablename__ = "sensor_reports"
+
+    token_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("service_tokens.id", ondelete=_CASCADE), primary_key=True
+    )
+    received_at: Mapped[datetime] = mapped_column(nullable=False)
+    seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    packets: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    lost: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    signatures: Mapped[int] = mapped_column(Integer, nullable=False)
+    signatures_failed: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "seconds > 0 AND packets >= 0 AND lost >= 0 "
+            "AND signatures >= 0 AND signatures_failed >= 0",
+            name="counts_non_negative",
+        ),
+    )
+
+
 class InvestigationBriefRow(Base):
     """One attempt at a narrative about one case (ADR-030, ADR-031).
 
@@ -935,8 +959,11 @@ ACCOUNT_TABLES: tuple[str, ...] = ("mfa_recovery_codes", "password_resets")
 KNOWN_TABLES: tuple[str, ...] = ("known_services",)
 """The table that revision 0009 adds (ADR-048)."""
 
+SENSOR_TABLES: tuple[str, ...] = ("sensor_reports",)
+"""The table that revision 0010 adds (ADR-050)."""
+
 ALL_TABLES: tuple[str, ...] = (
-    M1_TABLES + M2_TABLES + M3_TABLES + M5_TABLES + ACCOUNT_TABLES + KNOWN_TABLES
+    M1_TABLES + M2_TABLES + M3_TABLES + M5_TABLES + ACCOUNT_TABLES + KNOWN_TABLES + SENSOR_TABLES
 )
 
 

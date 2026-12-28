@@ -10,7 +10,7 @@ BACKEND := backend
 
 .PHONY: correlate incidents incident test-correlation \
         lab-preflight lab-up lab-traffic lab-capture lab-export lab-sanitize lab-down lab-clean eval-lab test-security \
-        test-detectors gen-fixtures eval gen-scenario demo-scenario run-detectors alerts recompute-baselines baselines brief export retention create-user users create-service-token revoke-service-token service-tokens \
+        test-detectors gen-fixtures eval gen-scenario demo-scenario run-detectors alerts recompute-baselines baselines brief export retention create-user users create-service-token renew-service-token revoke-service-token service-tokens \
         help bootstrap bootstrap-force verify-ignore require-env compose-config \
         build up down compose-ps compose-logs compose-down compose-test pin-digests clean \
         backend-install lint format format-check typecheck test test-cov check \
@@ -350,6 +350,10 @@ users: require-env ## List users (never hashes)
 create-service-token: require-env ## Mint an ingest service token (NAME=, TTL_DAYS=90); printed once
 	@test -n "$(NAME)" || { echo "NAME=<label> is required"; exit 2; }
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli create-service-token $(NAME) --ttl-days $(TTL_DAYS)
+
+renew-service-token: require-env ## A new secret for a token, the old one ends (NAME=, TTL_DAYS=90)
+	@test -n "$(NAME)" || { echo "NAME=<label> is required"; exit 2; }
+	$(COMPOSE) run --rm -T api python -m aegisnet.cli renew-service-token $(NAME) --ttl-days $(TTL_DAYS)
 
 revoke-service-token: require-env ## Revoke a service token (ID=<uuid>)
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli revoke-service-token $(ID)

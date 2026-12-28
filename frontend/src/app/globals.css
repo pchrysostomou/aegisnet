@@ -184,11 +184,17 @@ main h3[id] { scroll-margin-top: 1rem; }
 .rule-name { display: block; }
 .finding { overflow-wrap: anywhere; }
 .case-head > .finding { max-width: 65ch; margin: 0 0 1rem; font-size: 1.05rem; }
-.evidence th[scope="row"] { font: inherit; text-transform: none; letter-spacing: 0; color: inherit; background: none; border-top: 0; }
+.evidence th[scope="row"], .sensors th[scope="row"] { font: inherit; text-transform: none; letter-spacing: 0; color: inherit; background: none; border-top: 0; }
 .table-scroll + .control-note { margin-top: 0.65rem; }
 section { margin-top: 1.75rem; }
 section h3, main > h3 { font: 500 1.75rem/1.2 var(--display); margin: 0 0 0.9rem; }
 
+.warnings { list-style: none; margin: 0 0 0.65rem; padding: 0; display: grid; gap: 0.5rem; }
+.warnings li { padding: 0.85rem 1rem; border-inline-start: 3px solid var(--danger); background: var(--surface); overflow-wrap: anywhere; }
+.warnings code { display: inline-block; max-width: 100%; }
+.sensors { margin-block: 1rem; }
+.sensors summary { cursor: pointer; padding: 0.25rem 0; color: var(--muted-text); font-size: 0.9rem; }
+.sensors summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .beacon-repeat summary { cursor: pointer; padding: 0.25rem 0; }
 .beacon-repeat summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .beacon-repeat .repeat-range { display: block; margin: 0.35rem 0 0 1rem; color: var(--muted-text); }
@@ -354,7 +360,7 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
   .stacks, .stacks tbody, .stacks caption { display: block; }
   .stacks thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .stacks tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; padding: 1rem 0.8rem; border-top: 1px solid var(--rule); }
-  .stacks td { padding: 0; border: 0; }
+  .stacks td, .stacks tbody th { padding: 0; border: 0; }
   .stacks .wide { width: auto; grid-column: 1 / -1; }
   .stacks td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }
   th, td { padding-inline: 0.6rem; }

@@ -32,6 +32,7 @@ from aegisnet.domain.enums import (
     EntityType,
     IncidentStatus,
     NameSource,
+    SensorProblem,
     SourceType,
     TimelineEntryType,
     UserRole,
@@ -58,6 +59,7 @@ THE_API_SAYS: dict[str, type[StrEnum]] = {
     "incidentStatuses": IncidentStatus,
     "nameSource": NameSource,
     "roles": UserRole,
+    "sensorProblem": SensorProblem,
     "sourceType": SourceType,
     "timelineEntryType": TimelineEntryType,
 }

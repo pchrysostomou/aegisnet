@@ -27,12 +27,12 @@ from aegisnet.domain.enums import ServiceTokenRole, UserRole
 pytestmark = pytest.mark.unit
 
 
-def test_user_roles_nest_and_admin_holds_every_permission() -> None:
+def test_user_roles_nest_and_admin_holds_every_permission_of_a_person() -> None:
     viewer = ROLE_PERMISSIONS[UserRole.viewer.value]
     analyst = ROLE_PERMISSIONS[UserRole.analyst.value]
     admin = ROLE_PERMISSIONS[UserRole.admin.value]
     assert viewer < analyst < admin
-    assert admin == frozenset(Permission)
+    assert admin == frozenset(Permission) - {Permission.sensors_report}
 
 
 def test_the_viewer_reads_without_payloads_and_the_analyst_cannot_administer() -> None:
@@ -67,9 +67,10 @@ def test_the_viewer_reads_without_payloads_and_the_analyst_cannot_administer() -
     assert not analyst & admin_only
 
 
-def test_the_ingest_service_role_can_only_ingest() -> None:
+def test_the_ingest_service_role_can_only_ingest_and_speak_for_its_own_sensor() -> None:
     assert ROLE_PERMISSIONS[ServiceTokenRole.ingest_service.value] == {
         Permission.ingest_write,
+        Permission.sensors_report,
         Permission.meta_read,
     }
 

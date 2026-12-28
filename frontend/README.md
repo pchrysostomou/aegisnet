@@ -58,7 +58,7 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 | `src/app/incidents/` | The queue and its filters, server-rendered |
 | `src/app/incidents/[id]/` | The case view, its server actions, the three controls an analyst gets, and the `report.md` route handler |
 | `src/app/alerts/[id]/` | The evidence behind one alert |
-| `src/components/` | What the pages draw with: badges, timestamps, titles, the alert table of a case, what a rule measured, what the sensor saw, `SafeMarkdown`, the brief panel, the citation list, the new-password fields, the section links. All display only except `masthead`, which asks the API who is signed in |
+| `src/components/` | What the pages draw with: badges, timestamps, titles, the alert table of a case, what a rule measured, what the sensor saw, how the sensors are doing, why a page has nothing to show, `SafeMarkdown`, the brief panel, the citation list, the new-password fields, the section links. All display only except `masthead`, which asks the API who is signed in |
 | `src/lib/api/` | The one module that talks to the API, and the schemas it parses with |
 | `src/lib/session.ts` | Cookie names, lifetimes, when a cookie needs https, and the role check the UI draws controls from |
 | `src/lib/` (the rest) | `session-ended.ts` (back to `/login` when the API has ended the session), `safe-path.ts` (where a sign-in may land), `visible.ts` (writes out characters that do not show), `form.ts`, `qr.ts`, `evidence.ts` (one reader per rule: what it measured, in a sentence and a table), `names.ts`, `service-text.ts`, `beacon-evidence.ts` |
@@ -96,14 +96,17 @@ AEGISNET_E2E_MFA=spare@lab.example.test  AEGISNET_E2E_MFA_RESET_CODE=... \
 ```
 
 The third is an account nobody uses: the suite sets its password, with a fresh code from
-`make reset-password EMAIL=...` each time it runs.
+`make reset-password EMAIL=...` each time it runs. With `AEGISNET_E2E_INGEST_TOKEN`, a token from
+`make create-service-token NAME=e2e-sensor`, the suite also sends a sensor's report to the API at
+`AEGISNET_API_URL` and looks for it above the queue; without one it skips that test.
 
 It signs in **once per role** and reuses the session: the API allows five logins per account
 per fifteen minutes and fails closed there, so a suite that signed in per test would be
 measuring the rate limiter. Two of the viewer's tests sign in again, one straight at the API to send a
 request the page would never offer, and one for a session it can use up. The account test signs in four
 times as its own user. Every sign-in through the page comes from the web container's one address, so set
-`RATE_LIMIT_LOGIN_IP_PER_15MIN=50` in `.env` on a stack you run this against, as CI does.
+`RATE_LIMIT_LOGIN_IP_PER_15MIN=50` in `.env` on a stack you run this against, as CI does. The suite also turns
+pages faster than a person does: `RATE_LIMIT_READ_PER_MIN=600`.
 
 `AEGISNET_API_URL` defaults to `http://localhost:8000`; Compose sets it to `http://api:8000`.
 It is a **server** variable on purpose — see ADR-026.

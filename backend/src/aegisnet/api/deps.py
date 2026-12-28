@@ -50,6 +50,7 @@ from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService
 from aegisnet.services.known_services import KnownServices
 from aegisnet.services.report_service import ReportService
+from aegisnet.services.sensor_service import SensorService
 
 logger = get_logger(__name__)
 
@@ -93,6 +94,7 @@ class AppServices:
     addresses: AddressService
     briefs: BriefService
     reports: ReportService
+    sensors: SensorService
 
 
 def services(request: Request) -> AppServices:

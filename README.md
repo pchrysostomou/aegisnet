@@ -123,7 +123,7 @@ D-005 compares a machine with its own past, so it stays silent until the machine
 | unlock one after too many wrong passwords | `make unlock-user EMAIL=…` |
 | replace a forgotten password | `make reset-password EMAIL=…`, which prints a code to use at `/reset` |
 | turn two-step sign-in off after a lost phone | `make reset-mfa EMAIL=…` |
-| list the sensors' tokens, or revoke one | `make service-tokens` · `make revoke-service-token ID=…` |
+| list the sensors' tokens, renew one, or revoke one | `make service-tokens` · `make renew-service-token NAME=…` · `make revoke-service-token ID=…` |
 | see what is old enough to be deleted | `make retention` |
 | save the whole database, or put it back | `make backup` · `make restore`, both with `FILE=…` if you like |
 | look at the services and their logs | `make compose-ps` · `make compose-logs` |

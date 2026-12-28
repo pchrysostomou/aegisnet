@@ -128,6 +128,18 @@ class AlertStatus(StrEnum):
 
 
 @unique
+class SensorProblem(StrEnum):
+    """Why a sensor sees less than whoever reads the queue believes."""
+
+    access_ended = "access_ended"
+    silent = "silent"
+    hears_nothing = "hears_nothing"
+    loses_packets = "loses_packets"
+    no_signatures = "no_signatures"
+    access_ends_soon = "access_ends_soon"
+
+
+@unique
 class NameSource(StrEnum):
     """Where an address has a name from, the most telling first."""
 

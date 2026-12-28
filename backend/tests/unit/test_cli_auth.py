@@ -37,6 +37,8 @@ NOW = datetime(2026, 9, 5, tzinfo=UTC)
         ["create-service-token", "x", "--ttl-days", "0"],
         ["create-service-token", "x", "--ttl-days", "366"],
         ["create-service-token", "x", "--ttl-days", "soon"],
+        ["renew-service-token"],
+        ["renew-service-token", "x", "--ttl-days", "366"],
         ["revoke-service-token", "not-a-uuid"],
         ["reset-password"],
         ["reset-password", "a@example.test", "--ttl-minutes", "4"],
@@ -109,6 +111,7 @@ def test_help_documents_the_auth_commands() -> None:
         "reset-mfa",
         "users",
         "create-service-token",
+        "renew-service-token",
         "revoke-service-token",
         "service-tokens",
     ):

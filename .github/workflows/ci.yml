@@ -400,10 +400,12 @@ jobs:
 
       # Every browser here reaches the API through the web container, so nearly all of the suite's
       # sign-ins draw on one per-address budget (R-9). The per-account budget keeps its default.
-      - name: Generate a throwaway .env, with room for the suite's sign-ins
+      # The suite also turns pages faster than a person does.
+      - name: Generate a throwaway .env, with room for the suite's sign-ins and pages
         run: |
           python3 infra/scripts/bootstrap_env.py
           sed -i 's/^RATE_LIMIT_LOGIN_IP_PER_15MIN=.*/RATE_LIMIT_LOGIN_IP_PER_15MIN=50/' .env
+          sed -i 's/^RATE_LIMIT_READ_PER_MIN=.*/RATE_LIMIT_READ_PER_MIN=600/' .env
 
       - name: Build and start every service
         env:
@@ -416,7 +418,7 @@ jobs:
       - name: Load the multi-stage scenario so there are cases to look at
         run: make demo-scenario
 
-      - name: Create the three accounts the suite signs in as
+      - name: Create the three accounts the suite signs in as, and the token of a sensor
         run: |
           set -euo pipefail
           analyst=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
@@ -437,6 +439,11 @@ jobs:
             | tail -n 1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["reset_code"])')
           echo "::add-mask::$code"
           echo "AEGISNET_E2E_MFA_RESET_CODE=$code" >> "$GITHUB_ENV"
+          token=$(docker compose run --rm -T api \
+            python -m aegisnet.cli create-service-token e2e-sensor \
+            | tail -n 1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+          echo "::add-mask::$token"
+          echo "AEGISNET_E2E_INGEST_TOKEN=$token" >> "$GITHUB_ENV"
 
       - name: Install the locked dependency set
         working-directory: frontend

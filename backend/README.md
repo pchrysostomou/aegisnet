@@ -69,7 +69,7 @@ can be tested without starting anything.
 
 ## The command line
 
-`python -m aegisnet.cli --help` describes all thirty-four commands. Most have a `make` target that
+`python -m aegisnet.cli --help` describes all thirty-five commands. Most have a `make` target that
 runs them inside the container; the README shows the ones an operator needs.
 
 | For | Commands |
@@ -78,7 +78,7 @@ runs them inside the container; the README shows the ones an operator needs.
 | Events and assets | `events`, `event-stats`, `seed-assets`, `assets`, `asset`, `resolve` |
 | Detection | `run-detectors`, `detector-runs`, `alerts`, `alert`, `recompute-baselines`, `baselines` |
 | Cases | `correlate`, `incidents`, `incident`, `brief`, `export` |
-| Accounts | `create-user`, `change-user`, `users`, `unlock-user`, `reset-password`, `reset-mfa`, `create-service-token`, `service-tokens`, `revoke-service-token` |
+| Accounts | `create-user`, `change-user`, `users`, `unlock-user`, `reset-password`, `reset-mfa`, `create-service-token`, `renew-service-token`, `service-tokens`, `revoke-service-token` |
 | Upkeep and evaluation | `retention`, `eval-detectors`, `eval-correlation` |
 
 ## Tests

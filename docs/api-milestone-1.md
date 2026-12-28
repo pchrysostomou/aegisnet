@@ -238,6 +238,40 @@ citation of a dataset are stored with the batch but not returned; `samples/regis
 **`GET /api/v1/ingest/batches/{batch_id}/rejects`** — `analyst`+ · the rejected lines: `line_number`,
 `reason_code`, `detail`, `raw_excerpt`, `created_at`.
 
+### Sensors
+How the sensors and the rules are doing ([ADR-050](adr/ADR-050-a-sensor-says-how-it-is-doing.md)).
+
+**`POST /api/v1/sensors/report`** — `ingest_service` only · a sensor says every ten minutes what it counted
+since its last report, and how many signatures it knows:
+```json
+{ "seconds": 600, "packets": 182334, "lost": 12, "signatures": 53754, "signatures_failed": 1 }
+```
+→ `204`. The report is about the token that sends it and takes the place of the last one.
+
+**`GET /api/v1/sensors`** — `viewer`+
+```json
+{
+  "sensors": [
+    {
+      "id": "0b0f8a4e-…", "name": "sensor-1",
+      "heard_at": "2026-12-28T11:58:04Z",
+      "token_expires_at": "2027-03-01T09:00:00Z",
+      "report": { "received_at": "2026-12-28T11:52:01Z", "seconds": 600, "packets": 182334, "lost": 12,
+                  "signatures": 53754, "signatures_failed": 1 },
+      "problems": []
+    }
+  ],
+  "rules": { "ran_at": "2026-12-28T11:55:00Z", "stopped": false, "unfinished": null }
+}
+```
+Every token that has reported and is not revoked, by name. `heard_at` counts records and reports.
+`problems`, the worst first: `access_ended` (the token ran out), `silent` (nothing for an hour), `hears_nothing`,
+`loses_packets` (more than 5 % of at least 1,000), `no_signatures`, `access_ends_soon` (within 14 days).
+`stopped` is true when there is a sensor and no rule has done its work for an hour, or for three
+`SWEEP_CADENCE_MINUTES` if that is longer. `unfinished` names the newest hours of the last day that a rule could
+not examine: `{ "rule_id", "window_start", "window_end", "too_many" }`, where `too_many` tells an hour with more
+records than the rules read at once from a rule that failed.
+
 ### Assets
 
 **`POST /api/v1/assets`** — `analyst`+

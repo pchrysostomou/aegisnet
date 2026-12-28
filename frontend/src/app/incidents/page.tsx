@@ -3,11 +3,12 @@ import Link from "next/link";
 
 import { SeverityBadge, StatusBadge } from "@/components/badges";
 import { CaseTitle } from "@/components/case-title";
+import { LoadError } from "@/components/load-error";
 import { Pager } from "@/components/pager";
+import { SensorHealth } from "@/components/sensor-health";
 import { SeverityProfile } from "@/components/severity-profile";
 import { Timestamp } from "@/components/timestamp";
-import { ApiError } from "@/lib/api/client";
-import { listIncidents, type IncidentFilters } from "@/lib/api/incidents";
+import { getSensorHealth, listIncidents, type IncidentFilters } from "@/lib/api/incidents";
 import { incidentStatus, type IncidentStatus } from "@/lib/api/schemas";
 import { signInAgainIfEnded } from "@/lib/session-ended";
 
@@ -41,20 +42,22 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
   const filters = readFilters(params);
 
   let page;
+  let health;
   try {
-    page = await listIncidents(filters);
+    [page, health] = await Promise.all([
+      listIncidents(filters),
+      getSensorHealth().catch(() => null), // the queue is worth showing without it
+    ]);
   } catch (error) {
     signInAgainIfEnded(error);
-    const message =
-      error instanceof ApiError && error.isForbidden
-        ? "This account may not read incidents."
-        : "The incident queue could not be loaded. The API may be unavailable.";
     return (
       <main>
         <h2>Incidents</h2>
-        <p className="error" role="alert">
-          {message}
-        </p>
+        <LoadError
+          error={error}
+          what="The incident queue"
+          forbidden="This account may not read incidents."
+        />
       </main>
     );
   }
@@ -68,6 +71,8 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
         </div>
         {page.items.length > 0 && <SeverityProfile values={page.items.map((item) => item.severity)} />}
       </header>
+
+      <SensorHealth health={health} now={new Date()} />
 
       <Filters
         status={filters.status}

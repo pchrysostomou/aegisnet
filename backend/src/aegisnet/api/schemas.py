@@ -8,6 +8,7 @@ value objects by the ``from_*`` constructors, so a route never hand-assembles a 
 from __future__ import annotations
 
 import re
+from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
@@ -32,6 +33,7 @@ from aegisnet.domain.enums import (
     IngestStatus,
     RejectReason,
     SampleRole,
+    SensorProblem,
     SourceType,
     TimelineEntryType,
 )
@@ -64,8 +66,12 @@ from aegisnet.domain.ports import (
     RejectRow,
     ResolvedAsset,
     RuleRecord,
+    SensorHealth,
     SensorObservation,
+    SensorRecord,
+    SensorReport,
     TimelineEntryRecord,
+    UnfinishedRun,
     UserRecord,
 )
 from aegisnet.domain.storable import in_utc, storable_text
@@ -605,6 +611,78 @@ class RuleOut(BaseModel):
         )
 
 
+_COUNT: Final[Any] = Field(ge=0, le=2**63 - 1)
+_SMALL_COUNT: Final[Any] = Field(ge=0, le=2**31 - 1)
+
+
+class SensorReportIn(Inbound):
+    """What a sensor counted since its last report, and the signatures that it knows (ADR-050)."""
+
+    seconds: int = Field(ge=1, le=2**31 - 1)
+    packets: int = _COUNT
+    lost: int = _COUNT
+    signatures: int = _SMALL_COUNT
+    signatures_failed: int = _SMALL_COUNT
+
+    def to_report(self) -> SensorReport:
+        return SensorReport(**self.model_dump())
+
+
+class SensorReportOut(BaseModel):
+    received_at: datetime
+    seconds: int
+    packets: int
+    lost: int
+    signatures: int
+    signatures_failed: int
+
+
+class SensorOut(BaseModel):
+    id: UUID
+    name: str
+    heard_at: datetime
+    """The last time that this sensor sent anything, records or a report."""
+    token_expires_at: datetime
+    report: SensorReportOut
+    problems: list[SensorProblem]
+    """What is wrong with it, the worst first."""
+
+    @classmethod
+    def of(cls, sensor: SensorRecord, problems: tuple[SensorProblem, ...]) -> SensorOut:
+        return cls(
+            id=sensor.id,
+            name=sensor.name,
+            heard_at=sensor.heard_at,
+            token_expires_at=sensor.expires_at,
+            report=SensorReportOut(received_at=sensor.reported_at, **asdict(sensor.report)),
+            problems=list(problems),
+        )
+
+
+class RulesOut(BaseModel):
+    ran_at: datetime | None
+    """When a rule last did its work."""
+    stopped: bool
+    unfinished: UnfinishedRun | None
+    """The newest hours of the last day that a rule was not able to examine."""
+
+
+class SensorHealthOut(BaseModel):
+    sensors: list[SensorOut]
+    rules: RulesOut
+
+    @classmethod
+    def from_health(cls, health: SensorHealth) -> SensorHealthOut:
+        return cls(
+            sensors=[SensorOut.of(sensor, problems) for sensor, problems in health.sensors],
+            rules=RulesOut(
+                ran_at=health.rules.ran_at,
+                stopped=health.rules_stopped,
+                unfinished=health.rules.unfinished,
+            ),
+        )
+
+
 class DetectorRunOut(BaseModel):
     id: UUID
     rule_id: str
@@ -1035,6 +1113,8 @@ __all__ = [
     "RejectPage",
     "ResolveOut",
     "RuleOut",
+    "SensorHealthOut",
+    "SensorReportIn",
     "SourceType",
     "StatsOut",
     "StatusChangeRequest",

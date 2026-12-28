@@ -1,6 +1,6 @@
 # The database
 
-PostgreSQL 16: 24 tables, built by nine Alembic migrations. The head is `0009_known_services`.
+PostgreSQL 16: 25 tables, built by ten Alembic migrations. The head is `0010_sensor_reports`.
 
 | Migration | What it adds |
 |---|---|
@@ -13,6 +13,7 @@ PostgreSQL 16: 24 tables, built by nine Alembic migrations. The head is `0009_kn
 | `0007_sensor_evidence` | the Zeek source types, `events.sensor_uid` and the index that finds a connection |
 | `0008_account_security` | two-step sign-in, `mfa_recovery_codes`, `password_resets` and `session_epoch` |
 | `0009_known_services` | `known_services`, and the reason why an alert opened no case |
+| `0010_sensor_reports` | `sensor_reports` |
 
 **Conventions.** Primary keys are `uuid` (`gen_random_uuid()`, built into PostgreSQL), except in the two
 link tables of an alert, the link table of a case, and `audit_log`. Every time is a `timestamptz` in UTC.
@@ -282,6 +283,13 @@ A regular connection that somebody expects, from the case that was closed with i
 
 A service that is reported again keeps its row, with `removed_at`. `(device, network, port)` is UNIQUE over the rows
 without one: a service is known once, whoever says it.
+
+### `sensor_reports`
+What each sensor last said about itself ([ADR-050](adr/ADR-050-a-sensor-says-how-it-is-doing.md)): one row for each
+service token that reports, written over every ten minutes. It is no history.
+
+`token_id` uuid PK → `service_tokens` ON DELETE CASCADE, `received_at`, `seconds` int, `packets` bigint, `lost` bigint,
+`signatures` int, `signatures_failed` int. `seconds` is above 0 and nothing else is below 0, which a check enforces.
 
 ### `investigation_briefs`
 **Append-only**: the application holds `SELECT` and `INSERT` and nothing else, the same grant `audit_log`

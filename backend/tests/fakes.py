@@ -93,6 +93,9 @@ from aegisnet.domain.ports import (
     RejectRow,
     ResolvedAsset,
     RuleRecord,
+    RulesRecord,
+    SensorRecord,
+    SensorReport,
     Service,
     ServiceTokenRecord,
     StatusMoved,
@@ -112,6 +115,7 @@ from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from aegisnet.services.known_services import KnownServices
 from aegisnet.services.report_service import ReportService
+from aegisnet.services.sensor_service import SensorService
 
 
 class FakeIngestStore:
@@ -678,8 +682,40 @@ class FakeServiceTokenStore:
         self._replace(token_id, revoked_at=now)
         return self.rows[token_id]
 
+    async def renew(
+        self, name: str, token_hash: bytes, expires_at: datetime
+    ) -> ServiceTokenRecord | None:
+        for row in self.rows.values():
+            if row.name == name and row.revoked_at is None:
+                self._replace(row.id, token_hash=token_hash, expires_at=expires_at)
+                return self.rows[row.id]
+        return None
+
     async def list(self) -> tuple[ServiceTokenRecord, ...]:
         return tuple(self.rows.values())
+
+
+class FakeSensorStore:
+    def __init__(self, tokens: FakeServiceTokenStore) -> None:
+        self._tokens = tokens
+        self.reports: dict[UUID, tuple[datetime, SensorReport]] = {}
+        self.state = RulesRecord(None, None)
+
+    async def write(self, token_id: UUID, report: SensorReport, now: datetime) -> None:
+        self.reports[token_id] = (now, report)
+
+    async def sensors(self) -> tuple[SensorRecord, ...]:
+        rows = [(self._tokens.rows[key], *value) for key, value in self.reports.items()]
+        return tuple(
+            SensorRecord(
+                token.id, token.name, token.expires_at, token.last_used_at or at, at, report
+            )
+            for token, at, report in sorted(rows, key=lambda row: row[0].name)
+            if token.revoked_at is None
+        )
+
+    async def rules(self, *, since: datetime) -> RulesRecord:
+        return self.state
 
 
 class FakeAuditStore:
@@ -1540,6 +1576,12 @@ class FakeWiring:
         self.known_services = KnownServices(self.alert_store.known, clock=self.clock)
         self.address_book = FakeAddressBook()
         self.addresses = AddressService(self.address_book)
+        self.sensor_store = FakeSensorStore(self.service_tokens)
+        self.sensors = SensorService(
+            self.sensor_store,
+            cadence=timedelta(minutes=settings.sweep_cadence_minutes),
+            clock=self.clock,
+        )
         self.brief_store = FakeBriefStore()
         self.reports = ReportService(
             self.incident_store,
@@ -1612,6 +1654,7 @@ class FakeWiring:
             addresses=self.addresses,
             briefs=self.briefs,
             reports=self.reports,
+            sensors=self.sensors,
         )
 
     def factory(self) -> object:

@@ -35,6 +35,7 @@ from aegisnet.domain.enums import (
     NameSource,
     RejectReason,
     SampleRole,
+    SensorProblem,
     ServiceTokenRole,
     SourceType,
     TimelineEntryType,
@@ -1161,7 +1162,77 @@ class ServiceTokenStore(Protocol):
 
     async def revoke(self, token_id: UUID, now: datetime) -> ServiceTokenRecord | None: ...
 
+    async def renew(
+        self, name: str, token_hash: bytes, expires_at: datetime
+    ) -> ServiceTokenRecord | None:
+        """A new secret and a new end for a token that nobody revoked. The old secret is worth
+        nothing from then on."""
+        ...
+
     async def list(self) -> tuple[ServiceTokenRecord, ...]: ...
+
+
+# ---------------------------------------------------------------- sensors (ADR-050)
+
+
+@dataclass(frozen=True, slots=True)
+class SensorReport:
+    """What a sensor counted since its last report, and the signatures that it knows."""
+
+    seconds: int
+    packets: int
+    lost: int
+    signatures: int
+    signatures_failed: int
+
+
+@dataclass(frozen=True, slots=True)
+class SensorRecord:
+    """A token that has reported about its sensor at least once."""
+
+    id: UUID
+    name: str
+    expires_at: datetime
+    heard_at: datetime
+    """The last time that this token was used, for records or for a report."""
+    reported_at: datetime
+    report: SensorReport
+
+
+@dataclass(frozen=True, slots=True)
+class UnfinishedRun:
+    """Hours that a rule was not able to examine."""
+
+    rule_id: str
+    window_start: datetime
+    window_end: datetime
+    too_many: bool
+    """There were more records than the rules read at once. Otherwise the rule failed."""
+
+
+@dataclass(frozen=True, slots=True)
+class RulesRecord:
+    ran_at: datetime | None
+    unfinished: UnfinishedRun | None
+
+
+@dataclass(frozen=True, slots=True)
+class SensorHealth:
+    sensors: tuple[tuple[SensorRecord, tuple[SensorProblem, ...]], ...]
+    rules: RulesRecord
+    rules_stopped: bool
+
+
+class SensorStore(Protocol):
+    async def write(self, token_id: UUID, report: SensorReport, now: datetime) -> None:
+        """Keep this report in place of the last one."""
+        ...
+
+    async def sensors(self) -> tuple[SensorRecord, ...]:
+        """By name, without those whose token was revoked."""
+        ...
+
+    async def rules(self, *, since: datetime) -> RulesRecord: ...
 
 
 # ---------------------------------------------------------------- audit (FR-10.3, T-2.5)

@@ -312,6 +312,47 @@ export type AuditRow = z.infer<typeof auditRow>;
 export const auditPage = page(auditRow);
 export type AuditPage = z.infer<typeof auditPage>;
 
+/** What can be wrong with a sensor, or with the rules that read its records (ADR-050). */
+export const sensorProblem = z.enum([
+  "access_ended", "silent", "hears_nothing", "loses_packets", "no_signatures", "access_ends_soon",
+]);
+export type SensorProblem = z.infer<typeof sensorProblem>;
+
+const howMany = z.number().int().nonnegative();
+export const sensor = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  heard_at: isoDateTime,
+  token_expires_at: isoDateTime,
+  report: z.object({
+    received_at: isoDateTime,
+    seconds: howMany,
+    packets: howMany,
+    lost: howMany,
+    signatures: howMany,
+    signatures_failed: howMany,
+  }),
+  problems: z.array(sensorProblem),
+});
+export type Sensor = z.infer<typeof sensor>;
+
+export const sensorHealth = z.object({
+  sensors: z.array(sensor),
+  rules: z.object({
+    ran_at: isoDateTime.nullable(),
+    stopped: z.boolean(),
+    unfinished: z
+      .object({
+        rule_id: z.string(),
+        window_start: isoDateTime,
+        window_end: isoDateTime,
+        too_many: z.boolean(),
+      })
+      .nullable(),
+  }),
+});
+export type SensorHealth = z.infer<typeof sensorHealth>;
+
 export const roles = ["viewer", "analyst", "admin"] as const;
 export const role = z.enum(roles);
 export type Role = z.infer<typeof role>;

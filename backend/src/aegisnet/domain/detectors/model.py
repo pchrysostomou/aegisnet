@@ -21,6 +21,7 @@ __all__ = [
     "MAX_SAMPLES",
     "MAX_WINDOW",
     "MAX_WINDOW_EVENTS",
+    "RULE_DISABLED",
     "Baseline",
     "DetectionError",
     "DetectionResult",
@@ -39,6 +40,8 @@ from aegisnet.domain.ports import EventRow
 MAX_WINDOW: Final = timedelta(hours=24)
 """The largest span a detector is ever handed; longer sweeps are split by the caller."""
 MAX_WINDOW_EVENTS: Final = 200_000
+RULE_DISABLED: Final = "rule disabled"
+"""Why a run was skipped when that is what the operator wanted."""
 """Event cap per window (delivery plan M2: DoS via pathological windows)."""
 MAX_EVIDENCE_KEYS: Final = 32
 MAX_EVIDENCE_ITEMS: Final = 50

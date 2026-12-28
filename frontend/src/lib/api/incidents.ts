@@ -14,6 +14,7 @@ import {
   note,
   notePage,
   ruleList,
+  sensorHealth,
   timelinePage,
   type BriefList,
   type IncidentDetail,
@@ -22,6 +23,7 @@ import {
   type Note,
   type NotePage,
   type Rule,
+  type SensorHealth,
   type TimelinePage,
 } from "./schemas";
 
@@ -152,6 +154,15 @@ export async function exportReport(id: string): Promise<string> {
     await requireAccessToken(),
     REPORT_TIMEOUT_MS,
   );
+}
+
+/** How the sensors and the rules are doing (ADR-050). Whoever reads the queue has to know. */
+export async function getSensorHealth(): Promise<SensorHealth> {
+  const { data } = await apiRequest("/api/v1/sensors", {
+    schema: sensorHealth,
+    accessToken: await requireAccessToken(),
+  });
+  return data;
 }
 
 /** What each rule is called and looks for, as the registry says it. */

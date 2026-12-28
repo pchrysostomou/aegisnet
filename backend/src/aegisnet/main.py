@@ -11,7 +11,7 @@ import uuid
 from asyncio import to_thread
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
@@ -42,6 +42,7 @@ from aegisnet.adapters.db.event_read_store import SqlEventReadStore
 from aegisnet.adapters.db.incident_store import SqlIncidentStore
 from aegisnet.adapters.db.ingest_store import SqlIngestStore
 from aegisnet.adapters.db.known_services import SqlKnownServiceStore
+from aegisnet.adapters.db.sensor_store import SqlSensorStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.adapters.files.spool import Spool
 from aegisnet.adapters.perplexity import PerplexityClient, RedisDailyBudget
@@ -65,6 +66,7 @@ from aegisnet.api.v1 import (
     known_services,
     meta,
     reports,
+    sensors,
 )
 from aegisnet.config import Settings, get_settings
 from aegisnet.logging import configure_logging, correlation_id_var, get_logger
@@ -81,6 +83,7 @@ from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from aegisnet.services.known_services import KnownServices
 from aegisnet.services.report_service import ReportService
+from aegisnet.services.sensor_service import SensorService
 from aegisnet.version import APP_VERSION
 
 logger = get_logger(__name__)
@@ -176,6 +179,9 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
                 budget=RedisDailyBudget(cache, settings.brief_daily_budget),
             ),
             samples_dir=settings.samples_dir,
+        ),
+        sensors=SensorService(
+            SqlSensorStore(sessions), cadence=timedelta(minutes=settings.sweep_cadence_minutes)
         ),
     )
 
@@ -293,6 +299,7 @@ def create_app(
     app.include_router(known_services.router)
     app.include_router(briefs.router)
     app.include_router(reports.router)
+    app.include_router(sensors.router)
     return app
 
 

@@ -428,6 +428,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     token.add_argument("name")
     token.add_argument("--ttl-days", type=_ttl_days, default=90, help="1 to 365, default 90")
+    renew = commands.add_parser(
+        "renew-service-token", help="give a service token a new secret and a new end; printed once"
+    )
+    renew.add_argument("name")
+    renew.add_argument("--ttl-days", type=_ttl_days, default=90, help="1 to 365, default 90")
     revoke = commands.add_parser("revoke-service-token", help="revoke a service token by id")
     revoke.add_argument("token_id", type=UUID)
     commands.add_parser("service-tokens", help="list service tokens (never hashes)")
@@ -836,6 +841,34 @@ def cmd_create_service_token(settings: Settings, args: argparse.Namespace) -> in
     return EXIT_OK
 
 
+def cmd_renew_service_token(settings: Settings, args: argparse.Namespace) -> int:
+    async def action(services: Services) -> tuple[str, ServiceTokenRecord] | None:
+        renewed = await services.auth.renew_service_token(
+            args.name, ttl=timedelta(days=args.ttl_days)
+        )
+        if renewed is not None:
+            record = renewed[1]
+            await services.audit.record(
+                "service_token.renewed",
+                target_type="service_token",
+                target_id=str(record.id),
+                detail={
+                    "name": record.name,
+                    "expires_at": record.expires_at.isoformat(),
+                    "via": "cli",
+                },
+            )
+        return renewed
+
+    renewed = _run(settings, action)
+    if renewed is None:
+        _emit({"error": "no service token in force has that name"})
+        return EXIT_FAILED
+    plaintext, record = renewed
+    _emit({**public_service_token(record), "token": plaintext})
+    return EXIT_OK
+
+
 def cmd_revoke_service_token(settings: Settings, token_id: UUID) -> int:
     async def action(services: Services) -> ServiceTokenRecord | None:
         record = await services.auth.revoke_service_token(token_id)
@@ -1213,6 +1246,8 @@ def dispatch(settings: Settings, samples_dir: Path, args: argparse.Namespace) ->
             return cmd_users(settings)
         case "create-service-token":
             return cmd_create_service_token(settings, args)
+        case "renew-service-token":
+            return cmd_renew_service_token(settings, args)
         case "revoke-service-token":
             return cmd_revoke_service_token(settings, args.token_id)
         case "service-tokens":

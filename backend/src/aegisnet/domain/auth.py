@@ -42,6 +42,7 @@ class Permission(StrEnum):
     incidents_write = "incidents.write"
     briefs_read = "briefs.read"
     briefs_generate = "briefs.generate"
+    sensors_report = "sensors.report"
 
 
 _VIEWER: Final = frozenset(
@@ -74,7 +75,9 @@ _ADMIN: Final = _ANALYST | frozenset(
         Permission.detections_run,
     }
 )
-_INGEST_SERVICE: Final = frozenset({Permission.ingest_write, Permission.meta_read})
+_INGEST_SERVICE: Final = frozenset(
+    {Permission.ingest_write, Permission.sensors_report, Permission.meta_read}
+)
 
 ROLE_PERMISSIONS: Final[dict[str, frozenset[Permission]]] = {
     UserRole.viewer.value: _VIEWER,

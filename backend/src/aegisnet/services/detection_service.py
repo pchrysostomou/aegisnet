@@ -25,6 +25,7 @@ from aegisnet.config import Settings
 from aegisnet.domain.detectors import (
     MAX_WINDOW,
     MAX_WINDOW_EVENTS,
+    RULE_DISABLED,
     Baseline,
     BeaconingParams,
     DetectionError,
@@ -232,7 +233,7 @@ class DetectionService:
             detail: str | None = None
             created = 0
             if not rule.enabled:
-                status, detail = DetectorRunStatus.skipped, "rule disabled"
+                status, detail = DetectorRunStatus.skipped, RULE_DISABLED
             elif truncated:
                 status, detail = (
                     DetectorRunStatus.skipped,

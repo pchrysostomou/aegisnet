@@ -53,6 +53,7 @@ RETAINED_FOREVER: Final = (
     "ingest_batches",
     "users",
     "service_tokens",
+    "sensor_reports",
     "refresh_tokens",
     "mfa_recovery_codes",
     "password_resets",

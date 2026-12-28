@@ -74,8 +74,10 @@ AegisNet is finished and no longer maintained. This is its last release, and no 
   after twelve hours without use, long before the refresh token itself would run out
   ([ADR-026](docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md)).
 - **Service tokens** are the only credential ingest sensors hold. They carry the `ingest_service` role
-  and can do nothing but ingest and read the version route. They are minted and revoked from the
-  operator CLI (`make create-service-token`, `make revoke-service-token`) and printed exactly once.
+  and can do nothing but ingest, report on their own sensor and read the version route. They are
+  minted, renewed and revoked from the operator CLI (`make create-service-token`,
+  `make renew-service-token`, `make revoke-service-token`) and printed exactly once. A renewed token
+  keeps its name and gets a new secret, and the old secret ends at that moment.
 - **Users** are created only from the operator CLI (`make create-user`). The password is read from
   stdin, never from argv, so it stays out of shell history and process lists. There is no
   self-registration. `make change-user EMAIL=…` gives an account another role (`ROLE=…`) or closes it
@@ -109,22 +111,23 @@ the route and the permission.
 | `assets.read` — list, get, resolve | ✓ | ✓ | ✓ | |
 | `events.read` — list, stats (no payload) | ✓ | ✓ | ✓ | |
 | `alerts.read` — alerts, alert detail with its sensor evidence, the rule registry | ✓ | ✓ | ✓ | |
-| `incidents.read` — cases, their alerts, timeline, notes and the Markdown export | ✓ | ✓ | ✓ | |
+| `incidents.read` — cases, their alerts, timeline, notes and the Markdown export, the known services, how the sensors are doing | ✓ | ✓ | ✓ | |
 | `briefs.read` — investigation briefs on a case | ✓ | ✓ | ✓ | |
 | `assets.write` — create, patch | | ✓ | ✓ | |
 | `events.payload` — payload in lists, `GET /events/{id}` | | ✓ | ✓ | |
 | `ingest.read` — batches, rejects | | ✓ | ✓ | |
 | `detections.read` — detector runs and baselines | | ✓ | ✓ | |
-| `incidents.write` — status transitions, notes | | ✓ | ✓ | |
+| `incidents.write` — status transitions, notes, taking a service off the list of known ones | | ✓ | ✓ | |
 | `briefs.generate` — ask for a brief (spends budget, sends a packet outward) | | ✓ | ✓ | |
 | `assets.admin` — bulk create, deactivate | | | ✓ | |
 | `ingest.write` — `POST /ingest/eve`, `POST /ingest/zeek/conn`, `POST /ingest/zeek/dns` | | | ✓ | ✓ |
+| `sensors.report` — `POST /sensors/report`, about the sensor that the token belongs to | | | | ✓ |
 | `ingest.import` — `POST /ingest/import` | | | ✓ | |
 | `audit.read` — `GET /audit` | | | ✓ | |
 | `detections.run` — `POST /detections/sweeps`, `POST /detections/baselines/recompute` | | | ✓ | |
 
 Roles nest (viewer ⊂ analyst ⊂ admin) and a service token is not a user: it cannot read its own
-batches. The matrix is `ROLE_PERMISSIONS` in `backend/src/aegisnet/domain/auth.py` and is asserted role
+batches, and nobody, an administrator included, can report on a sensor in its place. The matrix is `ROLE_PERMISSIONS` in `backend/src/aegisnet/domain/auth.py` and is asserted role
 by route in `backend/tests/security/test_rbac.py`.
 
 The operator CLI asks for no permission. Whoever can run it holds the host, `.env` and the database

@@ -115,16 +115,21 @@ server and its destination the client. D-002 asks this one, and then whether the
 Somebody outside can make the sensor write down what nobody inside has done, in two ways, and no rule may accuse a
 machine because of it:
 
-- **An answer that nobody had asked for.** The sensor takes whatever looks like an answer for one. An `alert` record then
-  says that the client had sent nothing, and D-002 and D-006 take whoever sent the packet for the caller. D-003 counts
-  an answer only when its client was seen asking for the same name.
+- **An answer that nobody had asked for.** When something that looks like a name server's answer comes to port 53,
+  Suricata takes whoever sent it for the server and the machine there for the client. From then on it writes that
+  conversation down the wrong way round. Its version 8 does the same with LDAP at port 389. Whoever really asks is given
+  a port of their own, so D-002 and D-006 leave out a match whose client sits at one of these two. Some old name servers
+  do ask from port 53, and they are believed when nobody had spoken before them. D-003 counts an answer only when its
+  client was seen asking for the same name.
 - **A packet inside a packet.** Suricata opens VXLAN, Geneve, Teredo, GRE and IP in IP, and names the addresses that it
   finds inside, which are whatever the sender wrote there. An `alert` record says who had sent the outer packet and to
-  whom. When it came from outside to a machine inside, D-002 and D-006 leave the alert out. The records of connections
-  and of DNS do not say so, and that is why [the guide](live-sensor.md#2-install-the-sensor) has the sensor open none of
-  the first three. The other two hardly ever get past a home router. A sensor in front of the router can tell only when
-  the router's own public address is in `HOME_NETWORKS`. Some providers wrap all the traffic of a house (DS-Lite, 6in4).
-  There the address of their end belongs in the list as well, or what they bring counts as a stranger's.
+  whom. When it came from outside to a machine inside, D-002 and D-006 leave the alert out. A public address of yours
+  they know only from `HOME_NETWORKS`. With IPv6 the prefix of your network belongs there, and so does the router's own
+  address when the sensor listens in front of it. Some providers wrap all the traffic of a house (DS-Lite, 6in4). Once
+  the router's address is on the list, theirs has to be as well, or what they bring counts as a stranger's. The records
+  of connections and of DNS do not say that they came out of another packet, and that is why
+  [the guide](live-sensor.md#2-install-the-sensor) has the sensor open none of the first three. The other two hardly
+  ever get past a home router.
 
 Neither the flags nor the direction are columns. Nor are the two ends of the outer packet, nor what D-006 asks: how bad
 and how sure the publisher of a signature calls it, and with which status a web server answered. The sweep reads these
@@ -324,7 +329,7 @@ when it has at least
 | The count is absolute | `negative/fat-finger-three-then-success`: three failures, then a normal session; `negative/eight-failures-under-threshold`: a real burst, under the count |
 | Only alerts whose text reads like an auth failure count | `negative/unrelated-alerts-volume`: 100 informational alerts from one source |
 | Malware that is known by name is not a failed login | a machine that reports to a Brute Ratel server (`tests/detectors/test_auth_burst.py`) |
-| Nobody outside can have a machine inside named | twelve refusals within a minute that nobody had asked for, and twelve that came wrapped in a stranger's packets (the same tests) |
+| Nobody outside can have a machine inside named | twelve failures within a minute that came wrapped in a stranger's packets (the same tests) |
 
 **Positive cases.** `ssh-brute-200-in-90s`, `http-login-failures-60`, `password-refused-by-a-camera`
 (30 refusals by a camera's web page, each of which names the camera as its source; version 1 blames
@@ -628,8 +633,8 @@ calls that it makes unasked. Four kinds of match are left out:
   that shows up after the alert was raised adds its first match
   ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)).
 - Once its case is closed as benign or as a false positive, the signatures that had matched stay quiet on that machine
-  for the rest of the UTC day. Any other one raises a new alert, and so does the same one when the machine had only
-  answered until then and now calls by itself.
+  for the rest of the UTC day. Any other one raises a new alert. What a machine does by itself and what it answers
+  somebody outside are judged apart, so the same signature raises a new one there too.
 
 **Guards and the hard negatives behind them.**
 
@@ -651,7 +656,8 @@ informational alerts and 30 ordinary connections). The last one labels `expected
 has described yet goes past it, and so does most of what HTTPS hides. Without signatures on the sensor it stays
 silent. A wrong signature is a wrong alert, and it is switched off on the sensor, by its number. A name server is
 named when nobody else was seen to ask, and beside whoever asked when it is asked over IPv6 and asks on over IPv4:
-nothing says that the two addresses are one machine. A mail server is named when the address of a caller claims a name
+nothing says that the two addresses are one machine. One that asks from port 53 itself is judged by the first question
+of each conversation. A mail server is named when the address of a caller claims a name
 that belongs to malware, because it looks that name up. A back door that answers in the payload of a ping, in a mail
 server's words or with an HTTP error is not named, because an innocent machine answers with what it was sent. The answers
 that do count can be innocent as well: a page that shows what strangers wrote, a database that turns somebody away by

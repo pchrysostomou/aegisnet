@@ -14,7 +14,7 @@ from typing import Final
 
 from aegisnet.domain.assets import IPAddress
 from aegisnet.domain.detectors.known_malware import THREATS
-from aegisnet.domain.detectors.matches import brought_in, call_behind
+from aegisnet.domain.detectors.matches import call_behind
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
     DetectionError,
@@ -156,9 +156,9 @@ class AuthBurstDetector:
         for event in window.events:
             if not is_auth_failure(event, params.signature_patterns):
                 continue
-            source_ip, host, port = call_behind(event)
-            if source_ip is not None and not brought_in(event, window.home):
-                per_source.setdefault(str(source_ip), _Tally()).add(event, host, port)
+            call = call_behind(event, window.home)
+            if call is not None and call.caller is not None:
+                per_source.setdefault(str(call.caller), _Tally()).add(event, call.called, call.port)
 
         bucket = window_bucket(window.start, self.window_seconds)
         results: list[DetectionResult] = []

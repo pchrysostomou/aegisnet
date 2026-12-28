@@ -202,8 +202,9 @@ class Renderer:
         reads. One that matched the server's answer is written down from the server's side.
         ``rated`` is how bad and how sure its publisher calls the signature, ``asked_for`` the
         name in a DNS question that it matched, and ``sent_on_to`` where a web server's redirect
-        sends whoever asked. ``unasked`` marks an answer that nobody had asked for, and
-        ``wrapped`` says who sent the match inside a packet of their own, and to whom."""
+        sends whoever asked. ``unasked`` marks an answer that nobody had asked for, which comes to
+        port 53, and ``wrapped`` says who sent the match inside a packet of their own, and to
+        whom."""
         self.next_flow_id += 1
         record = {
             "timestamp": suricata_timestamp(when),
@@ -244,8 +245,10 @@ class Renderer:
             request = {"hostname": host, "url": f"/{page}", "http_method": "GET"}
             record["http"] = request | {"status": 301, "redirect": sent_on_to, "length": 0}
         if unasked:
-            packets = {"pkts_toserver": 0, "pkts_toclient": 1}
-            sizes = {"bytes_toserver": 0, "bytes_toclient": 90}
+            # The sensor counts what the machine's own system says about a closed port as asked.
+            record["src_port"], record["dest_port"] = 53, 40000
+            packets = {"pkts_toserver": 1, "pkts_toclient": 2}
+            sizes = {"bytes_toserver": 118, "bytes_toclient": 180}
             record["flow"] = packets | sizes | {"start": record["timestamp"]}
         if wrapped:
             sender, receiver = wrapped

@@ -220,15 +220,8 @@ def test_a_login_that_only_the_class_calls_unsuccessful_is_one_all_the_same() ->
 
 
 def test_somebody_outside_cannot_have_a_machine_inside_named() -> None:
-    """Two kinds of packet name whomever their sender likes: an answer that nobody had asked for,
-    and one that came wrapped in another."""
+    """A packet that came wrapped in another one names whomever its sender likes."""
     detector, stranger = AuthBurstDetector(), ip_address("203.0.113.9")
-    unasked = [
-        replace(row, src_ip=stranger, pkts_toserver=0)
-        for row in from_the_servers_side(_burst(12, 60))
-    ]
-    named = {hit.entity.value for hit in detector.run(_window(unasked))}
-    assert named == {str(stranger)}, "whoever sends unasked has opened the conversation"
     outer = stranger, ip_address("10.10.0.20")
     wrapped = [replace(row, wrapped_in=outer) for row in _burst(12, 60)]
     assert detector.run(_window(wrapped)) == []

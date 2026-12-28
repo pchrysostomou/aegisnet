@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Final
 
 from aegisnet.domain.assets import IPAddress
+from aegisnet.domain.detectors.known_malware import THREATS
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
     DetectionError,
@@ -68,10 +69,13 @@ class AuthBurstParams:
 
 
 def is_auth_failure(event: EventRow, patterns: tuple[str, ...]) -> bool:
-    """A Suricata ``alert`` whose signature or category reads like an auth failure."""
-    if event.event_type is not EventType.alert:
+    """A Suricata ``alert`` whose signature or category reads like an auth failure. Malware that
+    reports to its server is none, though it may be called Brute Ratel, and "invalid user-agent"
+    is about a browser and not about a user."""
+    category = (event.sig_category or "").strip().lower()
+    if event.event_type is not EventType.alert or category in THREATS:
         return False
-    text = f"{event.sig_signature or ''} {event.sig_category or ''}".lower()
+    text = f"{event.sig_signature or ''} {category}".lower().replace("user-agent", "")
     return any(pattern in text for pattern in patterns)
 
 

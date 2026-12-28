@@ -22,6 +22,8 @@ from tests.detectors.conftest import WINDOW_END, WINDOW_START, flow_row
 
 pytestmark = pytest.mark.unit
 
+COMMAND_AND_CONTROL = "Malware Command and Control Activity Detected"
+TROJAN = "A Network Trojan was detected"
 ATTACKER = "10.10.0.66"
 
 
@@ -86,6 +88,33 @@ def test_indicator_matching_reads_signature_and_category_case_insensitively() ->
     assert not is_auth_failure(flow_row(WINDOW_START, ATTACKER, "10.10.0.20", 22), patterns)
     custom = AuthBurstParams(signature_patterns=(" Kerberos Pre-Auth ",)).signature_patterns
     assert custom == ("kerberos pre-auth",)
+
+
+@pytest.mark.parametrize(
+    ("signature", "category", "counts"),
+    [
+        ("ET MALWARE Suspected Brute Ratel CnC Activity (POST)", COMMAND_AND_CONTROL, False),
+        ("ET MALWARE GoBrut/StealthWorker Service Bruter CnC Checkin", COMMAND_AND_CONTROL, False),
+        ("ET MALWARE Possible GoBruteforcer Payload Retrieval Attempt", TROJAN.upper(), False),
+        (
+            "ET HUNTING Invalid User-Agent - MSIE 9 on Windows NT 5",
+            "Potentially Bad Traffic",
+            False,
+        ),
+        ("GPL MISC CVS invalid user authentication response", "Misc Attack", True),
+        ("ET WEB_SERVER Wordpress Login Bruteforcing Detected", "Attempted Recon", True),
+        ("ET SCAN Tomcat Auth Brute Force attempt (admin)", "Web Application Attack", True),
+        ("GPL SQL sa login failed", "Attempted User Privilege Gain", True),
+        ("ET USER_AGENTS Malicious User-Agent (Brute Force Attacks)", "Misc Attack", True),
+    ],
+)
+def test_malware_that_calls_home_is_no_failed_login_whatever_it_is_called(
+    signature: str, category: str, counts: bool
+) -> None:
+    """Twelve check-ins of Brute Ratel were "failed logins" beside the alert of D-006 that knew
+    what they are. These are names of signatures in Emerging Threats' free set."""
+    row = alert_row(WINDOW_START, signature=signature, category=category)
+    assert is_auth_failure(row, AuthBurstParams().signature_patterns) is counts
 
 
 def test_densest_span_counts_the_busiest_interval() -> None:

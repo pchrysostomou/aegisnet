@@ -44,6 +44,12 @@ incident stays something a person can read in one sitting; the next alert opens 
 Both are constants with reasons written beside them rather than settings, because a knob here
 changes what "an incident" means, and that should be a decision somebody makes in a diff.
 
+*Corrected on 2026-12-28.* An hour after the last thing in a case is also "no more than an hour after", when
+the alert is from last week. So older days that somebody sent by hand went into the open case of today, whatever their
+age, and the case did not say so. An alert has to lie within an hour of the case now, before it or after it, and older
+days get cases of their own. A case also begins with its earliest alert now, even when that one is found later: a
+signature speaks at once, and a scan is known when its connections are over.
+
 ### Severity is derived, and escalation needs three rules
 
 `min(5, max(member severities) + 1 if distinct rules >= 3)`. The arithmetic is stored with the

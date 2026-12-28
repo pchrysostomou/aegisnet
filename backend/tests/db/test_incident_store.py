@@ -9,8 +9,9 @@ this entity", and the check constraint that ties a closure to its timestamp.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -30,8 +31,10 @@ from aegisnet.domain.enums import (
     IncidentStatus,
     TimelineEntryType,
 )
+from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import (
     AlertFilter,
+    AlertRecord,
     CaseRef,
     IncidentFilter,
     NewAlert,
@@ -45,6 +48,7 @@ T0 = datetime(2026, 9, 6, 10, 0, tzinfo=UTC)
 NOW = datetime(2026, 9, 6, 12, 0, tzinfo=UTC)
 HOST = "10.10.0.42"
 KEY = f"src_ip={HOST}"
+HOUR = Window(T0, T0 + timedelta(hours=1))
 
 
 @pytest.fixture(autouse=True)
@@ -195,17 +199,19 @@ async def test_extending_a_case_grows_its_window_and_never_shrinks_it(
     alerts = await _alerts(sessions, 3)
     case = await store.open_case(_new_case((alerts[0].id,)), [], now=NOW)
 
-    linked = await store.extend(
-        case.id, [alerts[1].id], [], window_end=T0 + timedelta(hours=2), now=NOW
-    )
-    assert linked == 1
+    async def window_after(alert: AlertRecord, start: datetime, end: datetime) -> Window:
+        window = Window(start, end)
+        assert await store.extend(case.id, [alert.id], [], window=window, now=NOW) == 1
+        detail = await store.get(case.id)
+        assert detail is not None
+        return Window(detail.incident.window_start, detail.incident.window_end)
 
-    # An older window end must not pull the case backwards.
-    await store.extend(case.id, [alerts[2].id], [], window_end=T0 - timedelta(hours=1), now=NOW)
+    grown = await window_after(alerts[1], T0 - timedelta(hours=1), T0 + timedelta(hours=2))
+    assert grown == Window(T0 - timedelta(hours=1), T0 + timedelta(hours=2))
+    # Another alert that lies inside of it does not pull it together.
+    assert await window_after(alerts[2], T0, T0 + timedelta(hours=1)) == grown
     detail = await store.get(case.id)
-    assert detail is not None
-    assert detail.incident.window_end == T0 + timedelta(hours=2)
-    assert len(detail.alert_ids) == 3
+    assert detail is not None and len(detail.alert_ids) == 3
 
 
 async def test_a_case_is_named_after_the_machine_of_its_latest_alert_that_has_one(
@@ -228,7 +234,7 @@ async def test_a_case_is_named_after_the_machine_of_its_latest_alert_that_has_on
     assert record.correlation_key == KEY
 
     for alert, machine in ((second, before), (third, after)):
-        await store.extend(record.id, (alert.id,), [], window_end=T0 + timedelta(hours=1), now=NOW)
+        await store.extend(record.id, (alert.id,), [], window=HOUR, now=NOW)
         detail = await store.get(record.id)
         assert detail is not None
         assert detail.incident.title == f"Port scan from {machine.hostname} ({HOST})"
@@ -248,7 +254,7 @@ async def test_a_case_says_the_same_thing_about_an_alert_once(
         alert_id=alert.id,
     )
     case = await store.open_case(_new_case((alert.id,)), [entry], now=NOW)
-    await store.extend(case.id, [alert.id], [entry], window_end=T0, now=NOW)
+    await store.extend(case.id, [alert.id], [entry], window=HOUR, now=NOW)
     detail = await store.get(case.id)
     assert detail is not None
     assert len(detail.timeline) == 1
@@ -265,13 +271,39 @@ async def test_the_open_case_for_an_entity_ignores_closed_ones(
             {"id": closed.id},
         )
 
-    assert await store.newest_open_for_key(KEY) is None
-    predecessor = await store.newest_closed_for_key(KEY)
-    assert predecessor is not None and predecessor.id == closed.id
+    assert await store.open_near(KEY, HOUR) == ()
+    assert [case.id for case in await store.closed_near(KEY, HOUR)] == [closed.id]
 
     fresh = await store.open_case(_new_case((alerts[1].id,)), [], now=NOW)
-    newest = await store.newest_open_for_key(KEY)
-    assert newest is not None and newest.id == fresh.id
+    assert [case.id for case in await store.open_near(KEY, HOUR)] == [fresh.id]
+    assert [case.id for case in await store.closed_near(KEY, HOUR)] == [closed.id]
+
+
+async def test_only_what_was_active_in_the_window_is_near(
+    store: SqlIncidentStore, sessions
+) -> None:  # type: ignore[no-untyped-def]
+    """A case touches the window when one of them begins as the other ends, on either side."""
+    alerts = await _alerts(sessions, 2)
+    hour, moment = timedelta(hours=1), timedelta(microseconds=1)
+    early, late = [
+        await store.open_case(
+            replace(
+                _new_case((alert.id,)), window_start=T0 + begins, window_end=T0 + begins + hour
+            ),
+            [],
+            now=NOW,
+        )
+        for alert, begins in zip(alerts, (0 * hour, 3 * hour), strict=True)
+    ]
+
+    async def near(start: datetime, end: datetime) -> list[UUID]:
+        return [case.id for case in await store.open_near(KEY, Window(start, end))]
+
+    assert await near(T0 + hour, T0 + 3 * hour) == [late.id, early.id], "the latest first"
+    assert await near(T0 + hour + moment, T0 + 3 * hour) == [late.id]
+    assert await near(T0 + hour, T0 + 3 * hour - moment) == [early.id]
+    assert await near(T0 + hour + moment, T0 + 3 * hour - moment) == []
+    assert await store.open_near("src_ip=10.10.0.9", Window(T0, T0 + 9 * hour)) == ()
 
 
 async def test_a_closure_without_its_timestamp_is_refused_by_the_database(
@@ -479,9 +511,7 @@ async def test_correlation_still_says_the_same_thing_about_an_alert_once(
         summary="D-001 fired (again)",
         alert_id=alerts[0].id,
     )
-    linked = await store.extend(
-        record.id, [alerts[0].id], [repeat], window_end=record.window_end, now=NOW
-    )
+    linked = await store.extend(record.id, [alerts[0].id], [repeat], window=HOUR, now=NOW)
     assert linked == 0
     detail = await store.get(record.id)
     assert detail is not None
@@ -694,7 +724,7 @@ async def test_a_case_closed_under_correlation_absorbs_nothing(
             )
             for a in alerts[1:]
         ],
-        window_end=T0 + timedelta(hours=2),
+        window=HOUR,
         now=NOW + timedelta(minutes=1),
     )
     assert linked == 0

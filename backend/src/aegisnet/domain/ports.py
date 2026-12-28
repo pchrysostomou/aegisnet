@@ -41,6 +41,7 @@ from aegisnet.domain.enums import (
     TimelineEntryType,
     UserRole,
 )
+from aegisnet.domain.incidents import Window
 from aegisnet.domain.models import NormalizedEvent, Reject
 from aegisnet.domain.pagination import DEFAULT_LIMIT
 
@@ -751,15 +752,16 @@ class IncidentStore(Protocol):
         """Allocate a case number, create the case, link its alerts and write its story."""
         ...
 
-    async def newest_open_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        """The most recent case for this entity that is still open, or ``None``. A closed case
-        is never returned: it must not absorb new alerts (ADR-023)."""
+    async def open_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        """The cases for this entity that are still open and were active at some time in this
+        window, the latest first. A closed case is never among them: it must not absorb new
+        alerts (ADR-023)."""
         ...
 
-    async def newest_closed_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        """The most recent *closed* case for this entity, or ``None``. Never extended — a new
-        case is opened beside it and names it, so the judgement somebody already made stays
-        where they left it (ADR-023)."""
+    async def closed_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        """The *closed* ones, likewise. Never extended — a new case is opened beside them and
+        names the latest, so the judgement somebody already made stays where they left it
+        (ADR-023)."""
         ...
 
     async def extend(
@@ -768,7 +770,7 @@ class IncidentStore(Protocol):
         alert_ids: Sequence[UUID],
         entries: Sequence[NewTimelineEntry],
         *,
-        window_end: datetime,
+        window: Window,
         now: datetime,
         source: IncidentAlertSource = IncidentAlertSource.correlation_engine,
     ) -> int:

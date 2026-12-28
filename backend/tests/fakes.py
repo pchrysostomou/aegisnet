@@ -47,7 +47,13 @@ from aegisnet.domain.enums import (
     TimelineEntryType,
     UserRole,
 )
-from aegisnet.domain.incidents import case_number, describe_case, is_closed, severity_rose
+from aegisnet.domain.incidents import (
+    Window,
+    case_number,
+    describe_case,
+    is_closed,
+    severity_rose,
+)
 from aegisnet.domain.known_services import now_known, reported_again, service_of, services_of
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
@@ -934,21 +940,24 @@ class FakeIncidentStore:
         self._append(record.id, entries, now)
         return self.rows[record.id]
 
-    async def newest_open_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        candidates = [
-            row
-            for row in self.rows.values()
-            if row.correlation_key == correlation_key and not is_closed(row.status)
-        ]
-        return max(candidates, key=lambda r: (r.window_end, r.created_at), default=None)
+    async def open_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        return self._near(correlation_key, near, closed=False)
 
-    async def newest_closed_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        candidates = [
+    async def closed_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        return self._near(correlation_key, near, closed=True)
+
+    def _near(
+        self, correlation_key: str, near: Window, *, closed: bool
+    ) -> tuple[IncidentRecord, ...]:
+        rows = [
             row
             for row in self.rows.values()
-            if row.correlation_key == correlation_key and is_closed(row.status)
+            if row.correlation_key == correlation_key
+            and is_closed(row.status) is closed
+            and row.window_end >= near.start
+            and row.window_start <= near.end
         ]
-        return max(candidates, key=lambda r: (r.window_end, r.created_at), default=None)
+        return tuple(sorted(rows, key=lambda r: (r.window_end, r.created_at), reverse=True))
 
     async def extend(
         self,
@@ -956,7 +965,7 @@ class FakeIncidentStore:
         alert_ids: Sequence[UUID],
         entries: Sequence[NewTimelineEntry],
         *,
-        window_end: datetime,
+        window: Window,
         now: datetime,
         source: IncidentAlertSource = IncidentAlertSource.correlation_engine,
     ) -> int:
@@ -968,8 +977,12 @@ class FakeIncidentStore:
         linked = self._link(incident_id, alert_ids)
         self._append(incident_id, entries, now)
         if linked:
-            end = max(current.window_end, window_end)
-            self.rows[incident_id] = replace(current, window_end=end)
+            grown = Window(current.window_start, current.window_end).extended_to(
+                window.start, window.end
+            )
+            self.rows[incident_id] = replace(
+                current, window_start=grown.start, window_end=grown.end
+            )
             self._describe(incident_id, now)
         return linked
 

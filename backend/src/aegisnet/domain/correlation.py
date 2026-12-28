@@ -32,7 +32,7 @@ from aegisnet.domain.incidents import IncidentError, Severity, severity_of, titl
 # long enough to hold a scan, the auth attempts that follow it and the transfer after those,
 # and short enough that yesterday's noise does not join today's case. It is measured from the
 # end of what the group has so far, so a case grows while the activity continues and closes
-# when it stops.
+# when it stops. For an alert that arrives late it is measured from the case's beginning as well.
 DEFAULT_JOIN_GAP: Final = timedelta(hours=1)
 # A case cannot grow forever on the back of a slow drip: past this span the next alert starts
 # a new one, so an incident stays something a human can read in one sitting.

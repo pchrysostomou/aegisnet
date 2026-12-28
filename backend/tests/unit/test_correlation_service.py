@@ -21,6 +21,7 @@ from aegisnet.domain.enums import (
     IncidentStatus,
     TimelineEntryType,
 )
+from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import AlertRecord, NewIncident
 from aegisnet.services.correlation_service import (
     CorrelationRunError,
@@ -163,6 +164,45 @@ async def test_a_later_alert_joins_the_open_case_rather_than_opening_another() -
     assert case.window_end == late.last_seen
 
 
+async def test_a_case_begins_with_its_earliest_alert_even_when_that_one_comes_later() -> None:
+    """Seen live: a signature noticed a worm at once, and the scan that had begun thirteen seconds
+    earlier was known a minute later, when its connections were over."""
+    match = stored_alert("D-006", at=T0, severity=5)
+    correlation, incidents, alert_store = service([match])
+    await correlation.correlate(*WINDOW)
+
+    scan = stored_alert("D-001", at=T0 - timedelta(seconds=13))
+    alert_store.rows[scan.id] = scan
+    outcome = await correlation.correlate(*WINDOW)
+
+    assert (outcome.cases_opened, outcome.cases_extended) == (0, 1)
+    [case] = incidents.rows.values()
+    assert (case.window_start, case.window_end) == (scan.first_seen, match.last_seen)
+
+
+async def test_older_days_that_arrive_today_get_cases_of_their_own() -> None:
+    """The guide says that older days can be sent by hand. Each of them went into the open case of
+    today, however old it was, and the case said nothing about it."""
+    correlation, incidents, alert_store = service([stored_alert("D-001", at=T0)])
+    await correlation.correlate(*WINDOW)
+    [today] = incidents.rows.values()
+
+    opened = []
+    for days, minutes in ((5, 0), (4, 0), (4, 40)):
+        old = stored_alert("D-004", at=T0 - timedelta(days=days, minutes=minutes))
+        alert_store.rows[old.id] = old
+        outcome = await correlation.correlate(old.first_seen, old.last_seen)
+        opened.append(outcome.cases_opened)
+
+    assert opened == [1, 1, 0], "one for each day, and the second alert of a day finds its case"
+    assert incidents.rows[today.id] == today
+    assert sorted(case.window_start for case in incidents.rows.values()) == [
+        T0 - timedelta(days=5),
+        T0 - timedelta(days=4, minutes=40),
+        T0,
+    ]
+
+
 async def test_an_alert_that_is_still_going_keeps_its_case_current() -> None:
     """D-004 tells a relationship once a day and moves ``last_seen`` while it lasts. The case
     has to follow, or the next thing that happens to the host hours later would open a second
@@ -280,8 +320,10 @@ async def test_a_closed_case_is_never_extended_and_the_new_one_names_it() -> Non
     assert [o.superseded for o in outcome.outcomes] == [closed.case_number]
 
 
-async def test_a_closed_case_from_long_ago_is_not_named() -> None:
-    """Context, not noise: a case closed last month is not the predecessor of today."""
+@pytest.mark.parametrize("hours", [20, -20])
+async def test_a_closed_case_from_another_time_is_not_named(hours: int) -> None:
+    """Context, not noise: a case closed last month is not the predecessor of today, nor is
+    today's the predecessor of what arrives from last month."""
     correlation, incidents, alert_store = service([stored_alert("D-001", at=T0)])
     await correlation.correlate(*WINDOW)
     [closed] = incidents.rows.values()
@@ -289,9 +331,9 @@ async def test_a_closed_case_from_long_ago_is_not_named() -> None:
         closed, status=IncidentStatus.closed_benign, closed_at=NOW, closure_reason="known good"
     )
 
-    much_later = stored_alert("D-002", at=T0 + timedelta(hours=20))
-    alert_store.rows[much_later.id] = much_later
-    outcome = await correlation.correlate(*WINDOW)
+    far_away = stored_alert("D-002", at=T0 + timedelta(hours=hours))
+    alert_store.rows[far_away.id] = far_away
+    outcome = await correlation.correlate(T0 - timedelta(days=1), T0 + timedelta(days=1))
 
     assert outcome.cases_opened == 1
     assert [o.superseded for o in outcome.outcomes] == [None]
@@ -424,7 +466,7 @@ async def test_a_case_closed_between_the_read_and_the_write_absorbs_nothing() ->
         opened.id,
         [uuid4(), uuid4()],
         [],
-        window_end=T0 + timedelta(hours=3),
+        window=Window(T0, T0 + timedelta(hours=3)),
         now=NOW,
     )
     assert linked == 0

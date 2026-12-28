@@ -36,6 +36,7 @@ from aegisnet.domain.correlation import (
     group,
 )
 from aegisnet.domain.enums import AlertStatus, TimelineEntryType
+from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import (
     AlertFilter,
     AlertRecord,
@@ -192,13 +193,17 @@ class CorrelationService:
             return None
 
         now = self._clock()
-        existing = await self._incidents.newest_open_for_key(proposal.key)
-        if existing is not None and self._continues(existing, proposal):
+        window = Window(proposal.window_start, proposal.window_end)
+        # On both sides, because an alert can arrive late, and a file of last week today.
+        near = Window(window.start - self._join_gap, window.end + self._join_gap)
+        open_cases = await self._incidents.open_near(proposal.key, near)
+        existing = next((case for case in open_cases if _has_room(case, window)), None)
+        if existing is not None:
             linked = await self._incidents.extend(
                 existing.id,
                 [alert.id for alert in fresh],
                 [_alert_entry(alert) for alert in fresh],
-                window_end=proposal.window_end,
+                window=window,
                 now=now,
             )
             if not linked:
@@ -211,7 +216,7 @@ class CorrelationService:
                 created=False,
             )
 
-        superseded = await self._closed_predecessor(proposal)
+        superseded = next(iter(await self._incidents.closed_near(proposal.key, near)), None)
         entries = [_alert_entry(alert) for alert in fresh]
         if superseded is not None:
             entries.insert(0, _supersedes_entry(superseded, proposal.window_start))
@@ -238,36 +243,13 @@ class CorrelationService:
             superseded=None if superseded is None else superseded.case_number,
         )
 
-    def _continues(self, existing: IncidentRecord, proposal: Proposal) -> bool:
-        """Is this proposal the same story as the open case? Same entity, starting no later than
-        the join gap after the case's last activity, and the whole case still inside
-        ``MAX_INCIDENT_SPAN``.
 
-        That last clause was missing. `Proposal.joins` enforces the span when alerts are grouped
-        *within* one run — its docstring says "with the whole case still inside
-        MAX_INCIDENT_SPAN" — but extending a case already in the database went through here,
-        which only ever looked at the gap. A host alerting every few minutes for two days would
-        grow one case indefinitely, which is the failure the bound exists to prevent: a case
-        nobody can read, and a timeline whose beginning has nothing to do with its end.
-        """
-        if existing.correlation_key != proposal.key:  # pragma: no cover - the query filters
-            return False
-        if proposal.window_start - existing.window_end > self._join_gap:
-            return False
-        span = max(existing.window_end, proposal.window_end) - existing.window_start
-        return span <= MAX_INCIDENT_SPAN
-
-    async def _closed_predecessor(self, proposal: Proposal) -> IncidentRecord | None:
-        """The closed case this story would have continued into, if there is one.
-
-        Only a recent one counts: a case closed last month is not the predecessor of today's
-        activity on the same host, and saying so in the timeline would be noise rather than
-        context.
-        """
-        closed = await self._incidents.newest_closed_for_key(proposal.key)
-        if closed is None:
-            return None
-        return closed if proposal.window_start - closed.window_end <= self._join_gap else None
+def _has_room(case: IncidentRecord, window: Window) -> bool:
+    """Whether the whole case would still be inside ``MAX_INCIDENT_SPAN``, as ``Proposal.joins``
+    asks within one run. A host that alerts every few minutes for two days would otherwise grow
+    one case without an end, and nobody can read that."""
+    whole = Window(case.window_start, case.window_end).extended_to(window.start, window.end)
+    return whole.end - whole.start <= MAX_INCIDENT_SPAN
 
 
 def _alert_entry(alert: AlertFacts) -> NewTimelineEntry:

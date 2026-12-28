@@ -48,6 +48,7 @@ from aegisnet.domain.enums import (
 )
 from aegisnet.domain.incidents import (
     CLOSED_STATUSES,
+    Window,
     case_number,
     describe_case,
     is_closed,
@@ -168,30 +169,27 @@ class SqlIncidentStore:
             await session.refresh(row)
             return _incident(row)
 
-    async def newest_open_for_key(self, correlation_key: str) -> IncidentRecord | None:
+    async def open_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        return await self._near(correlation_key, near, Incident.status.notin_(_CLOSED))
+
+    async def closed_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        return await self._near(correlation_key, near, Incident.status.in_(_CLOSED))
+
+    async def _near(
+        self, correlation_key: str, near: Window, which: ColumnElement[bool]
+    ) -> tuple[IncidentRecord, ...]:
         statement = (
             select(Incident)
             .where(
                 Incident.correlation_key == correlation_key,
-                Incident.status.notin_(_CLOSED),
+                Incident.window_end >= near.start,
+                Incident.window_start <= near.end,
+                which,
             )
             .order_by(Incident.window_end.desc(), Incident.created_at.desc())
-            .limit(1)
         )
         async with self._sessions() as session:
-            row = (await session.execute(statement)).scalar_one_or_none()
-            return None if row is None else _incident(row)
-
-    async def newest_closed_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        statement = (
-            select(Incident)
-            .where(Incident.correlation_key == correlation_key, Incident.status.in_(_CLOSED))
-            .order_by(Incident.window_end.desc(), Incident.created_at.desc())
-            .limit(1)
-        )
-        async with self._sessions() as session:
-            row = (await session.execute(statement)).scalar_one_or_none()
-            return None if row is None else _incident(row)
+            return tuple(_incident(row) for row in (await session.execute(statement)).scalars())
 
     async def extend(
         self,
@@ -199,7 +197,7 @@ class SqlIncidentStore:
         alert_ids: Sequence[UUID],
         entries: Sequence[NewTimelineEntry],
         *,
-        window_end: datetime,
+        window: Window,
         now: datetime,
         source: IncidentAlertSource = IncidentAlertSource.correlation_engine,
     ) -> int:
@@ -223,7 +221,7 @@ class SqlIncidentStore:
             await self._append(session, incident_id, entries, now=now)
             if linked:
                 await self._describe(
-                    session, incident_id, case.correlation_key, now=now, window_end=window_end
+                    session, incident_id, case.correlation_key, now=now, window=window
                 )
             return linked
 
@@ -234,7 +232,7 @@ class SqlIncidentStore:
         correlation_key: str,
         *,
         now: datetime,
-        window_end: datetime | None = None,
+        window: Window | None = None,
     ) -> int:
         """Title, severity, rule count and machine from every alert the case holds; returns the
         severity."""
@@ -269,8 +267,9 @@ class SqlIncidentStore:
                 severity_rationale=described.severity.rationale(),
                 title=described.title,
                 primary_asset_id=Incident.primary_asset_id if machine is None else machine.id,
-                # A window grows and never shrinks. PostgreSQL's greatest() ignores a NULL.
-                window_end=func.greatest(Incident.window_end, window_end),
+                # It grows and never shrinks. PostgreSQL's least() and greatest() ignore a NULL.
+                window_start=func.least(Incident.window_start, window.start if window else None),
+                window_end=func.greatest(Incident.window_end, window.end if window else None),
                 distinct_rule_count=described.severity.distinct_rules,
                 updated_at=now,
             )

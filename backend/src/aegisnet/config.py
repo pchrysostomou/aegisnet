@@ -10,11 +10,18 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
-from ipaddress import ip_network
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, computed_field, field_validator, model_validator
+from pydantic import (
+    Field,
+    SecretStr,
+    ValidationInfo,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -168,6 +175,9 @@ class Settings(BaseSettings):
     # Addresses and networks this deployment's machines contact on a timer for good reason: a
     # push service, a vendor's update endpoint, a monitoring provider. D-004 passes over them.
     beacon_allowed_destinations: str = ""
+    # Networks of this deployment whose addresses are public: a rented server's own address, the
+    # IPv6 prefix of a house. They count as inside, as the private ranges do without being named.
+    home_networks: str = ""
 
     # ---- the investigation brief (TB-3, TB-4; ADR-029, ADR-030)
     # Off unless somebody turns it on. This is the only feature that sends anything outside
@@ -217,21 +227,20 @@ class Settings(BaseSettings):
             raise ValueError("SWEEP_CADENCE_MINUTES must divide 60")
         return value
 
-    @field_validator("beacon_allowed_destinations")
+    @field_validator("beacon_allowed_destinations", "home_networks")
     @classmethod
-    def _allowed_destinations_are_networks(cls, value: str) -> str:
+    def _lists_of_networks(cls, value: str, info: ValidationInfo) -> str:
         """Refused at startup rather than ignored: an entry with a typo would leave the alerts
-        the operator meant to settle, and one as wide as 0.0.0.0/0 would switch the rule off
+        the operator meant to settle, and one as wide as 0.0.0.0/0 would switch rules off
         without saying so, which is what a rule's own ``enabled`` flag is for."""
+        name = str(info.field_name).upper()
         for entry in _listed(value):
             try:
                 network = ip_network(entry, strict=False)
             except ValueError as error:
-                raise ValueError(
-                    f"BEACON_ALLOWED_DESTINATIONS: {entry!r} is not an address or a network"
-                ) from error
+                raise ValueError(f"{name}: {entry!r} is not an address or a network") from error
             if network.prefixlen < (8 if network.version == 4 else 16):
-                raise ValueError(f"BEACON_ALLOWED_DESTINATIONS: {entry} is too wide")
+                raise ValueError(f"{name}: {entry} is too wide")
         return value
 
     @field_validator("brief_source_domains")
@@ -307,6 +316,10 @@ class Settings(BaseSettings):
     @property
     def allowed_beacon_networks(self) -> tuple[str, ...]:
         return tuple(_listed(self.beacon_allowed_destinations))
+
+    @property
+    def own_networks(self) -> tuple[IPv4Network | IPv6Network, ...]:
+        return tuple(ip_network(entry, strict=False) for entry in _listed(self.home_networks))
 
     @property
     def brief_sources(self) -> tuple[str, ...]:

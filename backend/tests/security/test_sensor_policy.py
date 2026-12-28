@@ -4,6 +4,7 @@ and no more. The sender itself is tested in tests/unit/test_send_events.py."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 import yaml
@@ -56,10 +57,11 @@ def test_the_guide_s_trial_is_known_malware_to_d_006_and_to_nobody_else() -> Non
     [trial] = [line for line in SIGNATURES if TRIAL in line]
 
     assert f"\nnslookup {TRIAL}\n" in guide()
-    assert trial.startswith("alert dns any any -> any any ") and f'content:"{TRIAL}"' in trial
+    assert trial.startswith("alert dns $HOME_NET any -> any any ") and f'content:"{TRIAL}"' in trial
     assert "classtype:trojan-activity;" in trial, "which Suricata writes as the category below"
     assert THREATS["a network trojan was detected"] == "malware"
     assert "not malware" in trial, "whoever opens the case reads that it was a trial"
+    assert "`HOME_NET`" in guide(), "and what to do when it is silent about a computer"
     assert not any(pattern in trial.lower() for pattern in AuthBurstParams().signature_patterns)
 
 
@@ -169,8 +171,44 @@ def test_a_day_without_a_connection_costs_no_signature() -> None:
 
     assert "--fail" in command.split()
     assert unit >= {"Type=oneshot", "NoNewPrivileges=yes", "ProtectHome=yes"}
-    assert unit >= {"ProtectSystem=strict", "ReadWritePaths=/var/lib/suricata"}
+    assert unit >= {"ProtectSystem=strict", "ReadWritePaths=/etc/suricata /var/lib/suricata"}
     assert timer >= {"OnCalendar=daily", "Persistent=yes", "WantedBy=timers.target"}
+
+
+def test_the_sensor_learns_every_day_which_addresses_are_the_network_s_own() -> None:
+    """Nearly every signature about malware asks for ``$HOME_NET``, and Ubuntu fills it with private
+    IPv4 ranges only. The daily job must read it again even when no signature is new, and its own
+    failure must not cost the signatures of the day."""
+    [installed] = re.findall(r"^sudo install -m 755 tools/home_networks.py (\S+)$", guide(), re.M)
+    [written] = re.findall(r"^sudo aegisnet-home-networks (--write \S+)", guide(), re.M)
+    unit = settings("aegisnet-signatures.service")
+    [fetch] = [line for line in unit if line.startswith("ExecStart=")]
+
+    assert (SENSOR.parents[1] / "tools" / "home_networks.py").is_file()
+    assert f"ExecStartPre=-{installed} {written}" in unit
+    assert "--no-reload" in fetch.split(), "once a day is enough: it takes a minute of a core"
+    assert "ExecStartPost=/usr/bin/systemctl try-reload-or-restart suricata" in unit
+
+
+def test_a_newer_version_leaves_alone_what_the_owner_of_the_sensor_wrote() -> None:
+    """The commands that set a sensor up empty the file with the token, and put the project's
+    ``disable.conf`` over the one in which somebody wrote down the signatures that were wrong."""
+    [update] = [
+        block for block in re.findall(r"```bash\n(.+?)```", guide(), re.S) if "git pull" in block
+    ]
+    placed = re.findall(r"^ *sudo (?:cp|install -m 755) (.+) \S+$", update, re.M)
+    files = {
+        path.relative_to(REPO_ROOT)
+        for names in placed
+        for name in names.split()
+        for path in REPO_ROOT.glob(name)
+    }
+    tools = {Path("tools/home_networks.py"), Path("tools/send_events.py")}
+
+    assert "sender.env" not in update
+    assert files == tools | {
+        path.relative_to(REPO_ROOT) for path in SENSOR.iterdir() if path.name != "disable.conf"
+    }
 
 
 def test_the_guide_uses_every_file_that_is_there_for_a_sensor() -> None:

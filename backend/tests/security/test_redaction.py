@@ -13,6 +13,7 @@ anything can cross it.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_network
 
 import pytest
 
@@ -180,6 +181,9 @@ def test_a_token_says_which_side_of_the_perimeter_it_is_on() -> None:
     assert names.token("198.51.100.4").startswith("ext-")
     assert names.token("evil.example.test").startswith("domain-")
     assert names.token(SUBJECT) == "asset-A"
+    ours = Pseudonymizer(subject=SUBJECT, home=(ip_network("198.51.100.0/28"),))
+    assert ours.token("198.51.100.4") == "int-1", "an address that the operator says is theirs"
+    assert ours.token("198.51.100.99") == "ext-1"
 
 
 def test_a_destination_with_a_port_is_named_by_its_address() -> None:

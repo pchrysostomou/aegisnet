@@ -3,7 +3,9 @@ report, and never in what a brief is written from (ADR-049)."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_network
 from uuid import UUID
 
 import pytest
@@ -13,6 +15,7 @@ from aegisnet.domain.assets import AssetSpec
 from aegisnet.domain.enums import AlertAssetRole, EntityType, NameSource
 from aegisnet.domain.ports import FirstContact, NameSeen, NewAlert, Service, SignatureName
 from aegisnet.domain.reports import escape
+from aegisnet.services.brief_service import BriefService
 from aegisnet.services.correlation_service import CorrelationService
 from tests.fakes import FakeWiring
 
@@ -131,6 +134,24 @@ async def test_no_name_is_in_what_a_brief_is_written_from(wiring: FakeWiring, ca
     assert "D-004" in sent
     for private in ("kitchen", "plug", "cloud.example", "evil.test", PLUG, CLOUD):
         assert private not in sent
+
+
+async def test_a_brief_is_told_which_public_addresses_are_the_operators_own(
+    wiring: FakeWiring, case: UUID
+) -> None:
+    detail = await wiring.incident_store.get(case)
+    assert detail is not None
+    briefs = wiring.briefs
+    assert re.search(r'"destination":"ext-\d:443"', briefs._packet(detail)[0].serialise())
+    ours = BriefService(
+        briefs._incidents,
+        briefs._briefs,
+        briefs._client,
+        samples_dir=briefs._samples,
+        home_networks=(ip_network(f"{CLOUD}/32"),),
+    )
+    sent = ours._packet(detail)[0].serialise()
+    assert re.search(r'"destination":"int-\d:443"', sent) and CLOUD not in sent
 
 
 async def test_known_malware_is_called_by_its_name(

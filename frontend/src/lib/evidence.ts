@@ -338,7 +338,7 @@ function knownMalware(f: Fields): Evidence {
       ...row("Matches", matches, plain, { needed: atLeast(f.number("threshold_matches")) }),
       ...row("Different signatures", signatures, plain),
       ...samples("Signature numbers", f.list("signature_ids")),
-      ...row("Different destinations", f.number("distinct_targets"), plain),
+      ...row("Addresses at the other end", f.number("distinct_targets"), plain),
       ...samples("Some of them", f.endpoints("sample_targets")),
     ],
   };

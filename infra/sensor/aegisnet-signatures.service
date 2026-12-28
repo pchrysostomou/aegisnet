@@ -7,13 +7,17 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# The provider may have given the house another IPv6 prefix. The signatures come even if this fails.
+ExecStartPre=-/usr/local/bin/aegisnet-home-networks --write /etc/suricata/suricata.yaml
 # Without --fail, a day without a connection can end with no signature of Emerging Threats left at all.
-ExecStart=/usr/bin/suricata-update --quiet --fail
+ExecStart=/usr/bin/suricata-update --quiet --fail --no-reload
+# Suricata reads both again, also on a day without new signatures, and goes on listening meanwhile.
+ExecStartPost=/usr/bin/systemctl try-reload-or-restart suricata
 
-# It runs as root, because Suricata's files belong to root. It writes to that one directory.
+# It runs as root, because Suricata's files belong to root. It writes to those two directories.
 NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/suricata
+ReadWritePaths=/etc/suricata /var/lib/suricata

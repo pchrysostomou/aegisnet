@@ -216,8 +216,11 @@ class Services:
             self.assets,
             baselines=baseline_store,
             detectors=detectors_from_settings(settings),
+            home_networks=settings.own_networks,
         )
-        self.baselines = BaselineService(asset_store, events_store, baseline_store)
+        self.baselines = BaselineService(
+            asset_store, events_store, baseline_store, home_networks=settings.own_networks
+        )
         self.incidents = SqlIncidentStore(sessions)
         self.correlation = CorrelationService(self.incidents, SqlAlertStore(sessions))
         brief_store = SqlBriefStore(sessions)
@@ -240,6 +243,7 @@ class Services:
                 budget=RedisDailyBudget(self._cache, settings.brief_daily_budget),
             ),
             samples_dir=settings.samples_dir,
+            home_networks=settings.own_networks,
         )
         users = SqlUserStore(sessions)
         self.auth = AuthService(
@@ -488,7 +492,7 @@ def build_parser() -> argparse.ArgumentParser:
     brief.add_argument("reference", help=_CASE_REFERENCE_HELP)
 
     export = commands.add_parser(
-        "export", help="write one case out as Markdown, the same bytes every time"
+        "export", help="write one case out as Markdown, the same bytes for the same records"
     )
     export.add_argument("reference", help=_CASE_REFERENCE_HELP)
 
@@ -1117,16 +1121,10 @@ def cmd_recompute_baselines(settings: Settings, args: argparse.Namespace) -> int
         _emit({"queued": True, "message_id": message_id, "window_days": args.window_days})
         return EXIT_OK
 
-    async def action(services: Services) -> object:
-        service = BaselineService(
-            services.baselines._assets,
-            services.baselines._history,
-            services.baselines._baselines,
-            window_days=args.window_days,
-        )
-        return await service.recompute(until=args.until)
-
-    _emit(_run(settings, action))
+    run = _run(
+        settings, lambda s: s.baselines.recompute(until=args.until, window_days=args.window_days)
+    )
+    _emit(run)
     return EXIT_OK
 
 

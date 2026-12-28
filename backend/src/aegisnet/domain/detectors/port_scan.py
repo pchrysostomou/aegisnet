@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Final
 
 from aegisnet.domain.assets import IPAddress
-from aegisnet.domain.detectors.addresses import is_internal
+from aegisnet.domain.detectors.addresses import Networks, is_internal
 from aegisnet.domain.detectors.flows import is_unanswered, joined_half_way
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
@@ -108,14 +108,14 @@ class _Scan:
         return max((len(ports) for ports in self.ports_by_host.values()), default=0)
 
 
-def _scan(targets: dict[tuple[str, int], list[EventRow]]) -> _Scan:
+def _scan(targets: dict[tuple[str, int], list[EventRow]], home: Networks) -> _Scan:
     """Inside the network every target counts, because few machines have a reason to visit
     many of their neighbours. Outside it only a target that never answered does: reaching
     servers that answer is what browsing is."""
     counted = {
         target: events
         for target, events in targets.items()
-        if all(is_unanswered(event) for event in events) or is_internal(target[0])
+        if all(is_unanswered(event) for event in events) or is_internal(target[0], home)
     }
     hosts_by_port: dict[int, set[str]] = {}
     ports_by_host: dict[str, set[int]] = {}
@@ -197,7 +197,7 @@ class PortScanDetector:
             targets = per_source[source]
             if len(targets) < min(params.distinct_ports, params.distinct_hosts):
                 continue
-            scan = _scan(targets)
+            scan = _scan(targets, window.home)
             flows, ports, hosts = len(scan.events), scan.ports, scan.hosts
             if flows < params.min_flows:
                 continue

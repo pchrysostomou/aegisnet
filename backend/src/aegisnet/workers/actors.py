@@ -204,6 +204,7 @@ async def run_sweep(window_start: datetime, window_end: datetime) -> None:
             AssetService(SqlAssetStore(sessions)),
             baselines=SqlBaselineStore(sessions),
             detectors=detectors_from_settings(settings),
+            home_networks=settings.own_networks,
         )
         outcome = await service.sweep(window_start, window_end)
         logger.info(
@@ -241,6 +242,7 @@ async def run_baselines(window_days: int) -> None:
             SqlEventReadStore(sessions),
             SqlBaselineStore(sessions),
             window_days=window_days,
+            home_networks=settings.own_networks,
         )
         run = await service.recompute()
         logger.info(

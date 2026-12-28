@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from ipaddress import ip_address
 from typing import Final
 
-from aegisnet.domain.detectors.addresses import is_internal
+from aegisnet.domain.detectors.addresses import Networks, is_internal
 
 # `asset-A` for the entity a case is about, so a brief can talk about "the asset" without a
 # number that looks like an index into something.
@@ -53,11 +53,11 @@ def _is_address(value: str) -> bool:
     return True
 
 
-def label_for(value: str) -> str:
+def label_for(value: str, home: Networks = ()) -> str:
     """The *kind* of label a value deserves, before a number is attached."""
     if not _is_address(value):
         return "domain"
-    return "int" if is_internal(value) else "ext"
+    return "int" if is_internal(value, home) else "ext"
 
 
 @dataclass
@@ -65,6 +65,7 @@ class Pseudonymizer:
     """One case's mapping. Not thread-safe and not meant to be: a packet is built in one go."""
 
     subject: str | None = None
+    home: Networks = ()
     _forward: dict[str, str] = field(default_factory=dict)
     _counts: dict[str, int] = field(default_factory=dict)
 
@@ -79,7 +80,7 @@ class Pseudonymizer:
             # Not an error: a very noisy case still deserves a brief, and the alternative is
             # to leak by falling back to the real value.
             return "other"
-        kind = label_for(value)
+        kind = label_for(value, self.home)
         self._counts[kind] = self._counts.get(kind, 0) + 1
         token = f"{kind}-{self._counts[kind]}"
         self._forward[value] = token

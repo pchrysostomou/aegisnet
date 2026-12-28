@@ -25,6 +25,7 @@ from typing import Any, Final
 from uuid import UUID
 
 from aegisnet.config import Settings
+from aegisnet.domain.assets import IPNetwork
 from aegisnet.domain.detectors import (
     MAX_WINDOW,
     MAX_WINDOW_EVENTS,
@@ -162,6 +163,7 @@ class DetectionService:
         *,
         baselines: BaselineStore | None = None,
         detectors: Sequence[Detector] | None = None,
+        home_networks: Sequence[IPNetwork] = (),
         clock: Callable[[], datetime] = utc_now,
         max_events: int = MAX_WINDOW_EVENTS,
     ) -> None:
@@ -172,6 +174,7 @@ class DetectionService:
         self._events = events
         self._assets = assets
         self._detectors = tuple(detectors) if detectors is not None else default_detectors()
+        self._home = tuple(home_networks)
         self._clock = clock
         self._max_events = max_events
 
@@ -306,6 +309,7 @@ class DetectionService:
                 bucket_end,
                 _slice(events, times, bucket_start, bucket_end),
                 baselines=baselines,
+                home=self._home,
             )
             if not window.events:
                 continue

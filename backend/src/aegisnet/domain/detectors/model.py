@@ -12,6 +12,7 @@ from ipaddress import IPv4Address, IPv6Address, ip_address
 from typing import Any, Final, Protocol
 from uuid import UUID
 
+from aegisnet.domain.detectors.addresses import Networks
 from aegisnet.domain.enums import EntityType, SampleRole
 
 __all__ = [
@@ -40,9 +41,9 @@ from aegisnet.domain.ports import EventRow
 MAX_WINDOW: Final = timedelta(hours=24)
 """The largest span a detector is ever handed; longer sweeps are split by the caller."""
 MAX_WINDOW_EVENTS: Final = 200_000
+"""Event cap per window (delivery plan M2: DoS via pathological windows)."""
 RULE_DISABLED: Final = "rule disabled"
 """Why a run was skipped when that is what the operator wanted."""
-"""Event cap per window (delivery plan M2: DoS via pathological windows)."""
 MAX_EVIDENCE_KEYS: Final = 32
 MAX_EVIDENCE_ITEMS: Final = 50
 MAX_EVIDENCE_CHARS: Final = 128
@@ -107,13 +108,15 @@ class EventWindow:
     data's own clock: a forged timestamp can move an event between windows but can never
     widen one (T-1.7). ``baselines`` maps an address to its asset's precomputed statistics
     for the rules that compare against history (D-005); it is empty unless the sweep
-    loaded any.
+    loaded any. ``home`` names the public networks that are the operator's own, and count as
+    inside like the private ranges.
     """
 
     start: datetime
     end: datetime
     events: tuple[EventRow, ...]
     baselines: Mapping[str, Baseline] = field(default_factory=dict)
+    home: Networks = ()
 
     def __post_init__(self) -> None:
         _aware(self.start, "window start")

@@ -984,11 +984,16 @@ class BaselineStore(Protocol):
 
 class OutboundHistoryStore(Protocol):
     async def hourly_outbound_bytes(
-        self, networks: Sequence[IPNetwork], start: datetime, end: datetime
+        self,
+        networks: Sequence[IPNetwork],
+        start: datetime,
+        end: datetime,
+        *,
+        home: Sequence[IPNetwork] = (),
     ) -> tuple[tuple[datetime, int], ...]:
         """``(hour, bytes_toserver)`` per hour for flows whose source lies in any of
-        ``networks`` and whose destination is not internal, oldest first; hours with no
-        such flow are omitted."""
+        ``networks`` and whose destination is neither internal nor in one of the operator's own
+        public networks (``home``), oldest first; hours with no such flow are omitted."""
         ...
 
 

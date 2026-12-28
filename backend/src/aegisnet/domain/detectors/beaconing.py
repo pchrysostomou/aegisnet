@@ -20,7 +20,7 @@ from itertools import pairwise
 from statistics import median
 from typing import Final, Literal
 
-from aegisnet.domain.detectors.addresses import is_internal
+from aegisnet.domain.detectors.addresses import Networks, is_internal
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
     DetectionError,
@@ -254,14 +254,14 @@ class BeaconingDetector:
             mitre_hint=self.mitre_hint,
         )
 
-    def _excluded(self, event: EventRow) -> bool:
+    def _excluded(self, event: EventRow, home: Networks) -> bool:
         params = self.params
         assert event.dest_ip is not None
         if event.dest_port in params.allowed_ports:
             return True
         if event.app_proto and event.app_proto.lower() in params.allowed_app_protos:
             return True
-        if not params.include_internal and is_internal(str(event.dest_ip)):
+        if not params.include_internal and is_internal(event.dest_ip, home):
             return True
         return any(event.dest_ip in network for network in self._allowed_networks)
 
@@ -273,7 +273,7 @@ class BeaconingDetector:
                 continue
             if event.src_ip is None or event.dest_ip is None or event.dest_port is None:
                 continue
-            if self._excluded(event):
+            if self._excluded(event, window.home):
                 continue
             key = f"{event.dest_ip}:{event.dest_port}"
             by_destination = per_source.setdefault(str(event.src_ip), {})

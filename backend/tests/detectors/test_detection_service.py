@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from aegisnet.domain.assets import AssetSpec
+from aegisnet.domain.assets import AssetSpec, IPNetwork
 from aegisnet.domain.detectors import (
     BeaconingDetector,
     DetectionResult,
@@ -71,7 +71,12 @@ class BrokenDetector:
 
 
 class Harness:
-    def __init__(self, detectors: list[Any] | None = None, max_events: int = 200_000) -> None:
+    def __init__(
+        self,
+        detectors: list[Any] | None = None,
+        max_events: int = 200_000,
+        home_networks: tuple[IPNetwork, ...] = (),
+    ) -> None:
         detectors = [PortScanDetector()] if detectors is None else detectors
         self.clock = Clock()
         self.rules = FakeRuleStore()
@@ -87,6 +92,7 @@ class Harness:
             self.events,
             self.assets,
             detectors=detectors,
+            home_networks=home_networks,
             clock=self.clock,
             max_events=max_events,
         )
@@ -346,6 +352,21 @@ async def test_the_operators_known_destinations_reach_the_beaconing_rule() -> No
     await h.service.sweep(WINDOW_START, WINDOW_START + timedelta(hours=1))
     [alert] = h.alerts.rows.values()
     assert alert.evidence["destination"] == "203.0.113.7:443"
+
+
+async def test_the_operators_own_networks_reach_every_rule() -> None:
+    settings = make_settings(home_networks="2001:db8:1::/64")
+    seen: list[EventWindow] = []
+
+    class Looks(BrokenDetector):
+        def run(self, window: EventWindow) -> list[DetectionResult]:
+            seen.append(window)
+            return []
+
+    h = Harness([Looks()], home_networks=settings.own_networks)
+    h.scan(1)
+    await h.service.sweep(SWEEP_START, SWEEP_END)
+    assert seen and all(window.home == settings.own_networks for window in seen)
 
 
 HOUR = WINDOW_START, WINDOW_START + timedelta(hours=1)

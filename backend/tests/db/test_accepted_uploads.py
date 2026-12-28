@@ -39,7 +39,7 @@ WHOLE = BatchCounts(received=12, stored=11, duplicate=0, rejected=1)
 SENSOR = BatchProvenance(SourceType.suricata_eve, "sensor", IngestMethod.api_ndjson)
 END_WHOEVER_WAITS = """
     SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
-    WHERE usename = current_user AND wait_event_type = 'Lock'
+    WHERE datname = current_database() AND usename = current_user AND wait_event_type = 'Lock'
 """
 
 

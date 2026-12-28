@@ -30,5 +30,6 @@ alert ssh any any -> any any (msg:"AEGISNET password guess or login, SSH"; flow:
 
 # A trial that harms nobody. No machine has this name, because nobody can register one that ends in
 # `.test`. Looking it up opens a case of D-006, which shows that everything between the network and
-# the queue works.
-alert dns any any -> any any (msg:"AEGISNET trial of D-006, not malware"; dns.query; content:"known-malware.aegisnet.test"; nocase; classtype:trojan-activity; sid:9200008; rev:1;)
+# the queue works. It asks for $HOME_NET because nearly every signature about malware does: they
+# would be as silent as this one about a computer whose address is missing there.
+alert dns $HOME_NET any -> any any (msg:"AEGISNET trial of D-006, not malware"; dns.query; content:"known-malware.aegisnet.test"; nocase; classtype:trojan-activity; sid:9200008; rev:1;)

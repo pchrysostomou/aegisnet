@@ -154,9 +154,12 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
             asset_service,
             baselines=baseline_store,
             detectors=detectors_from_settings(settings),
+            home_networks=settings.own_networks,
         ),
         enqueue_sweep=enqueue_sweep,
-        baselines=BaselineService(asset_store, events_store, baseline_store),
+        baselines=BaselineService(
+            asset_store, events_store, baseline_store, home_networks=settings.own_networks
+        ),
         enqueue_baselines=enqueue_baselines,
         incidents=IncidentService(incident_store),
         known_services=KnownServices(SqlKnownServiceStore(sessions)),
@@ -179,6 +182,7 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
                 budget=RedisDailyBudget(cache, settings.brief_daily_budget),
             ),
             samples_dir=settings.samples_dir,
+            home_networks=settings.own_networks,
         ),
         sensors=SensorService(
             SqlSensorStore(sessions), cadence=timedelta(minutes=settings.sweep_cadence_minutes)

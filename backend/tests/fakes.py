@@ -398,7 +398,12 @@ class FakeEventStore:
         return tuple(rows[:max_events]), len(rows) > max_events
 
     async def hourly_outbound_bytes(
-        self, networks: Sequence[IPNetwork], start: datetime, end: datetime
+        self,
+        networks: Sequence[IPNetwork],
+        start: datetime,
+        end: datetime,
+        *,
+        home: Sequence[IPNetwork] = (),
     ) -> tuple[tuple[datetime, int], ...]:
         totals: dict[datetime, int] = {}
         for r in self.rows.values():
@@ -406,7 +411,7 @@ class FakeEventStore:
                 continue
             if not (start <= r.event_time < end) or not r.bytes_toserver:
                 continue
-            if is_internal(str(r.dest_ip)) or not any(r.src_ip in n for n in networks):
+            if is_internal(r.dest_ip, home) or not any(r.src_ip in n for n in networks):
                 continue
             hour = r.event_time.replace(minute=0, second=0, microsecond=0)
             totals[hour] = totals.get(hour, 0) + r.bytes_toserver

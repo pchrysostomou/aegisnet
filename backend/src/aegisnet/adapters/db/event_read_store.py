@@ -198,13 +198,19 @@ class SqlEventReadStore(EventReadStore):
         return tuple(_row(row, None, recorded=True) for row in rows[:max_events]), truncated
 
     async def hourly_outbound_bytes(
-        self, networks: Sequence[IPNetwork], start: datetime, end: datetime
+        self,
+        networks: Sequence[IPNetwork],
+        start: datetime,
+        end: datetime,
+        *,
+        home: Sequence[IPNetwork] = (),
     ) -> tuple[tuple[datetime, int], ...]:
         """The history D-005's baselines are built from (``OutboundHistoryStore``)."""
         if not networks:
             return ()
         hour = func.date_trunc("hour", Event.event_time).label("hour")
-        internal = or_(*[Event.dest_ip.op("<<=")(cast(str(n), CIDR)) for n in INTERNAL_NETWORKS])
+        ours = (*INTERNAL_NETWORKS, *home)
+        internal = or_(*[Event.dest_ip.op("<<=")(cast(str(n), CIDR)) for n in ours])
         inside = or_(*[Event.src_ip.op("<<=")(cast(str(n), CIDR)) for n in networks])
         statement = (
             select(hour, func.coalesce(func.sum(Event.bytes_toserver), 0))

@@ -1,4 +1,4 @@
-"""ORM models for the whole schema: the M1 baseline through the known services of 0009.
+"""ORM models for the whole schema.
 
 These mirror ``docs/data-model.md``. They are the *description* of the schema that the
 application code uses; the schema itself is created only by the Alembic revisions, never

@@ -200,7 +200,9 @@ describe("known malware", () => {
       "matched “ET MALWARE Ransomware Locky CnC Beacon”, " +
         "a signature for malware’s command and control, 3 times within one hour",
     );
-    expect(table).toMatchObject({ Matches: "3 | at least 1", "Signature numbers": "2022952" });
+    expect(table).toMatchObject({
+      Matches: "3 | at least 1", "Signature numbers": "2022952", "Addresses at the other end": "1",
+    });
     expect(note).toContain("name server");
   });
 

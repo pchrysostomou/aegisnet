@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ipaddress import ip_network
+
 import pytest
 from pydantic import ValidationError
 
@@ -99,17 +101,29 @@ def test_beacon_destinations_are_split_trimmed_and_empty_by_default() -> None:
     assert make_settings(beacon_allowed_destinations="2001:db8::/32").allowed_beacon_networks
 
 
+def test_the_operators_own_networks_are_split_and_empty_by_default() -> None:
+    assert make_settings().own_networks == ()
+    settings = make_settings(home_networks=" 203.0.113.5 ,2001:db8:1::50/64, ,")
+    assert settings.own_networks == (ip_network("203.0.113.5/32"), ip_network("2001:db8:1::/64"))
+
+
+@pytest.mark.parametrize("setting", ["beacon_allowed_destinations", "home_networks"])
 @pytest.mark.parametrize(
     ("value", "message"),
     [
-        ("198.51.100.0/24,push.example.test", "not an address or a network"),
-        ("0.0.0.0/0", "too wide"),
-        ("::/0", "too wide"),
+        ("198.51.100.0/24,push.example.test", "'push.example.test' is not an address or a network"),
+        ("0.0.0.0/0", "0.0.0.0/0 is too wide"),
+        ("198.0.0.0/7", "198.0.0.0/7 is too wide"),
+        ("::/0", "::/0 is too wide"),
+        ("2000::/15", "2000::/15 is too wide"),
     ],
 )
-def test_a_beacon_destination_that_cannot_be_meant_is_refused(value: str, message: str) -> None:
-    with pytest.raises(ValidationError, match=message):
-        make_settings(beacon_allowed_destinations=value)
+def test_a_network_that_cannot_be_meant_is_refused_by_name(
+    setting: str, value: str, message: str
+) -> None:
+    with pytest.raises(ValidationError, match=f"{setting.upper()}: {message}"):
+        make_settings(**{setting: value})
+    assert make_settings(**{setting: "198.0.0.0/8,2001::/16"})
 
 
 def test_the_sites_a_brief_may_link_to_are_a_short_list_of_curated_ones() -> None:

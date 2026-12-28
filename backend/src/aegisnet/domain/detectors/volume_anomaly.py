@@ -65,7 +65,7 @@ def _outbound_by_source(window: EventWindow) -> dict[str, _Tally]:
         if event.src_ip is None or event.dest_ip is None or not event.bytes_toserver:
             continue
         source = str(event.src_ip)
-        if source not in window.baselines or is_internal(str(event.dest_ip)):
+        if source not in window.baselines or is_internal(event.dest_ip, window.home):
             continue
         tally = per_source.setdefault(source, _Tally())
         tally.events.append(event)

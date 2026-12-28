@@ -3,9 +3,11 @@ reads, the job end to end, and D-005 firing through the sweep once a baseline ex
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_network
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
@@ -108,9 +110,16 @@ async def test_upsert_replaces_by_asset_metric_and_window(sessions) -> None:  # 
     assert len(await store.list(metric=BaselineMetric.dns_queries_per_hour)) == 0
 
 
-async def test_hourly_outbound_bytes_groups_external_traffic_per_hour(sessions) -> None:  # type: ignore[no-untyped-def]
+async def test_hourly_outbound_bytes_groups_external_traffic_per_hour(  # type: ignore[no-untyped-def]
+    sessions, tmp_path: Path
+) -> None:
     assert await _ingest(sessions, EXFIL) == 40
     assert await _ingest(sessions, BACKUP) == 30  # same hour, same asset, adds 650 MiB
+    flow = json.loads(EXFIL.read_bytes().splitlines()[0])
+    neighbours = [{**flow, "flow_id": n, "dest_ip": f"10.10.0.{n}"} for n in (5, 6)]
+    inside = tmp_path / "inside.ndjson"
+    inside.write_text("".join(f"{json.dumps(record)}\n" for record in neighbours))
+    assert await _ingest(sessions, inside) == 2, "a copy to another machine in the house"
     store = SqlEventReadStore(sessions)
     rows = await store.hourly_outbound_bytes(
         [ip_network("10.10.0.31/32")],
@@ -125,6 +134,11 @@ async def test_hourly_outbound_bytes_groups_external_traffic_per_hour(sessions) 
         )
         == ()
     )
+    whole = ([ip_network("10.10.0.31/32")], WINDOW_START, WINDOW_START + timedelta(hours=1))
+    [(_, elsewhere)] = await store.hourly_outbound_bytes(*whole, home=[ip_network("2001::/16")])
+    assert elsewhere == total
+    ours = [ip_network("2001:db8::/32"), ip_network("198.51.100.0/24")]
+    assert await store.hourly_outbound_bytes(*whole, home=ours) == ()
     assert (
         await store.hourly_outbound_bytes([], WINDOW_START, WINDOW_START + timedelta(hours=1)) == ()
     )

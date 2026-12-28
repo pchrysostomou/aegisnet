@@ -22,7 +22,7 @@ Three rules shape the whole of it:
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,7 @@ from aegisnet.adapters.perplexity import (
     PerplexityClient,
     packet_hash,
 )
+from aegisnet.domain.assets import IPNetwork
 from aegisnet.domain.briefs import InvestigationBrief, admit
 from aegisnet.domain.enums import BriefSource, BriefStatus, TimelineEntryType
 from aegisnet.domain.ports import (
@@ -88,12 +89,14 @@ class BriefService:
         client: PerplexityClient,
         *,
         samples_dir: Path,
+        home_networks: Sequence[IPNetwork] = (),
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self._incidents = incidents
         self._briefs = briefs
         self._client = client
         self._samples = samples_dir
+        self._home = tuple(home_networks)
         self._clock = clock
 
     async def list(self, incident_id: UUID) -> tuple[BriefRecord, ...]:
@@ -180,6 +183,7 @@ class BriefService:
             timeline_summaries=[
                 entry.summary for entry in detail.timeline if entry.entry_type not in BOOKKEEPING
             ],
+            home=self._home,
         )
 
     async def _sample_for(self, incident_id: UUID) -> InvestigationBrief | None:

@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
+from ipaddress import ip_network
 from random import Random
 from uuid import uuid4
 
@@ -82,6 +83,9 @@ def test_helpers() -> None:
         "203.0.113.9"
     )  # documentation ranges count as external
     assert not is_internal("8.8.8.8")
+    ours = (ip_network("203.0.113.0/28"), ip_network("2001:db8:1::/64"))
+    assert is_internal("203.0.113.9", ours) and is_internal("2001:db8:1::50", ours)
+    assert not is_internal("203.0.113.99", ours) and is_internal("10.0.0.1", ours)
 
 
 def test_params_are_bounded_and_normalised() -> None:
@@ -137,6 +141,10 @@ def test_internal_destinations_allowed_ports_protocols_and_networks_are_excluded
     assert listed.run(_window(_beacon(60, 30))) == []
     inclusive = BeaconingDetector(BeaconingParams(include_internal=True))
     assert len(inclusive.run(_window(_beacon(30, 60, dst="10.10.0.60", dport=9100)))) == 1
+    shelf = _window(_beacon(30, 60, src="2001:db8:1::41", dst="2001:db8:1::60", dport=445))
+    assert len(detector.run(shelf)) == 1
+    own = replace(shelf, home=(ip_network("2001:db8:1::/64"),))
+    assert detector.run(own) == [], "a disk in the house, over the public address it has there"
 
 
 def test_a_beat_of_two_connections_is_one_check_in_to_a_silent_server() -> None:

@@ -117,9 +117,23 @@ def test_the_signatures_of_the_day_leave_the_project_s_own_in_place() -> None:
     assert update["reload-command"].endswith(" suricata"), "it goes on listening while it reads"
     assert copied.split() == [
         "infra/sensor/aegisnet.rules",
-        "infra/sensor/disable.conf",
+        "infra/sensor/*.conf",
         "infra/sensor/update.yaml",
     ]
+
+
+def test_no_signature_of_somebody_else_makes_the_sensor_act() -> None:
+    """``reject`` sends packets to both ends of a connection even when Suricata only listens.
+    suricata-update gives every signature to ``re.sub`` with the two texts of such a line. On Ubuntu
+    24.04 it made alerts of ``reject`` and ``drop``. The three others are here for a newer version:
+    that one does not know them and leaves their signatures out."""
+    [line] = [line for line in settings("modify.conf") if line and not line.startswith("#")]
+    whom, pattern, becomes = re.fullmatch(r'(\S+) "(.+)" "(.+)"', line).groups()  # type: ignore[union-attr]
+
+    assert whom == "re:.", "every one"
+    for action in ("reject", "rejectsrc", "rejectdst", "rejectboth", "drop", "alert"):
+        signature = ' tcp any any -> any any (msg:"please reject this drop"; sid:1;)'
+        assert re.sub(pattern, becomes, action + signature) == "alert" + signature
 
 
 def test_only_what_no_rule_reads_is_switched_off() -> None:

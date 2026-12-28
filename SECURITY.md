@@ -291,8 +291,8 @@ before a run, and §9 records what the first run found.
 
 ## A sensor on a network of your own
 
-The [guide](docs/live-sensor.md) has you install Suricata from your distribution. What this repository adds on that
-machine reads one log and talks to one address:
+The [guide](docs/live-sensor.md) has you install Suricata from your distribution. Two things run beside it. One reads
+its log and talks to AegisNet, and one fetches signatures:
 
 - `tools/send_events.py` runs as a systemd service under a user that exists only while it runs, with no
   capability. The one thing that it may write is its place in the log. It ignores proxies, does not follow
@@ -302,7 +302,13 @@ machine reads one log and talks to one address:
 - AegisNet's port stays on `127.0.0.1`. A sensor on another machine reaches it through SSH, with a key that the
   guide restricts to that one port: it opens no shell, no file and no other port. That takes a line in front of
   the key and a setting of the SSH server, because OpenSSH has no option on a key for Unix sockets.
-- `infra/sensor/aegisnet.rules` raises alerts. It has no action that touches traffic.
+- `aegisnet-signatures.service` asks Emerging Threats for their free signatures once a day, over HTTPS. The request
+  tells them the versions of the system, of Python and of Suricata, and nothing about your network. It runs as root,
+  because Suricata's files belong to root, and may write to one directory.
+- **Those signatures are somebody else's**, and AegisNet takes them at their word (R-6). A wrong one accuses a machine,
+  and a missing one is silence. None can do more than that: `infra/sensor/modify.conf` turns every action that touches
+  traffic into an alert, and Suricata by itself runs no script of a signature and writes no file for one outside its
+  own directory. The project's own, in `infra/sensor/aegisnet.rules`, only raise alerts.
 
 ## What is not there
 

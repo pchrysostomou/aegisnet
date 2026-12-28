@@ -45,7 +45,7 @@ pytestmark = pytest.mark.unit
 CORPUS = REPO_ROOT / "samples" / "synthetic" / "benign-baseline-01.ndjson"
 DOC = REPO_ROOT / "docs" / "evaluation.md"
 BUCKET = datetime(2026, 9, 1, 10, tzinfo=UTC)
-VERSIONS = {"D-001": 2, "D-002": 2, "D-003": 1, "D-004": 2, "D-005": 1, "D-006": 1}
+VERSIONS = {"D-001": 2, "D-002": 2, "D-003": 2, "D-004": 2, "D-005": 1, "D-006": 1}
 SCANNER = Entity(EntityType.src_ip, "10.10.0.99")
 OTHER = Entity(EntityType.src_ip, "10.10.0.5")
 

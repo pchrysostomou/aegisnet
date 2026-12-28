@@ -31,7 +31,7 @@ sudo apt install suricata
 ip -br link                              # the name of the card to listen on, for example eth0
 sudo nano /etc/suricata/suricata.yaml    # put that name in the first "interface:" under "af-packet:"
 sudo sed -i 's/copytruncate/daily\n\tcreate/' /etc/logrotate.d/suricata    # begin a new file every day
-sudo cp infra/sensor/aegisnet.rules infra/sensor/disable.conf infra/sensor/update.yaml /etc/suricata/
+sudo cp infra/sensor/aegisnet.rules infra/sensor/*.conf infra/sensor/update.yaml /etc/suricata/
 sudo suricata-update                     # fetches the signatures, which takes a minute
 sudo systemctl restart suricata
 sudo cp infra/sensor/aegisnet-signatures.* /etc/systemd/system/
@@ -43,7 +43,8 @@ Everything else in Suricata's configuration can stay as it came. Four of AegisNe
 the connections themselves. The other two need signatures:
 
 - **D-006, known malware,** lives on the free ones of [Emerging Threats](https://community.emergingthreats.net),
-  which change every day. They recognise a trojan by what it says and by the names it looks up.
+  which change every day. They recognise a trojan by what it says and by the names it looks up. The sensor never
+  acts on one: whatever a signature asks for, `modify.conf` leaves an alert of it.
 - **D-002, failed logins,** needs [`aegisnet.rules`](../infra/sensor/aegisnet.rules). It covers SSH, FTP, Telnet,
   and web pages that ask for the password in the browser's own window. A page with a form of its own is not covered,
   and nothing inside HTTPS is.

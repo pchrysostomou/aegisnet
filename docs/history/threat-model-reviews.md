@@ -177,7 +177,7 @@ review and nowhere else. The current answer is §6 of the threat model, which th
 - Findings from external analysis were folded in during the first API work ([evidence log](status-log.md#evidence)): an upload's
   bytes no longer influence any file name, and the bootstrap script creates `.env` with mode 0600 in one call.
 
-## 2026-12-26 and 2026-12-27, for v2.2.0
+## 2026-12-26 to 2026-12-28, for v2.2.0
 
 - **2026-12-26, two-step sign-in and password resets** (ADR-040). Six routes under `/api/v1/account` and
   the second step of the login. Five of the seven need the caller's own session; the two that cannot
@@ -217,3 +217,19 @@ review and nowhere else. The current answer is §6 of the threat model, which th
   only, and says now that a sensor is believed altogether. No new route, no new egress of AegisNet itself
   and no new rendered field. D-001 and D-002 read three more values out of the stored record, through a
   constant query (T-1.2), and take a value of any other shape for none.
+- **2026-12-28, signatures that somebody else writes** (ADR-046). The guide has the sensor fetch the free signatures
+  of Emerging Threats once a day. AegisNet itself contacts nobody new; the sensor does. **T-1.12** is new, and **R-6**
+  says that a signature is believed as well. Trying it on Ubuntu 24.04 found two things. A day without a connection
+  left 7 of 53,434 signatures, so the service keeps the old ones when it cannot fetch new ones. And a signature may ask
+  Suricata to cut a connection, which it does even while it only listens. None of the free ones asks for that, and a
+  line in `modify.conf` makes an alert of any that ever does. A script in a signature, and a file outside Suricata's own
+  directory, were refused there without any setting of ours.
+- **2026-12-28, services that are expected** (ADR-048). One route to read the list and one to take a service off it, and
+  one more field in the closure of a case. **T-2.9** is new: somebody could make the system quiet about an attacker.
+- **2026-12-28, what an address is called** (ADR-049). Two routes answer with more fields: the names that a device
+  looked up or was told, and the text of a signature. All of it was chosen by strangers, so it is shown as text, with
+  every character that does not show written out, and never reaches a model (T-1.3, T-3.1). Both are read by constant
+  queries (T-1.2) that give up after two seconds.
+- **2026-12-28, how a sensor is doing** (ADR-050). A sensor may report on itself and on no other, which is all that its
+  role gained (T-1.11). Everybody who may read the queue may read the reports. A sensor that lies about itself is
+  believed (R-6). A token can be renewed under its name, on the command line only, and the old one ends at that moment.

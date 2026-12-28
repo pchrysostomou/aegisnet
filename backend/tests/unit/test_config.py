@@ -129,6 +129,8 @@ def test_the_operators_own_networks_are_split_and_empty_by_default() -> None:
         ("203.0.113.5/24", "203.0.113.5/24 .+ write 203.0.113.5 or 203.0.113.0/24"),
         ("2001:db8:1::50/64", "2001:db8:1::50/64 .+ write 2001:db8:1::50 or 2001:db8:1::/64"),
         ("::ffff:203.0.113.5", "::ffff:203.0.113.5 .+ write 203.0.113.5"),
+        ("::ffff:203.0.113.0/120", "::ffff:203.0.113.0/120 .+ write 203.0.113.0/24"),
+        ("::ffff:203.0.113.5/64", "::ffff:203.0.113.5/64 is too wide"),
     ],
 )
 def test_a_network_that_cannot_be_meant_is_refused_by_name(

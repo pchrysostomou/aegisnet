@@ -243,11 +243,14 @@ class Settings(BaseSettings):
                 network = ip_network(entry, strict=False)
             except ValueError as error:
                 raise ValueError(f"{name}: {entry!r} is not an address or a network") from error
+            address = ip_address(entry.partition("/")[0])
+            in_ipv4 = address.ipv4_mapped if address.version == 6 else None
+            if in_ipv4:
+                network = ip_network(f"{in_ipv4}/{max(0, network.prefixlen - 96)}", strict=False)
             if network.prefixlen < (8 if network.version == 4 else 16):
                 raise ValueError(f"{name}: {entry} is too wide")
-            address = ip_address(entry.partition("/")[0])
-            if address.version == 6 and address.ipv4_mapped:
-                raise ValueError(f"{name}: {entry} belongs to IPv4: write {address.ipv4_mapped}")
+            if in_ipv4:
+                raise ValueError(f"{name}: {entry} belongs to IPv4: write {network}")
             if address != network.network_address:
                 raise ValueError(
                     f"{name}: {entry} may mean one address or a whole network: "

@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
+import { LoadError } from "@/components/load-error";
 import { Pager } from "@/components/pager";
 import { Timestamp } from "@/components/timestamp";
-import { ApiError } from "@/lib/api/client";
 import { listAssets } from "@/lib/api/inventory";
 import { assetEnvironments } from "@/lib/api/schemas";
 import { signInAgainIfEnded } from "@/lib/session-ended";
@@ -29,11 +29,11 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
     return (
       <main>
         <h2>Assets</h2>
-        <p className="error" role="alert">
-          {error instanceof ApiError && error.isForbidden
-            ? "This account may not read the asset inventory."
-            : "The inventory could not be loaded."}
-        </p>
+        <LoadError
+          error={error}
+          what="The inventory"
+          forbidden="This account may not read the asset inventory."
+        />
       </main>
     );
   }

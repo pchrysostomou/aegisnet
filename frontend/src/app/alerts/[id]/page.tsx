@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { AddressNames, AlertEvidence } from "@/components/alert-evidence";
 import { SeverityBadge } from "@/components/badges";
+import { LoadError } from "@/components/load-error";
 import { SensorObservations } from "@/components/sensor-observations";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
@@ -26,7 +27,12 @@ export default async function AlertPage({ params }: Readonly<{ params: Promise<{
   } catch (error) {
     signInAgainIfEnded(error, `/alerts/${id}`);
     if (error instanceof ApiError && (error.isNotFound || error.status === 422)) notFound();
-    throw error;
+    return (
+      <main>
+        <h2>Alert</h2>
+        <LoadError error={error} what="This alert" forbidden="This account may not read alerts." />
+      </main>
+    );
   }
   const { rule_id: ruleId, known_service: known } = alert;
   const rule = rules.find((each) => each.rule_id === ruleId);

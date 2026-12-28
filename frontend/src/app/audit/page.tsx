@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { LoadError } from "@/components/load-error";
 import { Pager } from "@/components/pager";
 import { Timestamp } from "@/components/timestamp";
-import { ApiError } from "@/lib/api/client";
 import { listAudit } from "@/lib/api/inventory";
 import { auditResults } from "@/lib/api/schemas";
 import { currentUserOrNull } from "@/lib/session";
@@ -41,11 +41,11 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     return (
       <main>
         <h2>Audit</h2>
-        <p className="error" role="alert">
-          {error instanceof ApiError && error.isForbidden
-            ? "Only an administrator may read the audit trail."
-            : "The audit trail could not be loaded."}
-        </p>
+        <LoadError
+          error={error}
+          what="The audit trail"
+          forbidden="Only an administrator may read the audit trail."
+        />
       </main>
     );
   }

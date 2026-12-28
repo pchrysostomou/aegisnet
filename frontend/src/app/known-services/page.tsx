@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { LoadError } from "@/components/load-error";
 import { Pager } from "@/components/pager";
 import { Timestamp } from "@/components/timestamp";
 import { listKnownServices } from "@/lib/api/inventory";
@@ -26,7 +27,7 @@ export default async function KnownServicesPage({ searchParams }: { searchParams
     return (
       <main>
         <h2>Known services</h2>
-        <p className="error" role="alert">The list could not be loaded.</p>
+        <LoadError error={error} what="The list" forbidden="This account may not read incidents." />
       </main>
     );
   }

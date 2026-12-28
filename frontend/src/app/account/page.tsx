@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { LoadError } from "@/components/load-error";
 import { Timestamp } from "@/components/timestamp";
 import { getMfaStatus } from "@/lib/api/account";
 import { signInAgainIfEnded } from "@/lib/session-ended";
@@ -23,9 +24,7 @@ export default async function AccountPage() {
     return (
       <main>
         <h2>Your account</h2>
-        <p className="error" role="alert">
-          Your account settings could not be loaded. The API may be unavailable.
-        </p>
+        <LoadError error={error} what="Your account" />
       </main>
     );
   }

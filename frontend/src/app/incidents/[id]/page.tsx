@@ -6,6 +6,7 @@ import { SeverityBadge, StatusBadge } from "@/components/badges";
 import { CaseAlerts } from "@/components/case-alerts";
 import { CaseTitle } from "@/components/case-title";
 import { BriefPanel } from "@/components/brief-panel";
+import { LoadError } from "@/components/load-error";
 import { SafeMarkdown } from "@/components/safe-markdown";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
@@ -56,16 +57,12 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
   } catch (error) {
     signInAgainIfEnded(error, `/incidents/${id}`);
     if (error instanceof ApiError && (error.isNotFound || error.status === 422)) notFound();
-    if (error instanceof ApiError && error.isForbidden) {
-      return (
-        <main>
-          <p className="error" role="alert">
-            This account may not read incidents.
-          </p>
-        </main>
-      );
-    }
-    throw error;
+    return (
+      <main>
+        <h2>Case</h2>
+        <LoadError error={error} what="This case" forbidden="This account may not read incidents." />
+      </main>
+    );
   }
 
   const user = await currentUserOrNull();

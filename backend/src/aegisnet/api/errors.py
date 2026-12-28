@@ -59,7 +59,7 @@ from aegisnet.domain.enums import AuditResult
 from aegisnet.domain.incidents import IllegalTransitionError, NoteBodyError
 from aegisnet.domain.pagination import InvalidCursorError
 from aegisnet.logging import correlation_id_var, get_logger
-from aegisnet.services.brief_service import BriefIncidentNotFoundError
+from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefsOffError
 from aegisnet.services.detection_service import AlertNotFoundError, SweepError
 from aegisnet.services.event_read_service import EventNotFoundError, EventQueryError
 from aegisnet.services.incident_service import IncidentNotFoundError
@@ -417,6 +417,7 @@ def register_error_handlers(app: FastAPI) -> None:
         NetworkOverlapError,
         IllegalTransitionError,
         MfaStateError,
+        BriefsOffError,
     ):
         app.add_exception_handler(conflict, conflict_handler)
     for unavailable in (UnsafeDatasetPathError, ChecksumMismatchError, InvalidRegistryError):

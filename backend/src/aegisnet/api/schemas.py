@@ -706,12 +706,18 @@ class IncidentDetailOut(IncidentOut):
     allowed_transitions: list[IncidentStatus]
     """Where this case may go next, read from the same table the server enforces. It crosses
     the wire so a client never has to keep its own copy of the workflow and drift from it."""
+    brief_offer: BriefSource | None
+    """Where a brief about this case would come from if somebody asked now; null when nobody can
+    be asked, and then an ask is refused."""
 
     @classmethod
-    def from_detail(cls, detail: IncidentDetail) -> IncidentDetailOut:
+    def from_detail(
+        cls, detail: IncidentDetail, *, brief_offer: BriefSource | None
+    ) -> IncidentDetailOut:
         base = IncidentOut.from_record(detail.incident).model_dump()
         return cls(
             **base,
+            brief_offer=brief_offer,
             alerts=[AlertOut.from_record(a) for a in detail.alerts],
             timeline=[TimelineEntryOut.from_record(e) for e in detail.timeline],
             timeline_truncated=detail.timeline_truncated,

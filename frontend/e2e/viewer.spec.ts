@@ -50,8 +50,8 @@ test("a viewer reads a brief and cannot ask for one", async ({ page }) => {
   await page.goto("/incidents");
   await page.getByRole("link", { name: /AEG-/ }).first().click();
   await expect(page.getByRole("heading", { level: 3, name: "Investigation brief" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Ask for a brief|Ask again/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Generate/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^(Ask|Store)/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Generate|Store)/ })).toHaveCount(0);
 });
 
 test("a viewer may export the case, because the document holds nothing new to them", async ({

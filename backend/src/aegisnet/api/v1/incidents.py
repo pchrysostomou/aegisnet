@@ -51,6 +51,12 @@ def _actor(principal: Principal) -> UUID | None:
     return principal.id if principal.kind is PrincipalKind.user else None
 
 
+async def _detail(svc: AppServices, incident_id: UUID) -> IncidentDetailOut:
+    return IncidentDetailOut.from_detail(
+        await svc.incidents.get(incident_id), brief_offer=await svc.briefs.offer(incident_id)
+    )
+
+
 @router.get(
     "",
     response_model=IncidentPage,
@@ -88,7 +94,7 @@ async def list_incidents(
 async def get_incident(
     incident_id: UUID, svc: Annotated[AppServices, Depends(services)]
 ) -> IncidentDetailOut:
-    return IncidentDetailOut.from_detail(await svc.incidents.get(incident_id))
+    return await _detail(svc, incident_id)
 
 
 @router.get(
@@ -177,7 +183,7 @@ async def change_status(
         actor_ip=client_ip(request),
         correlation_id=correlation_id(),
     )
-    return IncidentDetailOut.from_detail(await svc.incidents.get(incident_id))
+    return await _detail(svc, incident_id)
 
 
 @router.post(

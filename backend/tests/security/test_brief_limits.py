@@ -5,10 +5,10 @@ whole deployment, so it is not a limit on anybody in particular: one analyst cou
 day, and a loop on one case could spend it in a minute. `THREAT_MODEL.md` said per-user and
 per-incident limits existed. They did not, and the §6 coverage matrix is what said so out loud.
 
-Nothing here reaches the network. The feature is off and the wiring has no key, so every ask is
-served the committed offline sample — which is the point: an ask that costs no money still
-writes an append-only brief row and a timeline line, and a loop that writes rows nobody can
-delete is the same denial of service as a loop that spends.
+Nothing here reaches the network. The feature is off, the wiring has no key and the cases come from
+a dataset, so every ask is served the committed offline sample — which is the point: an ask that
+costs no money still writes an append-only brief row and a timeline line, and a loop that writes
+rows nobody can delete is the same denial of service as a loop that spends.
 """
 
 from __future__ import annotations
@@ -90,6 +90,7 @@ async def _case(wiring: FakeWiring, host: str) -> UUID:
         ],
         now=T0 + timedelta(minutes=20),
     )
+    wiring.incident_store.from_datasets.add(incident.id)
     return incident.id
 
 

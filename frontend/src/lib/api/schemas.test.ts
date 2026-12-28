@@ -53,6 +53,7 @@ describe("the incident contract", () => {
       timeline: [],
       timeline_truncated: false,
       allowed_transitions: ["triaging", "investigating"],
+      brief_offer: null,
     });
     expect(detail.allowed_transitions).toEqual(["triaging", "investigating"]);
     expect(detail.timeline_truncated).toBe(false);

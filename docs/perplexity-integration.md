@@ -107,10 +107,12 @@ GET  /api/v1/incidents/{id}/briefs/{n}  # viewer; one version
 The routes are in [`docs/api-milestone-5.md`](api-milestone-5.md). Briefs are stored append-only
 and versioned: asking again writes v2 rather than replacing v1 (ADR-031).
 
-**With the feature off** — the state of a fresh checkout — the same call answers `201` with the
-committed sample in [`samples/briefs/`](../samples/briefs), stored under
-`source: offline_fixture`. Nothing leaves the machine, and nothing in the answer pretends a model
-wrote it. A *real* failure is never replaced by the sample: `http_503` is recorded as `http_503`.
+**With the feature off** — the state of a fresh checkout — the same call answers `409` and stores
+nothing. On a case of the demonstration, or of any other registered dataset, it answers `201` with the
+committed sample in [`samples/briefs/`](../samples/briefs), stored under `source: offline_fixture`. Nothing
+leaves the machine, and nothing in the answer pretends a model wrote it. The sample never stands on a case
+of your own network (ADR-047), and never in the place of a *real* failure: `http_503` is recorded as
+`http_503`.
 
 ## When it fails
 
@@ -122,8 +124,7 @@ friends · a transport error (recorded by *type*, because an httpx exception car
 request carries the key) · `malformed_json` · `no_content` · `malformed_brief` when the model answers in
 prose · `response_too_large` · `schema_rejected` · `safety_rejected`.
 
-With the feature off or without a key the sample is served instead; `disabled` and `unconfigured` are stored
-as failures only when that file is missing or cannot be read.
+With the feature off or without a key there is no call that could fail, and no failed brief.
 
 ## Cost and caching
 

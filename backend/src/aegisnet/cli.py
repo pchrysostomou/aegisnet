@@ -124,7 +124,12 @@ from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
 from aegisnet.services.baseline_service import BaselineService
-from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefService, audited
+from aegisnet.services.brief_service import (
+    BriefIncidentNotFoundError,
+    BriefService,
+    BriefsOffError,
+    audited,
+)
 from aegisnet.services.correlation_service import (
     CorrelationService,
     summarise,
@@ -920,7 +925,7 @@ def cmd_brief(settings: Settings, reference: str) -> int:
 
     A failure is a stored brief, not an error, so this exits 0 for a `failed` one too: the
     operator asked, something answered, and the record says what. Exit 1 is reserved for "there
-    is no such case".
+    is no such case" and "briefs are switched off", which store nothing.
     """
 
     async def action(services: Services) -> object:
@@ -1262,6 +1267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # case-number lookup, so it comes back as one of these rather than as `None`. Without
         # them here the operator gets a traceback where every other command prints an envelope.
         BriefIncidentNotFoundError,
+        BriefsOffError,
         ReportIncidentNotFoundError,
         db_engine.DatabaseUnreachableError,
     ) as error:

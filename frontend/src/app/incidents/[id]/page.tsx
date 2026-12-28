@@ -171,7 +171,9 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
         <h3 id="brief-heading">Investigation brief</h3>
         {/* A viewer reads a brief; only an analyst may ask for one (ADR-031). */}
         <BriefPanel briefs={briefs} />
-        {mayWrite ? <BriefForm id={incident.id} existing={briefs.length} /> : null}
+        {mayWrite ? (
+          <BriefForm id={incident.id} existing={briefs.length} offer={incident.brief_offer} />
+        ) : null}
       </section>
 
       <section aria-labelledby="notes-heading">

@@ -82,6 +82,7 @@ async def case(wiring: FakeWiring) -> UUID:
         ],
         now=T0 + timedelta(minutes=20),
     )
+    wiring.incident_store.from_datasets.add(incident.id)
     return incident.id
 
 

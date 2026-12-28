@@ -9,9 +9,11 @@ described by its newest alerts alone.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import pytest
 from sqlalchemy import text
@@ -20,19 +22,30 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from aegisnet.adapters.db import detection_store
 from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlRuleStore
 from aegisnet.adapters.db.incident_store import SqlIncidentStore
+from aegisnet.adapters.db.ingest_store import SqlIngestStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.domain.correlation import MAX_INCIDENT_SPAN
-from aegisnet.domain.enums import EntityType, IncidentStatus, TimelineEntryType
+from aegisnet.domain.enums import (
+    EntityType,
+    IncidentStatus,
+    IngestMethod,
+    SampleRole,
+    SourceType,
+    TimelineEntryType,
+)
 from aegisnet.domain.ports import (
     AlertFilter,
     AlertRecord,
+    BatchProvenance,
     IncidentFilter,
     IncidentRecord,
     NewAlert,
     NewTimelineEntry,
 )
 from aegisnet.services.correlation_service import CorrelationService
+from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from aegisnet.workers import actors
+from tests.conftest import make_settings
 from tests.db.conftest import somebody_waits
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
@@ -47,6 +60,8 @@ RULES = ("D-001", "D-002", "D-004", "D-005")
 async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
     async with migrator_engine.begin() as connection:
         for table in ("incident_timeline", "incident_alerts", "incidents", "alerts"):
+            await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
+        for table in ("events", "ingest_batches"):
             await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
     yield
 
@@ -488,3 +503,54 @@ async def test_a_confirmed_beacon_that_goes_on_after_its_case_closed_is_told_aga
     assert await alerts.create_many([still_there], NOW) == 1
     keys = [alert.dedup_key for alert in await _stored(sessions)]
     assert len(set(keys)) == 3 and sum(key.count(":after=") for key in keys) == 3
+
+
+# ---------------------------------------------------------------- whose network a case is about
+
+
+async def _event(sessions, line: dict[str, object], *, dataset: str | None = None) -> UUID:  # type: ignore[no-untyped-def]
+    """The id of this record once it is imported, from a registered dataset or from a sensor."""
+    method = IngestMethod.registry_import if dataset else IngestMethod.api_ndjson
+    provenance = BatchProvenance(SourceType.suricata_eve, "test", method, dataset_id=dataset)
+    ingest = IngestService(SqlIngestStore(sessions), limits_from_settings(make_settings()))
+    summary = await ingest.ingest([json.dumps(line)], provenance)
+    assert summary.counts.stored == 1
+    async with sessions() as session:
+        which = text("SELECT id FROM events WHERE batch_id = :batch")
+        event_id: UUID = (await session.execute(which, {"batch": summary.batch_id})).scalar_one()
+        return event_id
+
+
+def _connection(port: int, to: str = "203.0.113.55") -> dict[str, object]:
+    at = T0.isoformat()
+    ends = {"src_ip": HOST, "src_port": port, "dest_ip": to, "dest_port": 443, "proto": "TCP"}
+    return {"timestamp": at, "event_type": "flow", "flow": {"start": at}} | ends
+
+
+async def test_a_case_is_a_demonstration_only_if_all_its_evidence_is(sessions) -> None:  # type: ignore[no-untyped-def]
+    """The sample brief may stand on such a case, and on no other (ADR-031)."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    sample = await _event(sessions, _connection(50_001), dataset="aegisnet-demo")
+    real = await _event(sessions, _connection(50_002))
+    role = SampleRole.first
+    await alerts.create_many([replace(_alert("D-004", 0), samples=((sample, role),))], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case] = await _cases(sessions)
+    assert await incidents.is_from_datasets(case.id) is True
+
+    await alerts.create_many([replace(_alert("D-001", 5), samples=((real, role),))], NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [grown] = await _cases(sessions)
+    assert grown.id == case.id and grown.distinct_rule_count == 2
+    assert await incidents.is_from_datasets(case.id) is False
+
+
+async def test_a_case_without_an_event_on_record_is_nobodys_demonstration(sessions) -> None:  # type: ignore[no-untyped-def]
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    await alerts.create_many([_alert("D-004", 0)], NOW)
+    await CorrelationService(incidents, alerts, clock=lambda: NOW).correlate(
+        T0, T0 + timedelta(hours=1)
+    )
+    [case] = await _cases(sessions)
+    assert await incidents.is_from_datasets(case.id) is False

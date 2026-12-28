@@ -716,6 +716,12 @@ class IncidentStore(Protocol):
         self, case_number: str, *, timeline_limit: int = DETAIL_TIMELINE_LIMIT
     ) -> IncidentDetail | None: ...
 
+    async def is_from_datasets(self, incident_id: UUID) -> bool:
+        """Whether every event kept as evidence in this case came in with a registered dataset,
+        so that the case is a demonstration or a measurement and nobody's own network. A case
+        without a single event on record is not called one."""
+        ...
+
 
 # ---------------------------------------------------------------- briefs (M5, ADR-031)
 

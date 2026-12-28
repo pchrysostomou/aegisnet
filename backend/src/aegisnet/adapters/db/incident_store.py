@@ -26,11 +26,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aegisnet.adapters.db.detection_store import alert_record, hold_alerts
 from aegisnet.adapters.db.models import (
     Alert,
+    AlertEvent,
     DetectionRule,
+    Event,
     Incident,
     IncidentAlert,
     IncidentNote,
     IncidentTimelineEntry,
+    IngestBatch,
 )
 from aegisnet.domain.correlation import MAX_INCIDENT_SPAN
 from aegisnet.domain.enums import (
@@ -499,6 +502,19 @@ class SqlIncidentStore:
                 )
             ).scalar_one_or_none()
             return None if row is None else await self._detail(session, row, timeline_limit)
+
+    async def is_from_datasets(self, incident_id: UUID) -> bool:
+        evidence = (
+            select(func.bool_and(IngestBatch.dataset_id.is_not(None)))
+            .select_from(IncidentAlert)
+            .join(AlertEvent, AlertEvent.alert_id == IncidentAlert.alert_id)
+            .join(Event, Event.id == AlertEvent.event_id)
+            .join(IngestBatch, IngestBatch.id == Event.batch_id)
+            .where(IncidentAlert.incident_id == incident_id)
+        )
+        async with self._sessions() as session:
+            # NULL, which is no answer, when the case has no event on record.
+            return bool((await session.execute(evidence)).scalar_one())
 
     # ------------------------------------------------------------------ internals
 

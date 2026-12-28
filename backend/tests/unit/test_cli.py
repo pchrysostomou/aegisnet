@@ -250,13 +250,14 @@ def test_export_of_a_uuid_that_is_not_a_case_prints_an_envelope_not_a_traceback(
     back as an exception — which `main` has to know about, or the operator gets a stack trace
     where every other command prints `{"error": ...}`. `brief` had the same hole."""
     from aegisnet import cli
-    from aegisnet.services.brief_service import BriefIncidentNotFoundError
+    from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefsOffError
     from aegisnet.services.report_service import ReportIncidentNotFoundError
 
     missing = "00000000-0000-0000-0000-000000000000"
     for command, error in (
         ("export", ReportIncidentNotFoundError(missing)),
         ("brief", BriefIncidentNotFoundError(missing)),
+        ("brief", BriefsOffError()),
     ):
 
         def raise_it(_settings: object, _action: object, err: Exception = error) -> None:
@@ -266,4 +267,4 @@ def test_export_of_a_uuid_that_is_not_a_case_prints_an_envelope_not_a_traceback(
         monkeypatch.setattr(cli, "get_settings", make_settings)
         monkeypatch.setattr(cli, "configure_logging", lambda **_kwargs: None)
         assert cli.main([command, missing]) == EXIT_FAILED, command
-        assert json.loads(capsys.readouterr().out) == {"error": missing}, command
+        assert json.loads(capsys.readouterr().out) == {"error": str(error)}, command

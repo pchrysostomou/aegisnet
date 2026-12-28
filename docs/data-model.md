@@ -283,7 +283,7 @@ was down at 03:10" is a row and not a gap.
 | `incident_id` | uuid → `incidents` ON DELETE CASCADE | |
 | `version` | int ≥ 1 | UNIQUE with `incident_id`; given out in the transaction that writes, so a race loses rather than overwrites |
 | `status` | enum(`complete`,`failed`) | an answer that the schema or the safety filter refused is `failed`, with the reason |
-| `source` | enum(`perplexity`,`offline_fixture`) | the second is the committed sample, served while the feature is off and never shown as a model's words |
+| `source` | enum(`perplexity`,`offline_fixture`) | the second is the committed sample, stored only on cases of a registered dataset while the feature is off, and never shown as a model's words |
 | `packet_hash` | text | sha256 of exactly what was sent, or would have been: the key of the cache, and the record of what left |
 | `packet_truncated` | bool | the packet did not hold the whole case |
 | `model` | text NULL | null unless a model answered |

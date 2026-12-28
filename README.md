@@ -116,7 +116,7 @@ D-005 compares a machine with its own past, so it stays silent until the machine
 |---|---|
 | list the cases, or read one | `make incidents` · `make incident REF=AEG-2026-0001` |
 | export a case | `make export REF=AEG-2026-0001 > case.md` |
-| ask for a brief | `make brief REF=AEG-2026-0001`, which shows a sample unless briefs are [turned on](docs/perplexity-integration.md#turning-it-on) |
+| ask for a brief | `make brief REF=AEG-2026-0001`, once briefs are [turned on](docs/perplexity-integration.md#turning-it-on); until then the demonstration's cases get a sample |
 | run the rules over an interval | `make run-detectors FROM=2026-09-05T09:00:00Z TO=2026-09-05T16:00:00Z MODE=async` |
 | create an account | `make create-user EMAIL=… ROLE=viewer`, or `analyst`, or `admin` |
 | give it another role, or close it | `make change-user EMAIL=… ROLE=analyst` · `make change-user EMAIL=… ACTIVE=no` |

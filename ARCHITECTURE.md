@@ -275,7 +275,9 @@ flowchart TB
     limits -->|no| r429["429"]
     limits -->|yes| packet["<b>Packet</b><br/>only fields that were named one by one,<br/>with tokens in place of addresses and names"]
     packet --> on{"briefs on,<br/>key present?"}
-    on -->|no| sample["<b>Sample</b><br/>a brief from the repository"]
+    on -->|no| own{"a case of the<br/>sample data?"}
+    own -->|no| r409["409, nothing is stored"]
+    own -->|yes| sample["<b>Sample</b><br/>a brief from the repository"]
     on -->|yes| model["<b>Perplexity</b><br/>30 seconds, two more tries, 256 KiB, a daily budget"]
     sample --> reader["<b>Reading</b><br/>the shape, the sources and every sentence:<br/>show it, mark it, or leave it out"]
     model --> reader

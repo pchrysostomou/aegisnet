@@ -404,8 +404,8 @@ incidents: require-env ## List incidents, newest first (OPEN=1 hides closed case
 	$(COMPOSE) run --rm api python -m aegisnet.cli incidents $(if $(OPEN),--open,)
 
 brief: require-env ## Ask for an investigation brief on one case (REF=AEG-2026-0001)
-	@# Off unless BRIEF_ENABLED and a key are set. Without them this serves the committed
-	@# offline brief, clearly labelled, so the feature can be seen without sending anything.
+	@# Off unless BRIEF_ENABLED and a key are set. Without them a case of the demonstration gets
+	@# the committed sample, clearly labelled, and a case of your own network gets nothing.
 	$(COMPOSE) run --rm api python -m aegisnet.cli brief $(REF)
 
 incident: require-env ## Show one incident by case number or id (REF=AEG-2026-0001)

@@ -50,3 +50,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-044](ADR-044-an-alert-grows-with-what-it-describes.md) | An alert grows with what it describes |
 | [ADR-045](ADR-045-what-was-accepted-is-imported.md) | What was accepted is imported |
 | [ADR-046](ADR-046-a-signature-that-knows-malware-opens-a-case.md) | A signature that knows malware opens a case |
+| [ADR-047](ADR-047-the-sample-brief-stands-on-sample-data-only.md) | The sample brief stands on sample data only |

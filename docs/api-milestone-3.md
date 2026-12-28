@@ -43,7 +43,8 @@ page size ≤ 200. Filters: `status`, `open` (`true` hides closed cases), `sever
 
 **`GET /api/v1/incidents/{id}`** — `incidents.read` · the case, plus `alerts` (the linked
 alerts in full, oldest first, in the shape `GET /alerts` returns), `timeline` (the newest 200
-entries, in the order they happened), `timeline_truncated`, and `allowed_transitions`.
+entries, in the order they happened), `timeline_truncated`, `allowed_transitions`, and `brief_offer`: where
+[a brief](api-milestone-5.md) would come from if somebody asked now, or null.
 `404 not_found` otherwise. A timeline entry is:
 ```json
 { "id": "…", "occurred_at": "…", "entry_type": "status_change", "summary": "Status changed from new to triaging",

@@ -113,11 +113,22 @@ export const timelineEntry = z.object({
 });
 export type TimelineEntry = z.infer<typeof timelineEntry>;
 
+export const briefStatus = z.enum(["complete", "failed"]);
+export type BriefStatus = z.infer<typeof briefStatus>;
+
+/** `offline_fixture` is the sample committed to the repository, stored on a case of the demonstration
+ * while the feature is off. * It must never be shown as something a model said (ADR-031), which is why it is a field rather
+ * than an inference from `model` being null. */
+export const briefSource = z.enum(["perplexity", "offline_fixture"]);
+export type BriefSource = z.infer<typeof briefSource>;
+
 export const incidentDetail = incident.extend({
   alerts: z.array(alert),
   timeline: z.array(timelineEntry),
   timeline_truncated: z.boolean(),
   allowed_transitions: z.array(incidentStatus),
+  /** Where a brief would come from if somebody asked now; null when nobody can be asked. */
+  brief_offer: briefSource.nullable(),
 });
 export type IncidentDetail = z.infer<typeof incidentDetail>;
 
@@ -142,15 +153,6 @@ export type NotePage = z.infer<typeof notePage>;
 
 export const timelinePage = page(timelineEntry);
 export type TimelinePage = z.infer<typeof timelinePage>;
-
-export const briefStatus = z.enum(["complete", "failed"]);
-export type BriefStatus = z.infer<typeof briefStatus>;
-
-/** `offline_fixture` is the sample committed to the repository, served when the feature is off.
- * It must never be shown as something a model said (ADR-031), which is why it is a field rather
- * than an inference from `model` being null. */
-export const briefSource = z.enum(["perplexity", "offline_fixture"]);
-export type BriefSource = z.infer<typeof briefSource>;
 
 export const briefCitation = z.object({
   id: z.number().int(),

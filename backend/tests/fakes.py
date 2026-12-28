@@ -837,6 +837,7 @@ class FakeIncidentStore:
         """alert id -> incident id, which is the UNIQUE that makes a re-run a no-op."""
         self.timeline: dict[UUID, list[TimelineEntryRecord]] = {}
         self.notes: dict[UUID, list[NoteRecord]] = {}
+        self.from_datasets: set[UUID] = set()
         self.ordinal = 0
         self._turn = asyncio.Lock()
         self._alert_store = alert_store
@@ -1085,6 +1086,9 @@ class FakeIncidentStore:
             if row.case_number == case_number_value:
                 return self._detail(row, timeline_limit)
         return None
+
+    async def is_from_datasets(self, incident_id: UUID) -> bool:
+        return incident_id in self.from_datasets
 
     # ---- internals
 

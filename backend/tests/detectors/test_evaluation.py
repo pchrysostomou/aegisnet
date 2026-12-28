@@ -149,7 +149,7 @@ def test_the_committed_cases_all_meet_their_labels_and_the_document_is_current()
     """
     report = run_evaluation(LABELLED, CORPUS)
     assert report.failures == ()
-    assert len(report.outcomes) == 43 and report.corpus_events == 2000
+    assert len(report.outcomes) == 49 and report.corpus_events == 2000
     assert {m.rule_id for m in report.metrics} == {"D-001", "D-002", "D-003", "D-004", "D-005"}
     assert all(m.precision == m.recall == 1.0 for m in report.metrics)
     document = DOC.read_text(encoding="utf-8")

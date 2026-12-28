@@ -66,10 +66,13 @@ class LabelledCase:
 
 
 def _said(event: NormalizedEvent, kind: EventType, *path: str) -> str | None:
-    """One text inside the record of an event of this kind; ``None`` for every other kind."""
+    """One text inside the record of an event of this kind, the first of a list of them; ``None``
+    for every other kind."""
     value: object = event.payload if event.event_type is kind else None
     for name in path:
         value = value.get(name) if isinstance(value, dict) else None
+    if isinstance(value, list) and value:
+        value = value[0]
     return value if isinstance(value, str) else None
 
 
@@ -105,6 +108,8 @@ def row_from_normalized(event: NormalizedEvent, *, batch_id: UUID = EVALUATION_B
         tcp_flags_toserver=parse_tcp_flags(_said(event, EventType.flow, "tcp", "tcp_flags_ts")),
         tcp_flags_toclient=parse_tcp_flags(_said(event, EventType.flow, "tcp", "tcp_flags_tc")),
         direction=_said(event, EventType.alert, "direction"),
+        publisher_severity=_said(event, EventType.alert, "alert", "metadata", "signature_severity"),
+        publisher_confidence=_said(event, EventType.alert, "alert", "metadata", "confidence"),
     )
 
 

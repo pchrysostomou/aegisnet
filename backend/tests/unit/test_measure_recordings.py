@@ -119,7 +119,7 @@ def test_each_kind_of_recording_is_counted_its_own_way(folder: Path) -> None:
     assert totals["infected"]["named by any rule"] == totals["infected"]["machines"] == 1
     assert totals["clean"]["named by any rule"] == 0 and totals["clean"]["machines"] == 1
     assert totals["network"]["alerts"] == {"D-004": 2} and totals["network"]["machines"] == 0
-    assert set(report["rules"]) == {"D-001", "D-002", "D-003", "D-004", "D-005"}
+    assert set(report["rules"]) == {f"D-00{number}" for number in range(1, 7)}
 
 
 def test_a_running_system_judges_an_hour_before_it_is_over(folder: Path) -> None:

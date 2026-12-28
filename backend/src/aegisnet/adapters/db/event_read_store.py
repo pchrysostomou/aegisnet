@@ -58,18 +58,18 @@ COLUMNS = (
 )
 
 FROM_THE_RECORD = tuple(
-    case((Event.event_type == kind, func.jsonb_extract_path_text(Event.payload, *path))).label(
-        path[-1]
-    )
-    for kind, path in (
-        (EventType.flow, ("tcp", "tcp_flags_ts")),
-        (EventType.flow, ("tcp", "tcp_flags_tc")),
-        (EventType.alert, ("direction",)),
+    case((Event.event_type == kind, func.jsonb_extract_path_text(Event.payload, *path))).label(name)
+    for name, kind, path in (
+        ("tcp_flags_ts", EventType.flow, ("tcp", "tcp_flags_ts")),
+        ("tcp_flags_tc", EventType.flow, ("tcp", "tcp_flags_tc")),
+        ("direction", EventType.alert, ("direction",)),
+        ("said_severity", EventType.alert, ("alert", "metadata", "signature_severity", "0")),
+        ("said_confidence", EventType.alert, ("alert", "metadata", "confidence", "0")),
     )
 )
-"""Whether anybody answered a connection, and which side's packet raised an alert, are not
-columns. They are read out of the stored record, so events imported before a rule asked for them
-answer too (ADR-043)."""
+"""Whether anybody answered a connection, which side's packet raised an alert, and what the
+publisher of a signature says of it are not columns. They are read out of the stored record, so
+events imported before a rule asked for them answer too (ADR-043)."""
 
 
 def _address(value: object) -> IPAddress | None:
@@ -113,6 +113,8 @@ def _row(row: Any, payload: dict[str, Any] | None, *, recorded: bool = False) ->
         tcp_flags_toserver=parse_tcp_flags(row.tcp_flags_ts) if recorded else None,
         tcp_flags_toclient=parse_tcp_flags(row.tcp_flags_tc) if recorded else None,
         direction=row.direction if recorded else None,
+        publisher_severity=row.said_severity if recorded else None,
+        publisher_confidence=row.said_confidence if recorded else None,
     )
 
 
@@ -179,7 +181,7 @@ class SqlEventReadStore(EventReadStore):
         self, start: datetime, end: datetime, *, max_events: int
     ) -> tuple[tuple[EventRow, ...], bool]:
         """The window loader for the detection sweep (``EventWindowStore``): oldest first,
-        nothing of the payload but the three fields named above, and one row past the cap to
+        nothing of the payload but the five fields named above, and one row past the cap to
         learn whether the cap was hit."""
         statement = (
             select(*COLUMNS, *FROM_THE_RECORD)

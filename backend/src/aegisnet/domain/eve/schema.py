@@ -87,6 +87,8 @@ class DnsInfo(_SubObject):
     rcode: str | None = None
     tx_id: int | None = Field(default=None, ge=0)
     queries: list[DnsQuery] | None = None
+    query: list[DnsQuery] | None = None
+    """What an alert of Suricata 7 that matched a question calls ``queries``."""
     answers: list[dict[str, Any]] | None = None
 
 

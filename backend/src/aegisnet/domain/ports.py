@@ -294,12 +294,17 @@ class EventRow:
     source_type: SourceType = SourceType.suricata_eve
     source_label: str = ""
     tcp_flags_toserver: int | None = None
-    """This and the two below come out of the stored record. They are filled where a detection
+    """This and the four below come out of the stored record. They are filled where a detection
     window is loaded and ``None`` everywhere else. A flow's flags say whether anybody answered."""
     tcp_flags_toclient: int | None = None
     direction: str | None = None
     """Of an alert, which side's packet raised it. After ``to_client`` it was the server's, and
     ``src_ip`` is the server."""
+    publisher_severity: str | None = None
+    """Of an alert, how bad whoever published the signature calls what it matches. This is not
+    ``sig_severity``, which belongs to the signature's class."""
+    publisher_confidence: str | None = None
+    """And how often they say that it is right: high, medium or low."""
 
 
 @dataclass(frozen=True, slots=True)

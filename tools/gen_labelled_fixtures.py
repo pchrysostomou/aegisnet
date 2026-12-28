@@ -192,9 +192,13 @@ class Renderer:
         *,
         app_proto: str = "ssh",
         on_the_answer: bool = False,
+        rated: tuple[str, str] | None = None,
+        asked_for: str | None = None,
     ) -> dict:
-        """A Suricata signature hit; the auth-failure indicators D-002 reads. One that matched
-        the server's answer is written down from the server's side."""
+        """A Suricata signature hit; the auth-failure indicators D-002 reads, and what D-006
+        reads. One that matched the server's answer is written down from the server's side.
+        ``rated`` is how bad and how sure its publisher calls the signature, and ``asked_for``
+        the name in a DNS question that it matched."""
         self.next_flow_id += 1
         record = {
             "timestamp": suricata_timestamp(when),
@@ -219,6 +223,17 @@ class Renderer:
             },
             "direction": "to_server",
         }
+        if rated:
+            severity, confidence = rated
+            record["alert"]["metadata"] = {
+                "confidence": [confidence],
+                "created_at": ["2026_01_15"],
+                "signature_severity": [severity],
+            }
+        if asked_for:
+            question = {"id": 4711, "opcode": 0, "rrname": asked_for, "rrtype": "A"}
+            record["dns"] = {"query": [{"type": "query", "tx_id": 0, **question}]}
+            record |= {"app_proto": "dns", "proto": "UDP"}
         if on_the_answer:
             record["direction"] = "to_client"
             for end in ("ip", "port"):
@@ -860,6 +875,86 @@ def inbound_download(r: Renderer) -> list[dict]:
     return outbound(r, "198.51.100.50", 500, 25, inbound=True)
 
 
+# ---------------------------------------------------------------- D-006 cases
+
+SURE_AND_BAD = ("Major", "High")
+TROJAN = "A Network Trojan was detected"
+CHECK_IN = (1000601, "LAB MALWARE check-in", "Malware Command and Control Activity Detected")
+COMMANDERS_NAME = (1000602, "LAB MALWARE name", "Domain Observed Used for C2 Detected")
+PAYLOAD = (1000603, "LAB MALWARE payload in the answer", TROJAN)
+WORM = (1000604, "LAB MALWARE user agent of a worm", TROJAN)
+ODD_AGENT = (1000605, "LAB HUNTING user agent of a small program", TROJAN)
+DOUBTFUL = (1000606, "LAB MALWARE possible check-in", TROJAN)
+REMOTE_SUPPORT = (1000607, "LAB INFO name of a remote support tool", "Misc activity")
+INSTALLER = (1000608, "LAB PUP installer with extras", "Possibly Unwanted Program Detected")
+
+
+def checks_in_among_noise(r: Renderer) -> list[dict]:
+    hosts = ["10.10.0.11", "10.10.0.12", "10.10.0.13"]
+    records = [
+        r.alert(
+            when, "10.10.0.81", "198.51.100.23", 80, *CHECK_IN, app_proto="http", rated=SURE_AND_BAD
+        )
+        for when in spread(WINDOW_START + timedelta(minutes=2), 1200, 7)
+    ]
+    records += [
+        r.alert(when, hosts[index % 3], "192.0.2.10", 443, *INFO_ALERT, app_proto="tls")
+        for index, when in enumerate(spread(WINDOW_START, 3500, 40))
+    ]
+    return records + [
+        r.flow(when, hosts[index % 3], "192.0.2.10", 443, answered=True)
+        for index, when in enumerate(spread(WINDOW_START + timedelta(seconds=1), 3500, 30))
+    ]
+
+
+def one_question_for_the_commander(r: Renderer) -> list[dict]:
+    when = WINDOW_START + timedelta(minutes=17)
+    name = {"asked_for": "cnc.example", "rated": SURE_AND_BAD}
+    asked = r.alert(when, "10.10.0.82", "10.10.0.53", 53, *COMMANDERS_NAME, **name)
+    when += timedelta(milliseconds=1)
+    return [asked, r.alert(when, "10.10.0.53", "192.0.2.53", 53, *COMMANDERS_NAME, **name)]
+
+
+def payload_in_the_answer(r: Renderer) -> list[dict]:
+    how = {"app_proto": "http", "on_the_answer": True, "rated": ("Critical", "Medium")}
+    return [
+        r.alert(when, "10.10.0.83", "203.0.113.77", 8080, *PAYLOAD, **how)
+        for when in spread(WINDOW_START + timedelta(minutes=4), 60, 2)
+    ]
+
+
+def knocking_from_outside(r: Renderer) -> list[dict]:
+    return [
+        r.alert(
+            when, "203.0.113.200", "10.10.0.30", 80, *WORM, app_proto="http", rated=SURE_AND_BAD
+        )
+        for when in spread(WINDOW_START + timedelta(minutes=1), 3000, 50)
+    ]
+
+
+def harmless_by_their_publishers_own_words(r: Renderer) -> list[dict]:
+    records = []
+    for when in spread(WINDOW_START + timedelta(seconds=9), 3500, 60):
+        for signature, rated in (
+            (ODD_AGENT, ("Informational", "High")),
+            (ODD_AGENT, ("Minor", "High")),
+            (DOUBTFUL, ("Major", "Low")),
+        ):
+            how = {"app_proto": "http", "rated": rated}
+            records.append(r.alert(when, "10.10.0.84", "198.51.100.80", 80, *signature, **how))
+    return records
+
+
+def signatures_about_other_things(r: Renderer) -> list[dict]:
+    records = []
+    for when in spread(WINDOW_START + timedelta(seconds=3), 3500, 100):
+        asked = {"asked_for": "support.example", "rated": SURE_AND_BAD}
+        records.append(r.alert(when, "10.10.0.85", "10.10.0.1", 53, *REMOTE_SUPPORT, **asked))
+        how = {"app_proto": "http", "rated": SURE_AND_BAD}
+        records.append(r.alert(when, "10.10.0.85", "198.51.100.81", 80, *INSTALLER, **how))
+    return records
+
+
 CASES: list[Case] = [
     Case(
         "D-001",
@@ -1316,6 +1411,79 @@ CASES: list[Case] = [
         "A client sending 300 DNS queries to the resolver in ten minutes: one target, answered.",
         dns_client_bursts,
     ),
+    Case(
+        "D-006",
+        "positive",
+        "checks-in-among-noise",
+        (
+            "Seven check-ins that a signature knows, in twenty minutes, among 40 informational "
+            "alerts and 30 ordinary connections of three other machines."
+        ),
+        checks_in_among_noise,
+        ("src_ip", "10.10.0.81"),
+        5,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-006",
+        "positive",
+        "one-question-for-the-commander",
+        (
+            "One DNS question for a name that commands malware. A single match is enough. The "
+            "home's own name server passes the question on and is recognised as well; the machine "
+            "that asked is the one to name."
+        ),
+        one_question_for_the_commander,
+        ("src_ip", "10.10.0.82"),
+        4,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-006",
+        "positive",
+        "payload-in-the-answer",
+        (
+            "A signature that matches what an outside server sent back. The record names the "
+            "server as its source; the machine that fetched it is at the other end."
+        ),
+        payload_in_the_answer,
+        ("src_ip", "10.10.0.83"),
+        4,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-006",
+        "negative",
+        "knocking-from-outside",
+        (
+            "A worm outside tries a web server fifty times and is recognised each time. The hard "
+            "negative: counting every match would accuse the server, which nothing has happened to."
+        ),
+        knocking_from_outside,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-006",
+        "negative",
+        "harmless-by-their-publishers-own-words",
+        (
+            "180 matches in a class that speaks of trojans, by signatures whose publisher calls "
+            "them informational, minor or of low confidence."
+        ),
+        harmless_by_their_publishers_own_words,
+        window_seconds=HOUR,
+    ),
+    Case(
+        "D-006",
+        "negative",
+        "signatures-about-other-things",
+        (
+            "200 matches about remote support and an installer with extras: signatures, and none "
+            "of them in a class that means malware."
+        ),
+        signatures_about_other_things,
+        window_seconds=HOUR,
+    ),
 ]
 
 
@@ -1396,6 +1564,7 @@ RULE_DIRS = {
     "D-003": "dns-anomaly",
     "D-004": "beaconing",
     "D-005": "volume-anomaly",
+    "D-006": "known-malware",
 }
 
 

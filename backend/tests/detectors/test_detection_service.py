@@ -376,26 +376,27 @@ def forged(number: int) -> str:
     return str(ip_address("10.99.0.0") + number)
 
 
+def matches(h: Harness, source: str, times: int) -> None:
+    """A signature about malware has matched what this machine sent, once a minute."""
+    for number in range(times):
+        at = WINDOW_START + timedelta(minutes=number)
+        row = replace(
+            flow_row(at, source, "203.0.113.77", 443, event_type=EventType.alert),
+            sig_category="A Network Trojan was detected",
+            sig_signature_id=2_029_999,
+        )
+        h.events.rows[row.id] = row
+
+
 async def test_a_flood_of_forged_senders_does_not_bury_the_one_that_is_true() -> None:
     """One packet that a signature knows is enough for an alert, and its sender is whatever the
     packet says. A burst of a few thousand cost everybody else their cases for the day (ADR-051)."""
     h = Harness([KnownMalwareDetector()])
     await h.asset("192.168.1.7/32", criticality=2)
-
-    def matches(source: str, times: int) -> None:
-        for number in range(times):
-            at = WINDOW_START + timedelta(minutes=number)
-            row = replace(
-                flow_row(at, source, "203.0.113.77", 443, event_type=EventType.alert),
-                sig_category="A Network Trojan was detected",
-                sig_signature_id=2_029_999,
-            )
-            h.events.rows[row.id] = row
-
     for number in range(MOST_ALERTS + 50):
-        matches(forged(number), 1)
-    matches("192.168.1.42", 6)
-    matches("192.168.1.7", 1)
+        matches(h, forged(number), 1)
+    matches(h, "192.168.1.42", 6)
+    matches(h, "192.168.1.7", 1)
 
     outcome = await h.service.sweep(*HOUR)
 
@@ -411,6 +412,26 @@ async def test_a_flood_of_forged_senders_does_not_bury_the_one_that_is_true() ->
     again = await h.service.sweep(*HOUR)
     assert again.alerts_created == 0 and len(h.alerts.rows) == MOST_ALERTS
     assert again.runs[0].error_detail == run.error_detail
+
+
+async def test_an_alert_that_was_told_goes_on_growing_in_a_flood() -> None:
+    """Two hundred others look worse now. The machine has its alert already, so nobody was left
+    out, and what it does from then on belongs into it."""
+    h = Harness([KnownMalwareDetector()])
+    matches(h, "192.168.1.42", 1)
+    await h.service.sweep(*HOUR)
+    for number in range(MOST_ALERTS):
+        matches(h, forged(number), 6)
+    matches(h, "192.168.1.42", 2)
+
+    [run] = (await h.service.sweep(*HOUR)).runs
+
+    told = {alert.entity_value: alert.event_count for alert in h.alerts.rows.values()}
+    assert run.alerts_created == MOST_ALERTS and run.error_detail is None
+    assert len(told) == MOST_ALERTS + 1 and told["192.168.1.42"] == 3
+    handed_over = h.alerts.handed_over
+    await h.service.sweep(*HOUR)
+    assert h.alerts.handed_over == handed_over + MOST_ALERTS, "there is nothing new about it"
 
 
 async def test_what_somebody_expects_takes_nobodys_place() -> None:

@@ -9,7 +9,7 @@ domain) holds in both directions (ADR-014). The ingest service writes through
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, fields
 from datetime import datetime
@@ -246,6 +246,12 @@ class AssetStore(Protocol):
     async def networks(self, *, active_only: bool = True) -> tuple[NetworkRecord, ...]: ...
 
     async def resolve(self, address: IPAddress) -> ResolvedAsset | None: ...
+
+    async def resolve_many(
+        self, addresses: Collection[IPAddress]
+    ) -> Mapping[IPAddress, ResolvedAsset]:
+        """The same for many, with one question. An address that nobody has is not in the answer."""
+        ...
 
 
 # ---------------------------------------------------------------- events, read-only (M1 API)
@@ -601,6 +607,11 @@ class AlertStore(Protocol):
         of them (ADR-048)."""
         ...
 
+    async def stored(self, keys: Collection[str]) -> Mapping[str, tuple[datetime, int]]:
+        """Those of the keys that an alert is stored under, with how far it has grown: when it was
+        last seen, and from how many events."""
+        ...
+
     async def list(self, query: AlertFilter) -> Page[AlertRecord]: ...
 
     async def get(
@@ -716,8 +727,9 @@ class IncidentDetail:
     """The regular connections that this case is about, which its closure can make known."""
     revision: int = 0
     """How much there is to judge: how severe its alerts are, and the signatures that each of
-    them has a match of. Neither ever becomes less (ADR-044), so the same number means that
-    nothing has joined the case and that nothing in it has become worse."""
+    them has a match of. Neither ever becomes less: an alert takes over nothing that is milder
+    (ADR-044), and retention keeps the records that an alert points at. So the same number means
+    that nothing has joined the case and that nothing in it has become worse."""
 
 
 @dataclass(frozen=True, slots=True)

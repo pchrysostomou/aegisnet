@@ -11,14 +11,15 @@ service that somebody knows is stored like any other, and nobody is told of it (
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from decimal import Decimal
 from itertools import batched
 from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, func, literal, select, update
+from sqlalchemy import ColumnElement, Text, and_, any_, func, literal, select, update
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -474,6 +475,14 @@ class SqlAlertStore:
         async with self._sessions() as session:
             known = await known_since(session, tuple(set(about.values())))
         return frozenset(key for key, service in about.items() if service in known)
+
+    async def stored(self, keys: Collection[str]) -> dict[str, tuple[datetime, int]]:
+        statement = select(Alert.dedup_key, Alert.last_seen, Alert.event_count).where(
+            Alert.dedup_key == any_(literal(list(keys), ARRAY(Text)))
+        )
+        async with self._sessions() as session:
+            rows = (await session.execute(statement)).all()
+        return {row.dedup_key: (row.last_seen, row.event_count) for row in rows}
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]:
         statement = select(Alert, DetectionRule.rule_id).join(

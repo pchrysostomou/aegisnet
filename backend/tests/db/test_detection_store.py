@@ -257,6 +257,12 @@ async def test_alerts_dedup_at_the_database_and_link_their_samples_and_assets(se
         )
         == 1
     )
+    # A statement takes 32,767 arguments, and a flood has more keys than that.
+    keys = [*(f"not-stored-{number}" for number in range(40_000)), "k1", "k3"]
+    assert await store.stored(keys) == {
+        "k1": (WINDOW_START + timedelta(minutes=2), 40),
+        "k3": (WINDOW_START + timedelta(minutes=22), 40),
+    }
     page = await store.list(AlertFilter(limit=2))
     assert [a.dedup_key for a in page.items] == ["k3", "k2"] and page.next_cursor
     rest = await store.list(AlertFilter(limit=2, cursor=page.next_cursor))

@@ -21,7 +21,8 @@ a day for each machine, and it begins in an hour that no later sweep looks at. S
 
 1. **One window of one rule raises 200 alerts at most**, each time that it is examined. Machines of the inventory come first,
    then the most severe alerts, then those with the most events. An alert about a service that somebody expects
-   ([ADR-048](ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)) takes nobody's place.
+   ([ADR-048](ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)) takes nobody's place. One that an
+   earlier run has raised is not left out. It goes on growing, whoever looks worse by now.
 2. **What was left out is said.** The number is on the row of the run. The queue names the rule and the newest hours in which
    that happened, for a day or until a later run leaves out none.
 3. **The correlation takes what fits.** One run files 5,000 alerts, the newest first, and the next run goes on with the rest. A

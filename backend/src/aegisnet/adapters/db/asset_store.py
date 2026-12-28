@@ -8,13 +8,13 @@ CIDR, then the primary flag, then the oldest asset.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from ipaddress import ip_network
 from uuid import UUID
 
-from sqlalchemy import cast, delete, func, select, tuple_
-from sqlalchemy.dialects.postgresql import INET
+from sqlalchemy import Text, cast, column, delete, func, literal, select, tuple_
+from sqlalchemy.dialects.postgresql import ARRAY, INET
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -239,25 +239,42 @@ class SqlAssetStore:
         )
 
     async def resolve(self, address: IPAddress) -> ResolvedAsset | None:
+        return (await self.resolve_many([address])).get(address)
+
+    async def resolve_many(
+        self, addresses: Collection[IPAddress]
+    ) -> dict[IPAddress, ResolvedAsset]:
         """``cidr >>= address``, best match first: longest prefix, primary, oldest asset."""
-        probe = cast(str(address), INET)
+        if not addresses:
+            return {}
+        asked = list(addresses)
+        # One array, because a statement takes 32,767 arguments and a flood has more senders.
+        wanted = (
+            func.unnest(cast(literal([str(each) for each in asked], ARRAY(Text)), ARRAY(INET)))
+            .table_valued(column("address", INET), with_ordinality="place")
+            .render_derived(name="wanted")
+        )
         statement = (
-            select(AssetNetwork)
+            select(wanted.c.place, Asset, AssetNetwork.cidr)
+            .distinct(wanted.c.place)
+            .select_from(wanted)
+            .join(AssetNetwork, AssetNetwork.cidr.op(">>=")(wanted.c.address))
             .join(Asset, Asset.id == AssetNetwork.asset_id)
-            .where(Asset.is_active.is_(True), AssetNetwork.cidr.op(">>=")(probe))
+            .where(Asset.is_active.is_(True))
             .order_by(
+                wanted.c.place,
                 func.masklen(AssetNetwork.cidr).desc(),
                 AssetNetwork.is_primary.desc(),
                 Asset.created_at.asc(),
                 Asset.id.asc(),
             )
-            .limit(1)
         )
         async with self._sessions() as session:
-            network = (await session.execute(statement)).scalar_one_or_none()
-            if network is None:
-                return None
-            record = await self._load(session, network.asset_id)
-        if record is None:  # pragma: no cover - the join proved it exists
-            return None
-        return ResolvedAsset(asset=record, matched_cidr=ip_network(str(network.cidr)))
+            found = (await session.execute(statement)).all()
+            networks = await self._networks_for(session, list({asset.id for _, asset, _ in found}))
+        return {
+            asked[place - 1]: ResolvedAsset(
+                asset=_record(asset, networks[asset.id]), matched_cidr=ip_network(str(cidr))
+            )
+            for place, asset, cidr in found
+        }

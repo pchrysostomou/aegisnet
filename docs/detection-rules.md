@@ -48,8 +48,9 @@ D-004 about a service that an analyst called expected is stored and opens no cas
 `POST /api/v1/detections/sweeps` (queued to the worker; admins only).
 
 Each time it is examined, one bucket of one rule raises 200 alerts at most: those of the inventory's machines
-first, then the most severe, then those with the most events. A single forged packet can be enough for an alert, and thousands of them would
-bury the one that is true. How many were left out is on the row of the run, and the queue says that some were
+first, then the most severe, then those with the most events. A single forged packet can be enough for an alert, and
+thousands of them would bury the one that is true. An alert that is there already goes on growing, whatever the others
+do. How many were left out is on the row of the run, and the queue says that some were
 ([ADR-051](adr/ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md)).
 
 The worker follows every sweep it runs with correlation, so alerts become cases without anybody asking
@@ -627,7 +628,8 @@ informational alerts and 30 ordinary connections). The last one labels `expected
 **Known limitations (version 1).** The rule knows what the authors of the signatures have seen. Malware that nobody
 has described yet goes past it, and so does most of what HTTPS hides. Without signatures on the sensor it stays
 silent. A wrong signature is a wrong alert, and it is switched off on the sensor, by its number. A name server is
-named when nobody else was seen to ask. A back door that answers in the payload of a ping, in a mail
+named when nobody else was seen to ask, and beside whoever asked when it is asked over IPv6 and asks on over IPv4:
+nothing says that the two addresses are one machine. A back door that answers in the payload of a ping, in a mail
 server's words or with an HTTP error is not named, because an innocent machine answers with what it was sent. A web page
 that shows what strangers wrote, as a forum's does, can have its server named, and somebody inside the network who
 forges the address of another machine has that one named ([T-1.14](../THREAT_MODEL.md)).

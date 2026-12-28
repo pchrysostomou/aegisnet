@@ -189,7 +189,8 @@ it down at once, or a minute after a short connection is over.
 
 ## 6. Good to know
 
-- **D-006 named the wrong machine?** If it is your name server, the server's own log says who asked. If a signature
+- **D-006 named the wrong machine?** If it is your name server, the server's own log says who asked. It is named
+  beside them when it is asked over IPv6 and asks on over IPv4, because to AegisNet that is two machines. If a signature
   is wrong, put its number, which the alert shows, into `/etc/suricata/disable.conf` and run `sudo suricata-update`.
 - **New signatures come every day,** and Suricata goes on listening while it reads them. `journalctl -u
   aegisnet-signatures` says why they did not come. Until they do, the last ones stay in force. The same job writes

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import AsyncIterator, Iterable, Sequence
+from collections.abc import AsyncIterator, Collection, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -333,6 +333,12 @@ class FakeAssetStore:
     async def resolve(self, address: IPAddress) -> ResolvedAsset | None:
         hit = resolve_ip(address, await self.networks())
         return None if hit is None else ResolvedAsset(self.rows[hit.asset_id], hit.cidr)
+
+    async def resolve_many(
+        self, addresses: Collection[IPAddress]
+    ) -> dict[IPAddress, ResolvedAsset]:
+        found = {address: await self.resolve(address) for address in addresses}
+        return {address: owner for address, owner in found.items() if owner is not None}
 
 
 def event_row_stub(
@@ -1421,6 +1427,7 @@ class FakeAlertStore:
         """alert id -> the case that holds it, which the incident store writes down"""
         self.quiet: dict[UUID, UUID] = {}
         """alert id -> the known service that it was kept quiet for"""
+        self.handed_over = 0
         self.rows: dict[UUID, AlertRecord] = {}
         self.links: dict[
             UUID,
@@ -1430,6 +1437,7 @@ class FakeAlertStore:
     async def create_many(self, alerts: Sequence[NewAlert], now: datetime) -> int:
         existing = {row.dedup_key: row.id for row in self.rows.values()}
         created = 0
+        self.handed_over += len(alerts)
         for alert in alerts:
             if alert.dedup_key in existing:
                 stored = self.rows[existing[alert.dedup_key]]
@@ -1479,6 +1487,13 @@ class FakeAlertStore:
             for alert in alerts
             if self.known.active(service_of(alert.rule_id, alert.entity_value, alert.evidence))
         )
+
+    async def stored(self, keys: Collection[str]) -> dict[str, tuple[datetime, int]]:
+        return {
+            row.dedup_key: (row.last_seen, row.event_count)
+            for row in self.rows.values()
+            if row.dedup_key in keys
+        }
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]:
         rows = list(self.rows.values())

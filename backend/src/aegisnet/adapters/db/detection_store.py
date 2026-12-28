@@ -18,23 +18,26 @@ from itertools import batched
 from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, select, update
+from sqlalchemy import ColumnElement, func, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aegisnet.adapters.db.known_services import known_id, read_known
 from aegisnet.adapters.db.models import (
+    SAMPLE_ROLE,
     Alert,
     AlertAsset,
     AlertEvent,
     AssetBaseline,
     DetectionRule,
     DetectorRun,
+    Event,
     Incident,
     IncidentAlert,
     KnownService,
 )
 from aegisnet.adapters.db.sensor_evidence import read_observations
+from aegisnet.domain.detectors.model import MAX_SAMPLES
 from aegisnet.domain.enums import (
     AlertAssetRole,
     AlertStatus,
@@ -314,6 +317,50 @@ async def _heard_again(
     return True, f"{key}:after={quiet.id}" if since else None
 
 
+async def _grow(session: AsyncSession, alert_id: UUID, alert: NewAlert) -> None:
+    """The stored alert takes over what this run measured, if that is more and no milder
+    (ADR-044). The conditions are in the statements, so of two sweeps the larger finding stays."""
+    stored = update(Alert).where(Alert.id == alert_id)
+    await session.execute(
+        stored.where(Alert.last_seen < alert.last_seen).values(last_seen=alert.last_seen)
+    )
+    await session.execute(
+        stored.where(
+            Alert.event_count < alert.event_count, Alert.severity <= alert.severity
+        ).values(**_measured(alert))
+    )
+    if alert.evidence.get("signature_ids"):
+        await _sample_new_signatures(session, alert_id, [event_id for event_id, _ in alert.samples])
+
+
+async def _sample_new_signatures(
+    session: AsyncSession, alert_id: UUID, matches: Sequence[UUID]
+) -> None:
+    """The first match of every signature that the alert has no sample of. Evidence has a signature
+    by its number alone, and only a record of the sensor says what the number means (ADR-046)."""
+    samples = (
+        select(Event.sig_signature_id)
+        .join(AlertEvent, AlertEvent.event_id == Event.id)
+        .where(AlertEvent.alert_id == alert_id)
+    )
+    room = select(MAX_SAMPLES - func.count()).select_from(samples.subquery()).scalar_subquery()
+    unnamed = (
+        select(literal(alert_id), Event.id, literal(SampleRole.sample, SAMPLE_ROLE))
+        .distinct(Event.sig_signature_id)
+        .where(
+            Event.id.in_(matches),
+            Event.sig_signature_id.not_in(samples.where(Event.sig_signature_id.is_not(None))),
+        )
+        .order_by(Event.sig_signature_id, Event.event_time, Event.id)
+        .limit(room)
+    )
+    await session.execute(
+        pg_insert(AlertEvent)
+        .from_select(["alert_id", "event_id", "role"], unnamed)
+        .on_conflict_do_nothing()
+    )
+
+
 async def _seen_again(
     session: AsyncSession, key: str, alert: NewAlert, known: UUID | None
 ) -> str | None:
@@ -334,22 +381,9 @@ async def _seen_again(
         .where(IncidentAlert.alert_id == Alert.id, Incident.closed_at.is_not(None))
         .exists()
     )
-    await session.execute(
-        update(Alert)
-        .where(Alert.dedup_key == key, Alert.last_seen < alert.last_seen, ~judged)
-        .values(last_seen=alert.last_seen)
-    )
-    # The conditions are in the statement, so of two sweeps at once the larger finding stays.
-    await session.execute(
-        update(Alert)
-        .where(
-            Alert.dedup_key == key,
-            Alert.event_count < alert.event_count,
-            Alert.severity <= alert.severity,
-            ~judged,
-        )
-        .values(**_measured(alert))
-    )
+    going_on = select(Alert.id).where(Alert.dedup_key == key, ~judged)
+    if (alert_id := (await session.execute(going_on)).scalar_one_or_none()) is not None:
+        await _grow(session, alert_id, alert)
     confirmed: str | None = (
         await session.execute(
             select(Incident.case_number)

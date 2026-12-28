@@ -554,3 +554,68 @@ async def test_a_case_without_an_event_on_record_is_nobodys_demonstration(sessio
     )
     [case] = await _cases(sessions)
     assert await incidents.is_from_datasets(case.id) is False
+
+
+# ---------------------------------------------------------------- what a signature's number means
+
+
+def _matched(minute: int, signature_id: int) -> dict[str, object]:
+    at = (T0 + timedelta(minutes=minute)).isoformat()
+    ends = {"src_ip": HOST, "src_port": 49_000, "dest_ip": "203.0.113.55", "proto": "TCP"}
+    alert = {"signature_id": signature_id, "signature": f"ET MALWARE {signature_id}", "severity": 1}
+    return {"timestamp": at, "event_type": "alert", "alert": alert} | ends
+
+
+async def test_an_alert_seen_again_brings_a_match_of_each_signature_that_is_new_to_it(
+    sessions,
+) -> None:  # type: ignore[no-untyped-def]
+    """Its evidence has only their numbers, and the page of the alert gets their names from its
+    samples (ADR-046)."""
+    alerts = SqlAlertStore(sessions)
+    old = [await _event(sessions, _matched(minute, 2022952)) for minute in (0, 1, 2)]
+    new = [await _event(sessions, _matched(minute, 2024216)) for minute in (5, 4)]
+    signed = _alert("D-002", 0)
+    first = replace(
+        signed, evidence={"signature_ids": [2022952]}, samples=((old[0], SampleRole.first),)
+    )
+    assert await alerts.create_many([first], NOW) == 1
+    [stored] = await _stored(sessions)
+
+    async def samples() -> dict[UUID, SampleRole]:
+        detail = await alerts.get(stored.id)
+        assert detail is not None
+        return dict(detail.events)
+
+    every = tuple((event_id, SampleRole.sample) for event_id in (*old, *new))
+    both = {"signature_ids": [2022952, 2024216]}
+    again = replace(signed, evidence=both, samples=every, event_count=5)
+    for _ in range(2):
+        assert await alerts.create_many([again], NOW) == 0
+        expected = {old[0]: SampleRole.first, new[1]: SampleRole.sample}
+        assert await samples() == expected, "the first match of the new one, and it alone"
+
+    correlation = CorrelationService(SqlIncidentStore(sessions), alerts, clock=lambda: NOW)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case] = await _cases(sessions)
+    await _close(sessions, case, IncidentStatus.closed_benign, T0 + timedelta(hours=1))
+    late = await _event(sessions, _matched(6, 2025650))
+    more = replace(again, samples=((late, SampleRole.sample),), event_count=6)
+    assert await alerts.create_many([more], NOW) == 0
+    assert await samples() == expected, "what was judged stays as it was judged"
+
+
+async def test_an_alert_never_has_more_samples_than_an_alert_may_have(
+    sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(detection_store, "MAX_SAMPLES", 3)
+    alerts = SqlAlertStore(sessions)
+    ids = [await _event(sessions, _matched(minute, 2_000_000 + minute)) for minute in range(5)]
+    evidence = {"signature_ids": [2_000_000 + minute for minute in range(5)]}
+    for at in (ids[:1], ids):
+        samples = tuple((event_id, SampleRole.sample) for event_id in at)
+        found = replace(_alert("D-002", 0), evidence=evidence, samples=samples)
+        await alerts.create_many([found], NOW)
+    [stored] = await _stored(sessions)
+    detail = await alerts.get(stored.id)
+    assert detail is not None
+    assert [event_id for event_id, _ in detail.events] == sorted(ids[:3])

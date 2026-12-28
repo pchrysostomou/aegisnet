@@ -311,7 +311,7 @@ function knownMalware(f: Fields): Evidence {
       `matched ${signatures === undefined ? "a signature" : count(signatures, "signature")} for ${threat}` +
       (matches === undefined ? "" : `, ${count(matches, "time")} in all`),
     note:
-      "The sensor observations below name each signature. If this machine looks up names for the " +
+      "The sensor observations below name the signatures. If this machine looks up names for the " +
       "others, as a name server or a router does, then its own log says which of them asked.",
     measurements: [
       ...row("Known as", threat, String),

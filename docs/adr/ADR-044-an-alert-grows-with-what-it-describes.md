@@ -28,7 +28,9 @@ hour, at severity 5. A scan of a whole network would have been told as a scan of
    the rule. They move together, because a severity that its own evidence does not reproduce cannot be
    explained to anybody. Otherwise only `last_seen` moves, as before.
 2. **What an alert is does not change:** its id, its key, when it was first seen and raised, its asset and
-   its samples.
+   its samples. One thing is added: the first match of each signature that it has no sample of
+   ([ADR-046](ADR-046-a-signature-that-knows-malware-opens-a-case.md)). The evidence has the numbers of the signatures, and only
+   a sample says what a number means.
 3. **The conditions are in the `UPDATE` itself.** Of several sweeps at the same moment the largest finding
    stays, in whatever order they finish.
 4. **An open case becomes as severe as its alerts have become.** No new alert would explain why it moved up
@@ -60,8 +62,9 @@ that were all of it. **A scheduled sweep begins at a full hour now.**
   window that it counted.
 - A D-004 alert stands for a day. It shows the hour that held the most connections, and no longer the
   one that raised it.
-- The samples are the ones from the moment the alert was raised. The application's role cannot delete a
-  link, and twenty more with every sweep would pass the limit of fifty within minutes.
+- The samples are the ones from the moment the alert was raised, and one for each signature that matched later.
+  The application's role cannot delete a link, and twenty more with every sweep would pass the limit of fifty
+  within minutes.
 - A brief and an exported report describe the case as it was when they were made.
 - Nothing changes for a file that is imported whole, because its first sweep sees all of it. No
   migration is needed.

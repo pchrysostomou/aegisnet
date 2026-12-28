@@ -21,6 +21,8 @@ A sensor sees what passes through its network card and nothing else.
 
 On ordinary Wi-Fi, or on a switch without a mirror port, a machine hears only its own traffic.
 
+The sensor takes about 1 GB of memory. It can be the machine on which AegisNet runs, or another one.
+
 ## 2. Install the sensor
 
 ```bash
@@ -28,22 +30,35 @@ git clone https://github.com/pchrysostomou/aegisnet.git && cd aegisnet
 sudo apt install suricata
 ip -br link                              # the name of the card to listen on, for example eth0
 sudo nano /etc/suricata/suricata.yaml    # put that name in the first "interface:" under "af-packet:"
-sudo install -D -m 644 infra/sensor/aegisnet.rules /var/lib/suricata/rules/suricata.rules
 sudo sed -i 's/copytruncate/daily\n\tcreate/' /etc/logrotate.d/suricata    # begin a new file every day
+sudo cp infra/sensor/aegisnet.rules infra/sensor/disable.conf infra/sensor/update.yaml /etc/suricata/
+sudo suricata-update                     # fetches the signatures, which takes a minute
 sudo systemctl restart suricata
-tail -f /var/log/suricata/eve.json       # lines appear when something uses the network
+sudo cp infra/sensor/aegisnet-signatures.* /etc/systemd/system/
+sudo systemctl enable --now aegisnet-signatures.timer    # and fetches new ones every day
+tail -f /var/log/suricata/eve.json       # half a minute later, lines appear when something uses the network
 ```
 
-Everything else in Suricata's configuration can stay as it came. Four of AegisNet's five rules read the records
-of the connections themselves. The fifth, D-002, needs to be told when a login failed, and that is what
-[`aegisnet.rules`](../infra/sensor/aegisnet.rules) is for: Suricata's package brings no signatures of its own.
-The file covers SSH, FTP, Telnet, and web pages that ask for the password in the browser's own window. A page with
-a form of its own is not covered, and nothing inside HTTPS is. If you already keep signatures up to date with
-`suricata-update`, give it this file with `--local` instead.
+Everything else in Suricata's configuration can stay as it came. Four of AegisNet's six rules read the records of
+the connections themselves. The other two need signatures:
+
+- **D-006, known malware,** lives on the free ones of [Emerging Threats](https://community.emergingthreats.net),
+  which change every day. They recognise a trojan by what it says and by the names it looks up.
+- **D-002, failed logins,** needs [`aegisnet.rules`](../infra/sensor/aegisnet.rules). It covers SSH, FTP, Telnet,
+  and web pages that ask for the password in the browser's own window. A page with a form of its own is not covered,
+  and nothing inside HTTPS is.
+
+**On a machine with little memory** you can do without Emerging Threats. Suricata then takes 65 MB instead of 900, and
+D-006 stays silent. In place of the five commands from `sudo cp` to the timer:
+
+```bash
+sudo install -D -m 644 infra/sensor/aegisnet.rules /var/lib/suricata/rules/suricata.rules
+sudo systemctl restart suricata
+```
 
 ## 3. Send what it writes
 
-On the machine where AegisNet runs, make a token for the sensor. It is valid for 90 days.
+On the machine where AegisNet runs, make a token for the sensor. Each sensor gets one of its own, valid for 90 days.
 
 ```bash
 make create-service-token NAME=sensor-1
@@ -59,6 +74,9 @@ sudo nano /etc/aegisnet-sender.env       # one line: AEGISNET_INGEST_TOKEN=<toke
 sudo systemctl enable --now aegisnet-sender
 journalctl -fu aegisnet-sender           # "sent 143 records", once a minute
 ```
+
+The dashboard then shows the sensor above the queue. There it also says when the sensor has gone quiet, hears
+nothing or loses packets, and when its token is about to end.
 
 **Is AegisNet on another machine?** Its port listens on `127.0.0.1` only, and should stay that way. An SSH
 tunnel brings it to the sensor. The other machine needs an SSH server for that (`sudo apt install openssh-server`).
@@ -88,11 +106,18 @@ sudo systemctl restart ssh
 Whoever takes the sensor over then finds a key that reaches AegisNet's port, and opens no shell, no file and no
 other port.
 
+**Has that machine no screen?** The dashboard listens on `127.0.0.1` as well. On the computer you sit at, run this,
+and open http://localhost:3000 there for as long as it runs:
+
+```bash
+ssh -L 3000:127.0.0.1:3000 you@192.168.1.20
+```
+
 ## 4. Tell AegisNet which machines are yours
 
-Four of the five rules need no list. D-005 compares a machine with its own past, so it judges only what is in
+Five of the six rules need no list. D-005 compares a machine with its own past, so it judges only what is in
 the inventory, and how much a machine matters raises or lowers the severity of its alerts. Write
-`samples/assets/home.yml`:
+`samples/assets/home.yml`, which Git leaves out:
 
 ```yaml
 assets:
@@ -107,28 +132,26 @@ and run `make seed SEED=home`, again whenever you change the file. A machine tha
 the inventory until another one is given its address. The averages that D-005 needs are worked out every night at
 02:00 UTC, and a machine is judged once 24 hours of its traffic are known.
 
+**AegisNet knows a machine by its address.** Have your router give each device the same one every time. Its settings
+call that a reservation or a static lease. Over IPv6 most devices take a new address every day, and AegisNet takes
+each of those for another machine.
+
 ## 5. What to expect
 
 **The first alerts are not attacks.** Televisions, cameras and phones call their makers on a timer, and to D-004
 that looks like a program that calls home. In [recordings of a house](evaluation.md#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27)
-with about twenty such devices it raises 14 to 19 alerts a day, all of this kind. Most of them are marked critical:
-the severity says how clear the rhythm is and how much the machine matters, not who is at the other end.
+with about twenty such devices it raises 11 to 15 such alerts a day. Most of them are marked critical: the severity
+says how clear the rhythm is and how much the machine matters, not who is at the other end.
 
-For each one, open the case and look at the device and at the address it calls. If you know the service, close
-the case as benign and add the address to this line of `.env`, on the machine where AegisNet runs. Add its network
-instead when the service uses several addresses:
-
-```bash
-BEACON_ALLOWED_DESTINATIONS=52.193.63.0/24,15.72.255.4
-```
-
-`make up` puts it into force. In those recordings, whoever had done that every evening would have had 18 alerts to
-look at on the first day and about three on each day after it.
+Open the case and its alert. They say which device calls, what the address is called and when the device first
+called it. If you know the service, close the case as benign and tick "Expected from now on": D-004 then opens no
+case for it again. Whoever had done that every evening in those recordings would have had 15 alerts to look at on
+the first day and twelve in the seven days after it.
 
 **While your line is down,** D-001 may call a machine in use a scanner. It looks for doors that stay shut, and then
 all of them do.
 
-**No alert does not mean that nothing is wrong.** On recordings of 54 infected computers the rules named 26.
+**No alert does not mean that nothing is wrong.** On recordings of 54 infected computers the rules named 34.
 
 **An alert comes a minute or two after the traffic.** Suricata writes a connection down a minute after it is over.
 One that has no end, as with UDP, it writes down after five silent minutes, and a TCP connection that nobody ends
@@ -137,6 +160,10 @@ calls within one hour of the clock.
 
 ## 6. Good to know
 
+- **D-006 named the wrong machine?** If it is your name server, the server's own log says who asked. If a signature
+  is wrong, put its number, which the alert shows, into `/etc/suricata/disable.conf` and run `sudo suricata-update`.
+- **New signatures come every day,** and Suricata goes on listening while it reads them. `journalctl -u
+  aegisnet-signatures` says why they did not come. Until they do, the last ones stay in force.
 - **AegisNet may be away, and so may the sender.** It writes down in `/var/lib/aegisnet-sender` how far it got and
   goes on from there, through every file that Suricata's rotation put away in the meantime. That keeps them for two
   weeks.
@@ -146,17 +173,19 @@ calls within one hour of the clock.
   sudo sh -c 'set -a; . /etc/aegisnet-sender.env; aegisnet-sender /var/log/suricata/eve.json.2.gz --label "$(hostname)" --once'
   ```
 
-- **The token runs out after 90 days.** The sender then says `AegisNet answered 401`. Make a new one, put it into
+- **The token runs out after 90 days,** and the dashboard says so two weeks before. `make renew-service-token
+  NAME=sensor-1` gives the sensor a new one, and the old one ends at that moment. Put it into
   `/etc/aegisnet-sender.env` and run `sudo systemctl restart aegisnet-sender`. What was seen in between is sent then.
+  With `TTL_DAYS=365` a token lasts for a year.
 - **If somebody else had the sensor in their hands,** take its rights away on the machine where AegisNet runs:
   `make service-tokens` shows the `id` of its token, `make revoke-service-token ID=<id>` ends it, and the tunnel ends
   with its line in `~/.ssh/authorized_keys`.
-- **It takes space.** Twenty devices wrote about 125,000 records a day: 75 MB of log, of which Suricata's own
-  rotation keeps two weeks compressed, and 180 MB in the database. `RETENTION_ENABLED=true` in `.env` deletes
+- **It takes space.** Twenty devices write about 135,000 records a day: 175 MB of log, of which Suricata's own
+  rotation keeps two weeks compressed, and 230 MB in the database. `RETENTION_ENABLED=true` in `.env` deletes
   events after 90 days, every night. Without it nothing is ever deleted. Should the disk ever be full, what was
   sent waits and is stored once there is room again.
-- **It has a limit.** An hour with more than 200,000 records is not examined, and one sensor may hand over 200 MiB
-  an hour. This is meant for a house or a small office.
+- **It has a limit.** An hour with more than 200,000 records is not examined, and the queue says so. One sensor may
+  hand over 200 MiB an hour. This is meant for a house or a small office.
 - **Stop it with `make compose-down`.** `make down` deletes the database as well.
 
 These steps were followed one by one on two machines, and the system then ran by itself for a working day on

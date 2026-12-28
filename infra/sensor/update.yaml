@@ -1,0 +1,9 @@
+# What suricata-update does here (docs/live-sensor.md). It fetches the free signatures of Emerging Threats
+# without being told to.
+
+# These go in with them. Without them D-002 hears of no failed login.
+local:
+  - /etc/suricata/aegisnet.rules
+
+# New signatures count from this moment on. Suricata goes on listening while it reads them.
+reload-command: systemctl try-reload-or-restart suricata

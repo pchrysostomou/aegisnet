@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 
 import pytest
+import yaml
 
 from aegisnet.domain.detectors.auth_burst import AuthBurstParams
 from tests.conftest import REPO_ROOT
@@ -22,6 +23,10 @@ SIGNATURES = [
 
 def settings(unit: str) -> set[str]:
     return set((SENSOR / unit).read_text(encoding="utf-8").splitlines())
+
+
+def guide() -> str:
+    return (REPO_ROOT / "docs" / "live-sensor.md").read_text(encoding="utf-8")
 
 
 def test_a_signature_only_ever_reports() -> None:
@@ -80,8 +85,7 @@ def test_the_guide_leaves_the_tunnel_s_key_one_port_and_no_shell() -> None:
     """``restrict`` alone still lets the key run commands, and ``port-forwarding`` lets it open
     ports on AegisNet's machine, and Unix sockets, which only the server's own setting forbids.
     Each option here was tried against an OpenSSH server."""
-    guide = (REPO_ROOT / "docs" / "live-sensor.md").read_text(encoding="utf-8")
-    [options] = re.findall(r"^restrict,.*$", guide, re.M)
+    [options] = re.findall(r"^restrict,.*$", guide(), re.M)
 
     assert options.split(",") == [
         "restrict",
@@ -90,7 +94,7 @@ def test_the_guide_leaves_the_tunnel_s_key_one_port_and_no_shell() -> None:
         'permitlisten="127.0.0.1:1"',
         'command="/usr/sbin/nologin"',
     ]
-    assert "\necho 'AllowStreamLocalForwarding no' | sudo tee /etc/ssh/sshd_config.d/" in guide
+    assert "\necho 'AllowStreamLocalForwarding no' | sudo tee /etc/ssh/sshd_config.d/" in guide()
 
 
 def test_the_tunnel_opens_no_port_to_the_network() -> None:
@@ -100,3 +104,46 @@ def test_the_tunnel_opens_no_port_to_the_network() -> None:
 
     assert "-L 127.0.0.1:8000:127.0.0.1:8000 " in command
     assert not re.search(r" -(g|R|D)\b|GatewayPorts", command)
+
+
+def test_the_signatures_of_the_day_leave_the_project_s_own_in_place() -> None:
+    """suricata-update writes one file with every signature that Suricata reads. What is not in its
+    sources is gone the next morning, and D-002 with it."""
+    update = yaml.safe_load((SENSOR / "update.yaml").read_text(encoding="utf-8"))
+    [copied] = re.findall(r"^sudo cp (.+) /etc/suricata/$", guide(), re.M)
+
+    assert set(update) == {"local", "reload-command"}, "its other settings stay as they come"
+    assert update["local"] == ["/etc/suricata/aegisnet.rules"]
+    assert update["reload-command"].endswith(" suricata"), "it goes on listening while it reads"
+    assert copied.split() == [
+        "infra/sensor/aegisnet.rules",
+        "infra/sensor/disable.conf",
+        "infra/sensor/update.yaml",
+    ]
+
+
+def test_only_what_no_rule_reads_is_switched_off() -> None:
+    """Suricata's remarks about packets come from files of its own, all of them named *-events."""
+    assert {line for line in settings("disable.conf") if line and not line.startswith("#")} == {
+        "group:*-events.rules"
+    }
+
+
+def test_a_day_without_a_connection_costs_no_signature() -> None:
+    """Without ``--fail``, suricata-update takes a source that it could not fetch for an empty one.
+    Tried on Ubuntu 24.04 with the connection cut: 7 signatures were left of 53,434."""
+    unit = settings("aegisnet-signatures.service")
+    [command] = [line for line in unit if line.startswith("ExecStart=")]
+    timer = settings("aegisnet-signatures.timer")
+
+    assert "--fail" in command.split()
+    assert unit >= {"Type=oneshot", "NoNewPrivileges=yes", "ProtectHome=yes"}
+    assert unit >= {"ProtectSystem=strict", "ReadWritePaths=/var/lib/suricata"}
+    assert timer >= {"OnCalendar=daily", "Persistent=yes", "WantedBy=timers.target"}
+
+
+def test_the_guide_uses_every_file_that_is_there_for_a_sensor() -> None:
+    text = guide()
+    for path in SENSOR.iterdir():
+        patterns = (path.name, f"{path.stem}.*", f"*{path.suffix}")
+        assert any(f"infra/sensor/{pattern}" in text for pattern in patterns), path.name

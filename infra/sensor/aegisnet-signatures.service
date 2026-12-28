@@ -1,0 +1,19 @@
+# Fetches the signatures of the day and has Suricata read them (docs/live-sensor.md).
+
+[Unit]
+Description=Fetch the signatures of the day for Suricata
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Without --fail, a day without a connection can end with no signature of Emerging Threats left at all.
+ExecStart=/usr/bin/suricata-update --quiet --fail
+
+# It runs as root, because Suricata's files belong to root. It writes to that one directory.
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/suricata

@@ -1,0 +1,13 @@
+# Once a day, at an hour of its own, and after the next start if the machine was off (docs/live-sensor.md).
+
+[Unit]
+Description=Fetch new signatures for Suricata every day
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=12h
+FixedRandomDelay=yes
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

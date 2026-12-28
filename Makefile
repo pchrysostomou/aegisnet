@@ -75,7 +75,7 @@ verify-ignore: ## Prove that secrets, captures, and local artefacts cannot be co
 	            infra/lab/out/eve.json infra/lab/out/suricata.log infra/lab/out/stats.log \
 	            app.log logs/suricata.log pgdata/base coverage.xml .coverage \
 	            node_modules/x .next/build backend/.pytest_cache/x samples/external/set.zip \
-	            docker-compose.override.yml; do \
+	            samples/assets/home.yml docker-compose.override.yml; do \
 		if git check-ignore -q "$$path"; then \
 			printf '  ignored      %s\n' "$$path"; \
 		else \
@@ -83,7 +83,7 @@ verify-ignore: ## Prove that secrets, captures, and local artefacts cannot be co
 		fi; \
 	done; \
 	for path in .env.example README.md Makefile docker-compose.yml \
-	            docker-compose.override.yml.example; do \
+	            samples/assets/lab-assets.yml docker-compose.override.yml.example; do \
 		if git check-ignore -q "$$path"; then \
 			printf '  WRONGLY IGNORED  %s\n' "$$path"; fail=1; \
 		else \

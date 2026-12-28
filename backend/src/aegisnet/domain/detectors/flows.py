@@ -15,6 +15,9 @@ from typing import Final
 from aegisnet.domain.ports import EventRow
 
 SYN: Final = 0x02
+ACK: Final = 0x10
+"""A sensor that has many signatures closes its books on a connection with a packet of its own, and
+Suricata 7 adds the ACK of that packet to what the client sent (ADR-046)."""
 CONGESTION: Final = 0x40 | 0x80
 """ECE and CWR. A first packet may carry them to offer congestion notification."""
 _FLAGS: Final = re.compile(r"[0-9A-Fa-f]{1,2}")
@@ -35,16 +38,16 @@ def parse_tcp_flags(value: object) -> int | None:
 def is_unanswered(event: EventRow) -> bool:
     """Whether an attempt to talk got nowhere: silence, or nothing but a refusal.
 
-    For TCP the client sent SYN and never anything else, and no SYN came back. A connection
-    the sensor joined half-way has no SYN at all and is not an attempt, and one whose replies
-    take a road the sensor does not see shows the client's later packets, so it is not
+    For TCP the client sent SYN and never a word or a goodbye after it, and no SYN came back. A
+    connection the sensor joined half-way has no SYN at all and is not an attempt, and one whose
+    replies take a road the sensor does not see shows what the client said later, so it is not
     mistaken for a failure either. Where there are no flags to read (UDP, or a sensor that
     leaves them out), nothing came back at all. A record without counters says nothing.
     """
     sent, received = event.tcp_flags_toserver, event.tcp_flags_toclient
     if sent is None or received is None:
         return event.pkts_toclient == 0
-    return sent & ~CONGESTION == SYN and not received & SYN
+    return sent & ~(CONGESTION | ACK) == SYN and not received & SYN
 
 
 def joined_half_way(event: EventRow) -> bool:

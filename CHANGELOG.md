@@ -298,6 +298,8 @@ read before anybody sees it, and every document was checked against the code. To
   like went unnoticed. Only one counts now, and the other ends the session (ADR-042).
 - An address that has no account was answered in about twice the time that a wrong password takes, so
   the time gave away who has one. Both cost the same now.
+- When a setting was refused at the start, the message quoted what it had been given, and the end of that could be the
+  key for the model. It names the setting now and quotes nothing. `make up` says where to read it.
 - An answer from the model was received whole and measured afterwards. It is given up at 256 KiB now,
   and the text that comes with a refusal is not received at all.
 - A brief whose summary or limitations name a vulnerability, a technique or a group carries

@@ -48,6 +48,8 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        # A refusal would quote what it was given, and that is every setting at once, passwords too.
+        hide_input_in_errors=True,
     )
 
     # ---- application

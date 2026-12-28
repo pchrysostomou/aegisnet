@@ -123,7 +123,10 @@ up: require-env ## Build if needed, start the stack and wait until every service
 		echo "      \"aegisnet_migrator\"', that is why: run 'make down' to discard the volume,"; \
 		echo "      then 'make up' again. 'make down' deletes the ingested data with it."; \
 	fi
-	$(COMPOSE) up --build --detach --wait --wait-timeout 240
+	@$(COMPOSE) up --build --detach --wait --wait-timeout 240 || { \
+		echo "error: not every service came up. 'make compose-ps' says which one did not, and" >&2; \
+		echo "       '$(COMPOSE) logs --tail 20 <its name>' why. A mistake in .env is named there." >&2; \
+		exit 1; }
 	@echo "api:  http://127.0.0.1:8000/healthz  /readyz  /docs"
 	@echo "web:  http://127.0.0.1:3000/"
 	@$(COMPOSE) exec -T api alembic current 2>/dev/null | grep -q '(head)' || \

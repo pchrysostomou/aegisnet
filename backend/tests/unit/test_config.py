@@ -49,6 +49,15 @@ def test_refusal_names_only_the_offending_variables() -> None:
 
 
 @pytest.mark.usefixtures("no_secret_env")
+def test_a_refusal_quotes_no_secret() -> None:
+    """What a refusal says goes to the terminal and to the container's log."""
+    with pytest.raises(ValidationError) as excinfo:
+        make_settings(env=Environment.development, perplexity_api_key="pplx-" + "k" * 12)
+    assert "pplx-" not in str(excinfo.value)
+    assert "k" * 12 not in str(excinfo.value)
+
+
+@pytest.mark.usefixtures("no_secret_env")
 def test_test_environment_tolerates_placeholders() -> None:
     settings = make_settings(env=Environment.test)
     assert PLACEHOLDER_MARKER in settings.secret_key.get_secret_value()

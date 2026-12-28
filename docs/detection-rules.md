@@ -591,20 +591,20 @@ somebody who has seen the malware before ([ADR-046](adr/ADR-046-a-signature-that
 out:
 
 - what a machine outside sends to one inside;
-- the answer that it gets, when that only repeats the question. A name server's answer holds the name that was asked
-  for, and a ping comes back with what it carried. The same goes for the answers over SMTP, IMAP, POP3, FTP and SIP,
-  for a web server's redirects and errors (any status from 300 up), and for every answer in which a signature finds
-  what it has found in the question;
+- the answer that it gets, when that is known to repeat the question. A name server's answer holds the name that was
+  asked for, and a ping comes back with what it carried. The same goes for what the sensor recognises as SMTP, IMAP,
+  POP3, FTP or SIP, and for a web server's redirects and errors (any status from 300 up);
 - a DNS question that another machine asks this one in the same window, for the same signature. Such questions are followed
   from a machine that nobody asked, so a circle of them excuses nobody, and a question from outside does not either.
 
 - `signal_strength = min(1, matches / min_matches / 3)`: one match is severity 4 at the default criticality, and
-  three are 5.
+  three are 5. Matches in what the machine answered somebody outside do not raise it, because whoever asks decides how
+  often it answers.
 - `confidence` is the publisher's word on the surest signature that matched: 0.83 for *High*, and 0.5 for *Medium*
-  and for one that says nothing.
-- Evidence: `threat`, `matches`, `threshold_matches`, `distinct_signatures`, up to ten `signature_ids`,
-  `distinct_targets`, up to ten `sample_targets` (`host:port`), `window_start`, `window_end`. Signature *names* are
-  never copied into evidence: they are sensor text.
+  and for one that says nothing. A match in such an answer counts as *Medium* at most.
+- Evidence: `threat`, `matches`, `matches_in_answers`, `threshold_matches`, `distinct_signatures`, up to ten
+  `signature_ids`, `distinct_targets`, up to ten `sample_targets` (`host:port`), `window_start`, `window_end`. Signature
+  *names* are never copied into evidence: they are sensor text.
 - Samples: the first and the last match, then the first one of every other signature, up to 20 in all. A signature
   that shows up after the alert was raised adds its first match
   ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)).
@@ -616,7 +616,8 @@ out:
 | Guard | Hard negative that motivates it (fixture) |
 |---|---|
 | Whoever knocks from outside accuses nobody inside | `negative/knocking-from-outside`: a worm on the internet tries a web server fifty times and is recognised each time. Counting every match would accuse the server |
-| An answer that only repeats the question accuses nobody | the last record of the same case: the server's redirect names the page that the worm had asked for, and a signature that looks at answers alone finds it there. In `tests/detectors/test_known_malware.py`, a ping from outside that carries what a worm's ping carries |
+| An answer that is known to repeat the question accuses nobody | the last record of the same case: the server's redirect names the page that the worm had asked for, and a signature that looks at answers alone finds it there. In `tests/detectors/test_known_malware.py`, a ping from outside that carries what a worm's ping carries |
+| An alert that rests on answers alone is less sure, is not worse for being asked again, and says so | a database that turns somebody away by name, in a protocol that the sensor does not know, when that name holds the words of a signature. Nothing in the record tells it from a back door (the same tests) |
 | The publisher of a signature is taken at their word | `negative/harmless-by-their-publishers-own-words`: 180 matches in a class that speaks of trojans, by signatures that their publisher calls informational, minor or of low confidence |
 | Only the classes that speak of malware count | `negative/signatures-about-other-things`: 200 matches about remote support and an installer with extras |
 
@@ -629,7 +630,9 @@ informational alerts and 30 ordinary connections). The last one labels `expected
 has described yet goes past it, and so does most of what HTTPS hides. Without signatures on the sensor it stays
 silent. A wrong signature is a wrong alert, and it is switched off on the sensor, by its number. A name server is
 named when nobody else was seen to ask, and beside whoever asked when it is asked over IPv6 and asks on over IPv4:
-nothing says that the two addresses are one machine. A back door that answers in the payload of a ping, in a mail
-server's words or with an HTTP error is not named, because an innocent machine answers with what it was sent. A web page
-that shows what strangers wrote, as a forum's does, can have its server named, and somebody inside the network who
-forges the address of another machine has that one named ([T-1.14](../THREAT_MODEL.md)).
+nothing says that the two addresses are one machine. A mail server is named when the address of a caller claims a name
+that belongs to malware, because it looks that name up. A back door that answers in the payload of a ping, in a mail
+server's words or with an HTTP error is not named, because an innocent machine answers with what it was sent. The answers
+that do count can be innocent as well: a page that shows what strangers wrote, a database that turns somebody away by
+name, or the second of two web requests in one packet, beside which the sensor may write down the status of the first.
+Somebody inside the network who forges the address of another machine has that one named ([T-1.14](../THREAT_MODEL.md)).

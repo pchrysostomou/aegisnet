@@ -192,6 +192,9 @@ it down at once, or a minute after a short connection is over.
 - **D-006 named the wrong machine?** If it is your name server, the server's own log says who asked. It is named
   beside them when it is asked over IPv6 and asks on over IPv4, because to AegisNet that is two machines. If a signature
   is wrong, put its number, which the alert shows, into `/etc/suricata/disable.conf` and run `sudo suricata-update`.
+- **"In what it answered somebody outside"** is about a machine that strangers can reach, a web server for instance. A
+  back door answers whoever calls it, and so does a page that shows what somebody has searched for. The server's own log
+  says what the caller had asked for.
 - **New signatures come every day,** and Suricata goes on listening while it reads them. `journalctl -u
   aegisnet-signatures` says why they did not come. Until they do, the last ones stay in force. The same job writes
   `HOME_NET` anew, because a provider may change the IPv6 prefix of a house. `HOME_NETWORKS` you would have to change

@@ -217,6 +217,16 @@ describe("known malware", () => {
     );
   });
 
+  it("says when all of it is what the machine answered somebody outside", () => {
+    const at = (answers: number) => read("D-006", { ...known, matches_in_answers: answers }, [], [locky]);
+    expect(at(3).finding).toMatch(/3 times within one hour, in what it answered somebody outside$/);
+    expect(at(3).note).toContain("repeats what it is sent");
+    expect(at(1).finding).toMatch(/3 times within one hour$/);
+    expect(at(1).table).toMatchObject({ "Of these, in answers to somebody outside": "1" });
+    expect(Object.keys(at(0).table)).not.toContain("Of these, in answers to somebody outside");
+    expect(at(0).note).toContain("mail server");
+  });
+
   it("is still said when the records behind it are deleted, or belong to another alert", () => {
     const bare = "matched 1 signature for malware’s command and control, 3 times within one hour";
     expect(said({})).toBe(bare);

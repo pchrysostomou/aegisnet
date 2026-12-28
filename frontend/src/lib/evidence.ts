@@ -321,21 +321,27 @@ function inWords(said: readonly string[], total = said.length): string {
 function knownMalware(f: Fields): Evidence {
   const threat = threats.get(f.text("threat")) ?? "malware";
   const matches = f.number("matches");
+  const answers = f.number("matches_in_answers") ?? 0;
   const signatures = f.number("distinct_signatures");
   const said = f.sayings("signature_ids");
   const times = matches === undefined ? "" : `, ${count(matches, "time")} within one hour`;
+  const where = answers > 0 && answers === matches ? ", in what it answered somebody outside" : "";
   const many = signatures === undefined ? "a signature" : count(signatures, "signature");
   return {
     finding:
       signatures === 1 && said.length === 1
-        ? `matched “${said[0]}”, a signature for ${threat}${times}`
-        : `matched ${many} for ${threat}${times}${inWords(said, signatures)}`,
+        ? `matched “${said[0]}”, a signature for ${threat}${times}${where}`
+        : `matched ${many} for ${threat}${times}${where}${inWords(said, signatures)}`,
     note:
-      "If this machine looks up names for the others, as a name server or a router does, then its own " +
-      "log says which of them asked.",
+      answers > 0
+        ? "A back door answers whoever calls it, and so does a server that repeats what it is sent. " +
+          "The server’s own log says what the caller had asked for."
+        : "If this machine looks up names for others, as a name server, a router or a mail server " +
+          "does, then its own log says who made it ask.",
     measurements: [
       ...row("Known as", threat, String),
       ...row("Matches", matches, plain, { needed: atLeast(f.number("threshold_matches")) }),
+      ...row("Of these, in answers to somebody outside", answers || undefined, plain),
       ...row("Different signatures", signatures, plain),
       ...samples("Signature numbers", f.list("signature_ids")),
       ...row("Addresses at the other end", f.number("distinct_targets"), plain),

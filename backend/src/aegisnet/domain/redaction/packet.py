@@ -46,6 +46,7 @@ NUMERIC_KEYS: Final[frozenset[str]] = frozenset(
         "distinct_targets",
         "signature_ids",
         "matches",
+        "matches_in_answers",
         "threshold_matches",
         "distinct_signatures",
         "connections",

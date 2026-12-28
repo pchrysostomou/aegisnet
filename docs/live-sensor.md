@@ -77,7 +77,20 @@ journalctl -fu aegisnet-sender           # "sent 143 records", once a minute
 ```
 
 The dashboard then shows the sensor above the queue. There it also says when the sensor has gone quiet, hears
-nothing or loses packets, and when its token is about to end.
+nothing or loses packets, and when its token is about to end. Open that line once: it should count more than 50,000
+signatures. If it counts eight, the daily ones did not arrive, and `sudo suricata-update` says why.
+
+**Try it.** One name stands for malware here and for nothing anywhere else. Look it up on any computer that the sensor
+should hear:
+
+```bash
+nslookup known-malware.aegisnet.test
+```
+
+The answer is an error, because nobody has that name. About a minute later a case opens, "Malware traffic from" that
+computer, and says that it was a trial. If none opens, the sensor does not hear that computer: section 1 says where it
+has to stand. Close the case as benign. The trial then stays quiet on that computer until midnight UTC, and real malware
+does not.
 
 **Is AegisNet on another machine?** Its port listens on `127.0.0.1` only, and should stay that way. An SSH
 tunnel brings it to the sensor. The other machine needs an SSH server for that (`sudo apt install openssh-server`).

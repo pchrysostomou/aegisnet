@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from aegisnet.domain.detectors.auth_burst import AuthBurstParams
+from aegisnet.domain.detectors.known_malware import THREATS
 from tests.conftest import REPO_ROOT
 
 pytestmark = pytest.mark.security
@@ -19,6 +20,9 @@ SIGNATURES = [
     for line in (SENSOR / "aegisnet.rules").read_text(encoding="utf-8").splitlines()
     if line and not line.startswith("#")
 ]
+
+
+TRIAL = "known-malware.aegisnet.test"
 
 
 def settings(unit: str) -> set[str]:
@@ -32,18 +36,31 @@ def guide() -> str:
 def test_a_signature_only_ever_reports() -> None:
     sids = [int(sid) for line in SIGNATURES for sid in re.findall(r"\bsid:(\d+);", line)]
 
-    assert len(SIGNATURES) == len(sids) == len(set(sids)) == 7
+    assert len(SIGNATURES) == len(sids) == len(set(sids)) == 8
     assert all(line.startswith("alert ") for line in SIGNATURES)
     assert all(9_200_001 <= sid <= 9_200_099 for sid in sids), "the range the file claims"
 
 
 def test_d_002_counts_every_alert_that_the_signatures_raise() -> None:
-    raised = [line for line in SIGNATURES if "flowbits:noalert" not in line]
+    raised = [line for line in SIGNATURES if "flowbits:noalert" not in line and TRIAL not in line]
     said = [re.findall(r'msg:"([^"]+)"', line)[0].lower() for line in raised]
 
     assert len(said) == 4, "HTTP, FTP, Telnet and SSH"
     for text in said:
         assert any(pattern in text for pattern in AuthBurstParams().signature_patterns), text
+
+
+def test_the_guide_s_trial_is_known_malware_to_d_006_and_to_nobody_else() -> None:
+    """Looking up one name shows that everything between the network and the queue works. The name
+    ends in ``.test``, which nobody can register (RFC 2606)."""
+    [trial] = [line for line in SIGNATURES if TRIAL in line]
+
+    assert f"\nnslookup {TRIAL}\n" in guide()
+    assert trial.startswith("alert dns any any -> any any ") and f'content:"{TRIAL}"' in trial
+    assert "classtype:trojan-activity;" in trial, "which Suricata writes as the category below"
+    assert THREATS["a network trojan was detected"] == "malware"
+    assert "not malware" in trial, "whoever opens the case reads that it was a trial"
+    assert not any(pattern in trial.lower() for pattern in AuthBurstParams().signature_patterns)
 
 
 def test_over_http_only_a_password_that_was_sent_and_refused_counts() -> None:
@@ -145,7 +162,7 @@ def test_only_what_no_rule_reads_is_switched_off() -> None:
 
 def test_a_day_without_a_connection_costs_no_signature() -> None:
     """Without ``--fail``, suricata-update takes a source that it could not fetch for an empty one.
-    Tried on Ubuntu 24.04 with the connection cut: 7 signatures were left of 53,434."""
+    Tried on Ubuntu 24.04 with the connection cut: only our own were left of 53,434."""
     unit = settings("aegisnet-signatures.service")
     [command] = [line for line in unit if line.startswith("ExecStart=")]
     timer = settings("aegisnet-signatures.timer")

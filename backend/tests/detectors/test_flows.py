@@ -6,7 +6,12 @@ from dataclasses import replace
 
 import pytest
 
-from aegisnet.domain.detectors.flows import is_unanswered, joined_half_way, parse_tcp_flags
+from aegisnet.domain.detectors.flows import (
+    is_unanswered,
+    joined_half_way,
+    parse_http_status,
+    parse_tcp_flags,
+)
 from tests.detectors.conftest import WINDOW_START, flow_row
 
 pytestmark = pytest.mark.unit
@@ -124,3 +129,9 @@ def test_flags_are_two_hexadecimal_digits_or_nothing() -> None:
     assert [parse_tcp_flags(text) for text in ("02", "1b", "DF", "0")] == [2, 27, 223, 0]
     for odd in (None, "", "1bb", "0x02", " 02", "zz", 2, True, ["02"], {"a": 1}):
         assert parse_tcp_flags(odd) is None, odd
+
+
+def test_the_status_of_a_web_server_is_three_digits_or_nothing() -> None:
+    assert [parse_http_status(text) for text in ("200", "301", "999")] == [200, 301, 999]
+    for odd in (None, "", "20", "2000", "099", "OK", "٤٠٤", " 404", 404, True, ["404"]):
+        assert parse_http_status(odd) is None, odd

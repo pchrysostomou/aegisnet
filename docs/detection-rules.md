@@ -616,7 +616,7 @@ out:
 | Guard | Hard negative that motivates it (fixture) |
 |---|---|
 | Whoever knocks from outside accuses nobody inside | `negative/knocking-from-outside`: a worm on the internet tries a web server fifty times and is recognised each time. Counting every match would accuse the server |
-| An answer that only repeats the question accuses nobody | a ping from outside that carries what a worm's ping carries, and a redirect that names the page it was asked for (`tests/detectors/test_known_malware.py`) |
+| An answer that only repeats the question accuses nobody | the last record of the same case: the server's redirect names the page that the worm had asked for, and a signature that looks at answers alone finds it there. In `tests/detectors/test_known_malware.py`, a ping from outside that carries what a worm's ping carries |
 | The publisher of a signature is taken at their word | `negative/harmless-by-their-publishers-own-words`: 180 matches in a class that speaks of trojans, by signatures that their publisher calls informational, minor or of low confidence |
 | Only the classes that speak of malware count | `negative/signatures-about-other-things`: 200 matches about remote support and an installer with extras |
 

@@ -194,11 +194,13 @@ class Renderer:
         on_the_answer: bool = False,
         rated: tuple[str, str] | None = None,
         asked_for: str | None = None,
+        sent_on_to: str | None = None,
     ) -> dict:
         """A Suricata signature hit; the auth-failure indicators D-002 reads, and what D-006
         reads. One that matched the server's answer is written down from the server's side.
-        ``rated`` is how bad and how sure its publisher calls the signature, and ``asked_for``
-        the name in a DNS question that it matched."""
+        ``rated`` is how bad and how sure its publisher calls the signature, ``asked_for`` the
+        name in a DNS question that it matched, and ``sent_on_to`` where a web server's redirect
+        sends whoever asked."""
         self.next_flow_id += 1
         record = {
             "timestamp": suricata_timestamp(when),
@@ -234,6 +236,10 @@ class Renderer:
             question = {"id": 4711, "opcode": 0, "rrname": asked_for, "rrtype": "A"}
             record["dns"] = {"query": [{"type": "query", "tx_id": 0, **question}]}
             record |= {"app_proto": "dns", "proto": "UDP"}
+        if sent_on_to:
+            host, _, page = sent_on_to.removeprefix("https://").partition("/")
+            request = {"hostname": host, "url": f"/{page}", "http_method": "GET"}
+            record["http"] = request | {"status": 301, "redirect": sent_on_to, "length": 0}
         if on_the_answer:
             record["direction"] = "to_client"
             for end in ("ip", "port"):
@@ -924,12 +930,13 @@ def payload_in_the_answer(r: Renderer) -> list[dict]:
 
 
 def knocking_from_outside(r: Renderer) -> list[dict]:
-    return [
-        r.alert(
-            when, "203.0.113.200", "10.10.0.30", 80, *WORM, app_proto="http", rated=SURE_AND_BAD
-        )
-        for when in spread(WINDOW_START + timedelta(minutes=1), 3000, 50)
-    ]
+    ends = "203.0.113.200", "10.10.0.30", 80
+    how = {"app_proto": "http", "rated": SURE_AND_BAD}
+    times = list(spread(WINDOW_START + timedelta(minutes=1), 3000, 50))
+    knocks = [r.alert(when, *ends, *WORM, **how) for when in times]
+    page = "https://www.lab.example.test/called-like-the-payload"
+    answer = r.alert(times[-1], *ends, *PAYLOAD, on_the_answer=True, sent_on_to=page, **how)
+    return [*knocks, answer]
 
 
 def harmless_by_their_publishers_own_words(r: Renderer) -> list[dict]:
@@ -1456,8 +1463,9 @@ CASES: list[Case] = [
         "negative",
         "knocking-from-outside",
         (
-            "A worm outside tries a web server fifty times and is recognised each time. The hard "
-            "negative: counting every match would accuse the server, which nothing has happened to."
+            "A worm outside tries a web server fifty times and is recognised each time, and in "
+            "the end the server's redirect repeats the page that it asked for. The hard negative: "
+            "counting every match would accuse the server, which nothing has happened to."
         ),
         knocking_from_outside,
         window_seconds=HOUR,

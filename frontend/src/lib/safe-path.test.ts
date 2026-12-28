@@ -9,6 +9,14 @@ describe("safeNext", () => {
     );
   });
 
+  it("keeps an alert as well, and says neither about the other", () => {
+    expect(safeNext("/alerts/5A4419F6-AF88-4B2B-BDAB-672F20331AF7")).toBe(
+      "/alerts/5a4419f6-af88-4b2b-bdab-672f20331af7",
+    );
+    expect(safeNext("/alerts")).toBe(QUEUE);
+    expect(safeNext("/alerts/incidents/5a4419f6-af88-4b2b-bdab-672f20331af7")).toBe(QUEUE);
+  });
+
   it("keeps a section this app serves", () => {
     expect(safeNext("/incidents")).toBe("/incidents");
     expect(safeNext("/assets")).toBe("/assets");
@@ -34,6 +42,8 @@ describe("safeNext", () => {
       "javascript:alert(1)",
       "/incidents/5a4419f6-af88-4b2b-bdab-672f20331af7@evil.test",
       "/incidents/5a4419f6-af88-4b2b-bdab-672f20331af7/../../evil",
+      "//alerts/5a4419f6-af88-4b2b-bdab-672f20331af7",
+      "/alerts/5a4419f6-af88-4b2b-bdab-672f20331af7?next=//evil.test",
       "\n/incidents",
       "/incidents\r\nSet-Cookie: x=1",
     ]) {
@@ -58,6 +68,7 @@ describe("isWorthRemembering", () => {
     expect(isWorthRemembering("/incidents")).toBe(true);
     expect(isWorthRemembering("/assets")).toBe(true);
     expect(isWorthRemembering("/incidents/5a4419f6-af88-4b2b-bdab-672f20331af7")).toBe(true);
+    expect(isWorthRemembering("/alerts/5a4419f6-af88-4b2b-bdab-672f20331af7")).toBe(true);
     expect(isWorthRemembering("/")).toBe(false);
     expect(isWorthRemembering("/login")).toBe(false);
     expect(isWorthRemembering("/reset")).toBe(false);

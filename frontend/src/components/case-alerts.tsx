@@ -34,7 +34,7 @@ function AlertRow({ alert, names, signatures, rules }: Readonly<{ alert: Alert }
       <td>
         <Link
           href={`/alerts/${alert.id}`}
-          aria-label={`${alert.rule_id} alert first seen ${formatUtc(alert.first_seen)}`}
+          aria-label={`${alert.rule_id}${rule ? ` ${rule.name}` : ""}, alert first seen ${formatUtc(alert.first_seen)}`}
         >
           <span className="mono">{alert.rule_id}</span>
           {rule ? <span className="rule-name"> {rule.name}</span> : null}

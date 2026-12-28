@@ -35,7 +35,9 @@ describe("case alert rows", () => {
     );
     expect(html).toContain("Periodic beaconing");
     expect(html).toContain("called 203.0.113.24:443 (cloud.example) 14 times");
-    expect(html).toContain('aria-label="D-004 alert first seen 2026-09-05 12:00:00Z"');
+    expect(html).toContain(
+      'aria-label="D-004 Periodic beaconing, alert first seen 2026-09-05 12:00:00Z"',
+    );
   });
 
   it("call malware by the name that its signature has", () => {
@@ -49,7 +51,9 @@ describe("case alert rows", () => {
   });
 
   it("does without the name of a rule that is not in the registry any more", () => {
-    expect(shown([observation("one", { rule_id: "D-099" })])).toContain("matched this rule");
+    const html = shown([observation("one", { rule_id: "D-099" })]);
+    expect(html).toContain("matched this rule");
+    expect(html).toContain('aria-label="D-099, alert first seen 2026-09-05 12:00:00Z"');
   });
 
   it("keeps each original link once and exposes a group's time range and peak severity while collapsed", () => {

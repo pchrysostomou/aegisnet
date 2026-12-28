@@ -15,13 +15,14 @@ export const QUEUE = "/incidents";
 /** The other pages a sign-in may land on. Fixed strings, compared exactly. */
 const SECTIONS = ["/incidents", "/assets", "/known-services", "/audit", "/account"] as const;
 
-const CASE_PATH =
-  /^\/incidents\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
+/** One case or one alert. */
+const ONE_OF_THEM =
+  /^\/(incidents|alerts)\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
 
 /** The route `raw` asked for, or the queue. Never anything else, and never `raw` itself. */
 export function safeNext(raw: string): string {
-  const match = CASE_PATH.exec(raw);
-  if (match) return `${QUEUE}/${match[1].toLowerCase()}`;
+  const match = ONE_OF_THEM.exec(raw);
+  if (match) return `${match[1] === "alerts" ? "/alerts" : QUEUE}/${match[2].toLowerCase()}`;
   const section = SECTIONS.find((known) => known === raw);
   return section ?? QUEUE;
 }

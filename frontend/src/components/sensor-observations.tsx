@@ -70,7 +70,7 @@ export function SensorObservations({ rows: inTime, bySize = false }: Readonly<Pr
                       {endpoint(row.src_ip, row.src_port)} → {endpoint(row.dest_ip, row.dest_port)}{" "}
                       {row.proto && visible(row.proto)}
                     </td>
-                    <td className="wide">
+                    <td className="wide finding">
                       {what(row)}
                       {row.sig_signature_id === null ? null : (
                         <div className="mono">Signature {row.sig_signature_id}</div>

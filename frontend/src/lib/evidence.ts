@@ -153,15 +153,15 @@ function portScan(f: Fields): Evidence {
       : `; ${plain(unanswered)} of ${count(flows, "connection")} had no answer`;
   return {
     finding: tried + answers,
-    note: "Either of the first two numbers is enough.",
+    note: "Either of the first two numbers is enough, from 20 connections on.",
     measurements: [
       ...row("Ports tried on one machine", ports, plain, { needed: atLeast(portsNeeded) }),
       ...row("Machines tried on one port", machines, plain, { needed: atLeast(machinesNeeded) }),
       ...row("Different targets, each a machine and a port", f.number("distinct_targets"), plain),
       ...row("Connections", flows, plain),
       ...row("Connections without an answer", unanswered, plain),
-      ...samples("Ports", triedPorts),
-      ...samples("Machines", triedMachines),
+      ...samples("Most tried ports", triedPorts),
+      ...samples("Most tried machines", triedMachines),
     ],
   };
 }
@@ -185,7 +185,7 @@ function failedSignIns(f: Fields): Evidence {
         needed: atLeast(f.number("threshold")),
       }),
       ...row("Services tried, each a machine and a port", services, plain),
-      ...samples("Services", where),
+      ...samples("Some of them", where),
       ...samples("Signatures that matched", f.list("signature_ids")),
       ...samples("What the sensor calls them", f.list("sample_categories")),
     ],
@@ -215,15 +215,15 @@ function strangeLookups(f: Fields): Evidence {
       "Any one of three things is enough: many random-looking names under one domain, many names " +
       "that do not exist, or many names with very long parts.",
     measurements: [
-      ...samples("Domain with the most names", domain === undefined ? [] : [domain]),
+      ...samples("Domain that stands out", domain === undefined ? [] : [domain]),
       ...row("Different names under it", names, plain, {
         needed: atLeast(f.number("threshold_unique_subdomains")),
       }),
-      ...row("Of these, names that look random", random, plain, { needed: "half of them" }),
+      ...row("Of these, names that look random", random, plain, { needed: "at least half" }),
       ...row("Answers that say “no such name”", missing, plain, {
         needed: atLeast(f.number("threshold_nxdomain")),
       }),
-      ...row("Their share of all answers", share, percent),
+      ...row("Their share of all answers", share, percent, { needed: "at least half" }),
       ...row("Answers", answers, plain),
       ...row("Names with a very long part", long, plain, {
         needed: atLeast(f.number("threshold_long_queries")),
@@ -323,7 +323,7 @@ function knownMalware(f: Fields): Evidence {
   const matches = f.number("matches");
   const signatures = f.number("distinct_signatures");
   const said = f.sayings("signature_ids");
-  const times = matches === undefined ? "" : `, ${count(matches, "time")} in all`;
+  const times = matches === undefined ? "" : `, ${count(matches, "time")} within one hour`;
   const many = signatures === undefined ? "a signature" : count(signatures, "signature");
   return {
     finding:

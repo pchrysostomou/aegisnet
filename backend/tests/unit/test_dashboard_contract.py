@@ -18,6 +18,12 @@ from typing import Any, get_args
 
 import pytest
 
+from aegisnet.domain.detectors import (
+    DnsAnomalyParams,
+    KnownMalwareDetector,
+    PortScanParams,
+    VolumeAnomalyDetector,
+)
 from aegisnet.domain.detectors.beaconing import Pattern
 from aegisnet.domain.detectors.dns_anomaly import Signal
 from aegisnet.domain.detectors.known_malware import Threat
@@ -114,3 +120,11 @@ def test_the_dashboard_has_a_phrase_for_every_word_of_a_rule(name: str, words: A
 def test_the_dashboard_says_each_reason_that_the_dns_rule_can_have() -> None:
     said = re.findall(r'signals\.includes\("(\w+)"\)', EVIDENCE)
     assert sorted(said) == sorted(get_args(Signal))
+
+
+def test_the_marks_that_the_dashboard_knows_by_heart_are_those_of_the_rules() -> None:
+    """A rule writes most of its marks into the evidence, and these it does not."""
+    assert f"from {PortScanParams().min_flows} connections on" in EVIDENCE
+    assert DnsAnomalyParams().nxdomain_ratio == 0.5 and EVIDENCE.count('"at least half"') == 2
+    assert VolumeAnomalyDetector().spec.window_seconds == 3600 and " in one hour`" in EVIDENCE
+    assert KnownMalwareDetector().spec.window_seconds == 3600 and " within one hour`" in EVIDENCE

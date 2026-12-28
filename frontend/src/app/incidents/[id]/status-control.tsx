@@ -23,6 +23,8 @@ export function StatusControl({
 }) {
   const { state, pending, form } = useCaseForm(moveStatus);
   const [target, setTarget] = useState<IncidentStatus | "">("");
+  // Kept here, because its box comes and goes with the status that is chosen.
+  const [reason, setReason] = useState("");
   const closing = target !== "" && isClosed(target);
 
   if (allowed.length === 0) {
@@ -68,6 +70,10 @@ export function StatusControl({
             type="text"
             maxLength={500}
             placeholder="confirmed with the owner"
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value);
+            }}
           />
         </div>
       ) : null}

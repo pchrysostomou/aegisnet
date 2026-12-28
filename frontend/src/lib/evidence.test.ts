@@ -40,7 +40,7 @@ describe("a port scan", () => {
 
   it("says how many ports of which machine, next to what the rule asks for", () => {
     const inventory: AddressName = { address: "10.10.0.5", name: "nas", source: "inventory" };
-    const { finding, table } = read("D-001", scan, [inventory]);
+    const { finding, table, note } = read("D-001", scan, [inventory]);
     expect(finding).toBe("tried 43 ports of 10.10.0.5 (nas); 41 of 50 connections had no answer");
     expect(table).toEqual({
       "Ports tried on one machine": "43 | at least 20",
@@ -48,10 +48,11 @@ describe("a port scan", () => {
       "Different targets, each a machine and a port": "43",
       Connections: "50",
       "Connections without an answer": "41",
-      Ports: "22, 80, 443",
-      Machines: "10.10.0.5 (nas)",
+      "Most tried ports": "22, 80, 443",
+      "Most tried machines": "10.10.0.5 (nas)",
       "Measured over": "2026-09-05 12:00:00Z to 2026-09-05 13:00:00Z",
     });
+    expect(note).toContain("from 20 connections on");
   });
 
   it("says one port on many machines when that is what is far over the mark", () => {
@@ -85,7 +86,7 @@ describe("attempts to sign in", () => {
   it("counts the services when there are several, and reads one that has no port", () => {
     const several = { ...burst, distinct_targets: 2, sample_targets: ["10.10.0.5:22", "10.10.0.6"] };
     expect(read("D-002", several).finding).toContain("14 times at 2 services");
-    expect(read("D-002", several).table.Services).toBe("10.10.0.5:22, 10.10.0.6");
+    expect(read("D-002", several).table["Some of them"]).toBe("10.10.0.5:22, 10.10.0.6");
   });
 });
 
@@ -111,10 +112,11 @@ describe("strange look-ups", () => {
 
   it("puts each number next to the mark that belongs to it", () => {
     expect(read("D-003", lookups).table).toMatchObject({
+      "Domain that stands out": "exfil.example",
       "Different names under it": "120 | at least 50",
-      "Of these, names that look random": "118 | half of them",
+      "Of these, names that look random": "118 | at least half",
       "Answers that say “no such name”": "3 | at least 50",
-      "Their share of all answers": "1.3 %",
+      "Their share of all answers": "1.3 % | at least half",
       "Names with a very long part": "0 | at least 20",
     });
   });
@@ -196,7 +198,7 @@ describe("known malware", () => {
     const { finding, table, note } = read("D-006", known, [], [locky]);
     expect(finding).toBe(
       "matched “ET MALWARE Ransomware Locky CnC Beacon”, " +
-        "a signature for malware’s command and control, 3 times in all",
+        "a signature for malware’s command and control, 3 times within one hour",
     );
     expect(table).toMatchObject({ Matches: "3 | at least 1", "Signature numbers": "2022952" });
     expect(note).toContain("name server");
@@ -205,7 +207,7 @@ describe("known malware", () => {
   it("is called by two of its names when there are many", () => {
     const three = { distinct_signatures: 3, signature_ids: [2022952, 2024218, 2024297] };
     const [blue, pulsar] = [{ id: 2024218, text: "ETERNALBLUE" }, { id: 2024297, text: "DOUBLEPULSAR" }];
-    const start = "matched 3 signatures for malware’s command and control, 3 times in all";
+    const start = "matched 3 signatures for malware’s command and control, 3 times within one hour";
     expect(said(three, blue, pulsar)).toBe(`${start}: “ETERNALBLUE”, “DOUBLEPULSAR” and 1 other`);
     expect(said(three, blue)).toBe(`${start}: “ETERNALBLUE” and 2 others`);
     expect(said({ ...three, distinct_signatures: 2 }, blue, pulsar)).toMatch(
@@ -214,7 +216,7 @@ describe("known malware", () => {
   });
 
   it("is still said when the records behind it are deleted, or belong to another alert", () => {
-    const bare = "matched 1 signature for malware’s command and control, 3 times in all";
+    const bare = "matched 1 signature for malware’s command and control, 3 times within one hour";
     expect(said({})).toBe(bare);
     expect(said({}, { id: 1, text: "somebody else's" })).toBe(bare);
   });

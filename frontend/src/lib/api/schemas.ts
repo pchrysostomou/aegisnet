@@ -7,6 +7,9 @@
  * drifted from the contract should fail here — loudly, in one place — rather than as an
  * undefined halfway down a component tree.
  *
+ * `backend/tests/unit/test_dashboard_contract.py` holds every list of names in this file
+ * against the one the API uses. A name that only one of the two knows would take a page down.
+ *
  * Deliberately not exhaustive. A field this dashboard does not render is a field it does not
  * validate; `.loose()` would be the opposite trade and would let a rename pass silently.
  */
@@ -44,6 +47,8 @@ export const timelineEntryType = z.enum([
 export type TimelineEntryType = z.infer<typeof timelineEntryType>;
 
 export const entityType = z.enum(["asset", "src_ip", "dest_ip", "domain"]);
+export const alertStatus = z.enum(["open", "correlated", "suppressed"]);
+export const sourceType = z.enum(["suricata_eve", "zeek_conn", "zeek_dns"]);
 
 /** 1..5, the only severities the backend will emit. */
 export const severity = z.number().int().min(1).max(5);
@@ -80,7 +85,7 @@ export const alert = z.object({
   first_seen: isoDateTime,
   last_seen: isoDateTime,
   event_count: z.number().int(),
-  status: z.enum(["open", "correlated", "suppressed"]),
+  status: alertStatus,
   evidence: z.record(z.string(), z.unknown()),
 });
 export type Alert = z.infer<typeof alert>;
@@ -88,7 +93,7 @@ export type Alert = z.infer<typeof alert>;
 export const alertDetail = alert.extend({
   observations: z.array(z.object({
     sample_id: z.uuid(), event_id: z.uuid(), batch_id: z.uuid(),
-    source_type: z.enum(["suricata_eve", "zeek_conn", "zeek_dns"]), source_label: z.string(),
+    source_type: sourceType, source_label: z.string(),
     sensor_uid: z.string().nullable(), event_time: isoDateTime, event_type: z.string(),
     src_ip: z.string().nullable(), dest_ip: z.string().nullable(),
     src_port: z.number().int().nullable(), dest_port: z.number().int().nullable(), proto: z.string().nullable(),
@@ -198,7 +203,8 @@ export type Brief = z.infer<typeof brief>;
 export const briefList = z.array(brief);
 export type BriefList = z.infer<typeof briefList>;
 
-export const assetEnvironment = z.enum(["prod", "staging", "dev", "lab", "unknown"]);
+export const assetEnvironments = ["lab", "dev", "staging", "prod_sim"] as const;
+export const assetEnvironment = z.enum(assetEnvironments);
 
 export const assetNetwork = z.object({
   id: z.uuid(),
@@ -224,7 +230,8 @@ export type Asset = z.infer<typeof asset>;
 export const assetPage = page(asset);
 export type AssetPage = z.infer<typeof assetPage>;
 
-export const auditResult = z.enum(["success", "denied", "error"]);
+export const auditResults = ["success", "denied", "error"] as const;
+export const auditResult = z.enum(auditResults);
 
 export const auditRow = z.object({
   id: z.number().int(),

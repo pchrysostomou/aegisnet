@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { SeverityBadge, StatusBadge } from "@/components/badges";
 import { CaseTitle } from "@/components/case-title";
+import { Pager } from "@/components/pager";
 import { SeverityProfile } from "@/components/severity-profile";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
@@ -57,11 +58,6 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
       </main>
     );
   }
-
-  const query = new URLSearchParams();
-  if (filters.status) query.set("status", filters.status);
-  if (filters.open) query.set("open", "1");
-  if (filters.severityMin) query.set("severity_min", String(filters.severityMin));
 
   return (
     <main>
@@ -125,16 +121,17 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
         </table>
       )}
 
-      {page.next_cursor ? (
-        <nav className="pager" aria-label="Pagination">
-          <Link
-            className="button secondary"
-            href={`/incidents?${new URLSearchParams({ ...Object.fromEntries(query), cursor: page.next_cursor }).toString()}`}
-          >
-            Older cases
-          </Link>
-        </nav>
-      ) : null}
+      <Pager
+        path="/incidents"
+        filters={{
+          status: filters.status,
+          open: filters.open ? "1" : undefined,
+          severity_min: filters.severityMin?.toString(),
+        }}
+        cursor={page.next_cursor}
+      >
+        Older cases
+      </Pager>
     </main>
   );
 }

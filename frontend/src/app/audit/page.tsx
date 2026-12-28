@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { Pager } from "@/components/pager";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
 import { listAudit } from "@/lib/api/inventory";
+import { auditResults } from "@/lib/api/schemas";
 import { currentUserOrNull } from "@/lib/session";
 import { signInAgainIfEnded } from "@/lib/session-ended";
 
@@ -13,7 +15,6 @@ export const dynamic = "force-dynamic";
 type Search = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" && v !== "" ? v : undefined);
 
-const RESULTS = ["success", "denied", "error"] as const;
 /** Action names are server-owned strings; only the ones this build knows are offered, so a
  * filter cannot be used to probe with arbitrary text. */
 const ACTION = /^[a-z][a-z0-9_.]{0,63}$/;
@@ -29,11 +30,12 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const actionRaw = one(params.action);
   const action = actionRaw && ACTION.test(actionRaw) ? actionRaw : undefined;
   const resultRaw = one(params.result);
-  const result = RESULTS.find((value) => value === resultRaw);
+  const result = auditResults.find((value) => value === resultRaw);
+  const cursor = one(params.cursor);
 
   let page;
   try {
-    page = await listAudit({ action, result });
+    page = await listAudit({ action, result, cursor });
   } catch (error) {
     signInAgainIfEnded(error, "/audit");
     return (
@@ -69,7 +71,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <label htmlFor="result">Result</label>
           <select id="result" name="result" defaultValue={result ?? ""}>
             <option value="">Any</option>
-            {RESULTS.map((value) => (
+            {auditResults.map((value) => (
               <option key={value} value={value}>
                 {value}
               </option>
@@ -87,7 +89,10 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       ) : (
         <div className="table-scroll" role="region" aria-label="Audit entries" tabIndex={0}>
           <table>
-            <caption>{page.items.length} rows, newest first</caption>
+            <caption>
+              {page.items.length} row{page.items.length === 1 ? "" : "s"}
+              {page.next_cursor || cursor ? " on this page" : ""}, newest first
+            </caption>
             <thead>
               <tr>
                 <th scope="col">When</th>
@@ -121,6 +126,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           </table>
         </div>
       )}
+      <Pager path="/audit" filters={{ action, result }} cursor={page.next_cursor}>
+        Older entries
+      </Pager>
     </main>
   );
 }

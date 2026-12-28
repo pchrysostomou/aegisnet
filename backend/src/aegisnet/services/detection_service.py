@@ -70,6 +70,9 @@ HOUR_SECONDS = 3600
 MOST_ALERTS: Final = 200
 """Of one rule in one window. A single packet can be enough for an alert, and whoever forges the
 sender of thousands would bury the one alert that is true (ADR-051)."""
+MOST_GROWING: Final = 1_000
+"""Of the others that have an alert already, as many go on growing in one run. Each is written on
+its own, which takes some milliseconds, and a flood that lasts has a run every minute."""
 
 
 class SweepError(ValueError):
@@ -333,7 +336,8 @@ class DetectionService:
     async def _those_to_tell(self, found: Sequence[NewAlert]) -> tuple[Sequence[NewAlert], int]:
         """All of them, or the clearest when there are too many, and how many are left out then.
         Those about a service that somebody expects do not count, because they never reach anybody.
-        One that is stored already is not left out, and goes on growing if there is more of it."""
+        One that is stored already is not left out, and goes on growing if there is more of it.
+        Those that nobody has touched for longest come first, so each has its turn."""
         if len(found) <= MOST_ALERTS:
             return found, 0
         expected = await self._alerts.expected(found)
@@ -348,7 +352,8 @@ class DetectionService:
             if alert.dedup_key in stored
             and stored[alert.dedup_key] < (alert.last_seen, alert.event_count)
         ]
-        return [*quiet, *clearest, *growing], len(rest) - len(stored)
+        growing.sort(key=lambda alert: (stored[alert.dedup_key], alert.dedup_key))
+        return [*quiet, *clearest, *growing[:MOST_GROWING]], len(rest) - len(stored)
 
     async def _baselines_for(self, events: Sequence[EventRow]) -> dict[str, Baseline]:
         """Address → its asset's outbound baseline, for the addresses the window contains.

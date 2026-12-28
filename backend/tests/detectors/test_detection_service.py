@@ -31,6 +31,7 @@ from aegisnet.domain.enums import (
     SampleRole,
 )
 from aegisnet.domain.ports import AlertFilter, KnownServiceRecord, Service
+from aegisnet.services import detection_service
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.detection_service import (
     MOST_ALERTS,
@@ -376,9 +377,9 @@ def forged(number: int) -> str:
     return str(ip_address("10.99.0.0") + number)
 
 
-def matches(h: Harness, source: str, times: int) -> None:
+def matches(h: Harness, source: str, times: int, *, after: int = 0) -> None:
     """A signature about malware has matched what this machine sent, once a minute."""
-    for number in range(times):
+    for number in range(after, after + times):
         at = WINDOW_START + timedelta(minutes=number)
         row = replace(
             flow_row(at, source, "203.0.113.77", 443, event_type=EventType.alert),
@@ -432,6 +433,32 @@ async def test_an_alert_that_was_told_goes_on_growing_in_a_flood() -> None:
     handed_over = h.alerts.handed_over
     await h.service.sweep(*HOUR)
     assert h.alerts.handed_over == handed_over + MOST_ALERTS, "there is nothing new about it"
+
+
+async def test_a_flood_that_lasts_is_not_written_down_in_one_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every alert that grows is a few statements. When thousands go on and on, each has its turn,
+    and none is said to be left out while it waits."""
+    monkeypatch.setattr(detection_service, "MOST_GROWING", 20)
+    h = Harness([KnownMalwareDetector()])
+    early = [forged(number) for number in range(50)]
+    for sender in early:
+        matches(h, sender, 2)
+    await h.service.sweep(*HOUR)
+    for number in range(50, 50 + MOST_ALERTS):
+        matches(h, forged(number), 10)
+
+    grown = []
+    for minute in range(2, 6):
+        for sender in early:
+            matches(h, sender, 1, after=minute)
+        before = h.alerts.handed_over
+        [run] = (await h.service.sweep(*HOUR)).runs
+        assert run.error_detail is None and h.alerts.handed_over == before + MOST_ALERTS + 20
+        counts = {alert.entity_value: alert.event_count for alert in h.alerts.rows.values()}
+        grown.append(sum(counts[sender] > 2 for sender in early))
+    assert grown == [20, 40, 50, 50]
 
 
 async def test_what_somebody_expects_takes_nobodys_place() -> None:

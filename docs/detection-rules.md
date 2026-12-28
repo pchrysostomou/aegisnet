@@ -68,6 +68,10 @@ output, in the lab, which is where it was found (`docs/evaluation.md` §9).
 The same section records the other half: a DNS record's direction comes from its own `type`,
 not from whether it carries an `rcode`, because EVE v3 puts an `rcode` on requests too.
 
+Nor does the source of an answer say who gave it. Suricata 8 writes the answer down from the name server's
+side, and Suricata 7, which Ubuntu installs, from the side of whoever asked. The server is the one with the
+lower port.
+
 ## Whether anybody answered, and who spoke (ADR-043)
 
 The sensor writes down which TCP flags it saw in each direction of a connection, and
@@ -308,7 +312,7 @@ over-long labels.
 | Rule id / version | `D-003` / 1 |
 | Base severity | 3 |
 | Window | 600 s |
-| Entity | `src_ip` (the client). Question records are attributed to their source; replies — those whose normalised `dns_rcode` is set, which since ADR-022 means the record's own `type` said `answer` or `response` — travel resolver → client and are attributed to their destination |
+| Entity | `src_ip` (whoever asked). A question is attributed to its source. An answer, a record whose normalised `dns_rcode` is set because its own `type` said `answer` or `response` (ADR-022), is attributed to the side with the higher port |
 | Events considered | `dns` records. Distinct names are counted from query records so a query/answer pair is one name; NXDOMAIN is counted from answer records |
 | MITRE hint | T1071.004 Application Layer Protocol: DNS (informational only) |
 

@@ -152,11 +152,14 @@ class DnsAnomalyDetector:
         )
 
     def _client_of(self, event: EventRow) -> str | None:
-        """Queries travel client → resolver, answers (the records carrying an rcode) travel
-        resolver → client; both are attributed to the client."""
-        if event.dns_rcode is not None:
-            return None if event.dest_ip is None else str(event.dest_ip)
-        return None if event.src_ip is None else str(event.src_ip)
+        """Whoever asked: the source of a question. An answer, a record with an rcode, is written
+        from the server's side by Suricata 8 and from the client's by Suricata 7. The server is
+        the side with the lower port."""
+        from_the_server = event.dns_rcode is not None and (
+            (event.src_port or 0) <= (event.dest_port or 0)
+        )
+        client = event.dest_ip if from_the_server else event.src_ip
+        return None if client is None else str(client)
 
     def run(self, window: EventWindow) -> list[DetectionResult]:
         per_client: dict[str, _Tally] = {}

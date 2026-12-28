@@ -399,12 +399,14 @@ async def test_the_record_says_what_no_column_holds(sessions) -> None:  # type: 
         flow | {"src_port": 10, "alert": hit | {"metadata": said}},
         alert | {"src_port": 11, "app_proto": "http", "http": {"status": 301}},
         alert | {"src_port": 12, "app_proto": "http", "http": {"url": "/"}},
+        alert | {"src_port": 13, "tunnel": {"src_ip": "203.0.113.9", "dest_ip": "10.10.0.1"}},
+        alert | {"src_port": 14, "tunnel": {"src_ip": "somebody", "dest_ip": "10.10.0.1"}},
     ]
     ingest = IngestService(
         SqlIngestStore(sessions), limits_from_settings(make_settings()), clock=lambda: T0
     )
     summary = await ingest.ingest([json.dumps(one) for one in records], PROVENANCE)
-    assert summary.counts.stored == 12
+    assert summary.counts.stored == 14
     store = SqlEventReadStore(sessions)
     loaded, _ = await store.load(WINDOW_START, WINDOW_END, max_events=20)
     assert {
@@ -412,17 +414,19 @@ async def test_the_record_says_what_no_column_holds(sessions) -> None:  # type: 
         for row in loaded
     } == {
         1: (0x02, 0x14, None),
-        **dict.fromkeys((5, 7, 8, 9, 11, 12), (None, None, "to_client")),
+        **dict.fromkeys((5, 7, 8, 9, 11, 12, 13, 14), (None, None, "to_client")),
         **dict.fromkeys((2, 3, 4, 6, 10), (None, None, None)),
     }
     assert {row.src_port: (row.publisher_severity, row.publisher_confidence) for row in loaded} == {
         7: ("Major", "High")
-    } | dict.fromkeys({1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12}, (None, None))
+    } | dict.fromkeys({1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14}, (None, None))
     assert {row.src_port: row.http_status for row in loaded if row.http_status} == {11: 301}
+    outer = {row.src_port: [*map(str, row.wrapped_in)] for row in loaded if row.wrapped_in}
+    assert outer == {13: ["203.0.113.9", "10.10.0.1"]}
     assert all(row.payload is None for row in loaded), "a sweep never carries the record itself"
     page = await store.query(EventQuery(WINDOW_START, WINDOW_END))
     assert all(row.tcp_flags_toserver is None and row.direction is None for row in page.items)
-    assert all(row.publisher_severity is None for row in page.items)
+    assert all(row.publisher_severity is None and row.wrapped_in is None for row in page.items)
 
 
 async def test_matching_sensor_evidence_never_changes_detector_inputs(

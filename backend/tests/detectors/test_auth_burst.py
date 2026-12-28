@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address, ip_network
 from uuid import uuid4
 
 import pytest
@@ -216,6 +217,23 @@ def test_a_login_that_only_the_class_calls_unsuccessful_is_one_all_the_same() ->
     )
     [hit] = AuthBurstDetector().run(_window(from_the_servers_side(refusal)))
     assert hit.entity.value == ATTACKER and hit.evidence["sample_targets"] == ["10.10.0.20:22"]
+
+
+def test_somebody_outside_cannot_have_a_machine_inside_named() -> None:
+    """Two kinds of packet name whomever their sender likes: an answer that nobody had asked for,
+    and one that came wrapped in another."""
+    detector, stranger = AuthBurstDetector(), ip_address("203.0.113.9")
+    unasked = [
+        replace(row, src_ip=stranger, pkts_toserver=0)
+        for row in from_the_servers_side(_burst(12, 60))
+    ]
+    named = {hit.entity.value for hit in detector.run(_window(unasked))}
+    assert named == {str(stranger)}, "whoever sends unasked has opened the conversation"
+    outer = stranger, ip_address("10.10.0.20")
+    wrapped = [replace(row, wrapped_in=outer) for row in _burst(12, 60)]
+    assert detector.run(_window(wrapped)) == []
+    ours = replace(_window(wrapped), home=(ip_network(f"{stranger}/32"),))
+    assert [hit.entity.value for hit in detector.run(ours)] == [ATTACKER]
 
 
 def test_an_alert_with_half_its_addresses_is_not_guessed_at() -> None:

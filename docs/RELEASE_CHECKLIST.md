@@ -6,7 +6,7 @@ Finished on 2026-12-28, and the last one.
 
 | Check | Result |
 |---|---|
-| `make check` | Ruff, both import contracts, mypy and 2,864 hermetic tests passed. |
+| `make check` | Ruff, both import contracts, mypy and 2,880 hermetic tests passed. |
 | PostgreSQL 16 | `make test-db`: 189 database tests passed. |
 | Dashboard | TypeScript, ESLint, 319 unit tests and the production build passed. |
 | Browser suite | 31 Playwright checks passed against the stack below, as an analyst and as a viewer. |

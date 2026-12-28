@@ -236,9 +236,10 @@ review and nowhere else. The current answer is §6 of the threat model, which th
 - **2026-12-28, the code read by somebody who had not written it.** **T-1.13** and **T-1.14** are new, and both are about
   what a stranger can do with a few packets. A burst of them with forged senders kept every machine without a case for
   the rest of the day. One forged question in each direction excused two machines that both had malware. And a web server
-  or a mail server whose answer repeats what a stranger had sent it was accused of that malware. The first is bounded
-  now, and the queue says what was left out (ADR-051). The answers that are known to repeat a question accuse nobody, and
-  any other is an alert of its own, which says so and is less sure. What a stranger can still bring about is written down
-  (R-6). A case that had grown since its page was opened could be closed with what nobody had read, and the closure is
-  held to the page now (T-2.3). The daily job on the sensor may write to one directory more, the one with Suricata's
-  configuration, because the sensor did not listen to the network's own public addresses (T-1.12).
+  or a mail server whose answer repeats what a stranger had sent it was accused of that malware. So was any machine that
+  a stranger named in a packet wrapped inside another one, or sent an answer that it had never asked for. The first is
+  bounded now, and the queue says what was left out (ADR-051). The answers that are known to repeat a question accuse
+  nobody, and any other is an alert of its own, which says so and is less sure. What a stranger can still bring about is
+  written down (R-6). A case that had grown since its page was opened could be closed with what nobody had read, and the
+  closure is held to the page now (T-2.3). The daily job on the sensor may write to one directory more, the one with
+  Suricata's configuration, because the sensor did not listen to the network's own public addresses (T-1.12).

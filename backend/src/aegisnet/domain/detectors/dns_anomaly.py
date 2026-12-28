@@ -25,6 +25,7 @@ from aegisnet.domain.ports import EventRow
 Signal = Literal["tunnel", "nxdomain", "long_labels"]
 """What made a client stand out, as the evidence says it."""
 
+DNS_PORT: Final = 53
 SIGNAL_SATURATION: Final = 3.0
 SUSPICIOUS_LABEL_CHARS: Final = 16
 """A label shorter than this is never called high-entropy, whatever its characters."""
@@ -154,21 +155,26 @@ class DnsAnomalyDetector:
     def _client_of(self, event: EventRow) -> str | None:
         """Whoever asked: the source of a question. An answer, a record with an rcode, is written
         from the server's side by Suricata 8 and from the client's by Suricata 7. The server is
-        the side with the lower port."""
+        the side at port 53, or else the one with the lower port."""
+        source, target = event.src_port or 0, event.dest_port or 0
         from_the_server = event.dns_rcode is not None and (
-            (event.src_port or 0) <= (event.dest_port or 0)
+            source == DNS_PORT or (target != DNS_PORT and source <= target)
         )
         client = event.dest_ip if from_the_server else event.src_ip
         return None if client is None else str(client)
 
     def run(self, window: EventWindow) -> list[DetectionResult]:
+        records = [
+            (client, (event.dns_query or "").rstrip(".").lower(), event)
+            for event in window.events
+            if event.event_type is EventType.dns and (client := self._client_of(event)) is not None
+        ]
+        asked = {(client, name) for client, name, event in records if event.dns_rcode is None}
+
         per_client: dict[str, _Tally] = {}
-        for event in window.events:
-            if event.event_type is not EventType.dns:
-                continue
-            client = self._client_of(event)
-            if client is None:
-                continue
+        for client, name, event in records:
+            if (client, name) not in asked:
+                continue  # an answer to nobody's question, which anybody can send
             tally = per_client.setdefault(client, _Tally())
             tally.events.append(event)
             if event.dns_rcode is not None:
@@ -177,8 +183,7 @@ class DnsAnomalyDetector:
                     tally.nxdomain += 1
                 continue
             tally.query_records += 1
-            if event.dns_query:
-                name = event.dns_query.rstrip(".").lower()
+            if name:
                 tally.names.add(name)
                 tally.per_domain.setdefault(base_domain(name), set()).add(name)
 

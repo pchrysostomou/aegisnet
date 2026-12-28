@@ -176,6 +176,10 @@ read before anybody sees it, and every document was checked against the code. To
 - D-002 also took attacks on programs for logins, because the classes of both end in the words "privilege gain". It
   asks for the class of a failed login in full now. Nor does a trojan that reports to its server count any more, though
   it may be called Brute Ratel.
+- Somebody outside could have D-002 or D-003 name a machine inside that had done nothing: with answers that nobody had
+  asked for, or with packets wrapped in other ones, which Suricata opens and believes. Neither rule counts such answers
+  any more, D-002 leaves out what a stranger had wrapped, and a sensor that is set up with the guide opens none of the
+  kinds that get past a router.
 - Closing a case also closed what had joined it, or become worse, after the page was opened. The closure is
   refused now, and the page shows what is new. In the API, whoever hands back the `revision` of a case gets the answer
   `409 case_has_grown`.

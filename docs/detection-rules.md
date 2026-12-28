@@ -78,8 +78,8 @@ The same section records the other half: a DNS record's direction comes from its
 not from whether it carries an `rcode`, because EVE v3 puts an `rcode` on requests too.
 
 Nor does the source of an answer say who gave it. Suricata 8 writes the answer down from the name server's
-side, and Suricata 7, which Ubuntu installs, from the side of whoever asked. The server is the one with the
-lower port.
+side, and Suricata 7, which Ubuntu installs, from the side of whoever asked. The server is the one at port 53, or
+else the one with the lower port.
 
 ## Whether anybody answered, and who spoke (ADR-043)
 
@@ -112,14 +112,28 @@ An `alert` record is written from the side of the packet that raised it, and its
 side that was. After `to_client` the packet was the server's, so the record's source is the
 server and its destination the client. D-002 asks this one, and then whether the packet turned a login down.
 
-Neither the flags nor the direction are columns. Nor is what D-006 asks: how bad and how sure the publisher of a
-signature calls it, and with which status a web server answered. The sweep reads these six values out of the stored
-record, so events imported by an earlier version answer too
+Somebody outside can make the sensor write down what nobody inside has done, in two ways, and no rule may accuse a
+machine because of it:
+
+- **An answer that nobody had asked for.** The sensor takes whatever looks like an answer for one. An `alert` record then
+  says that the client had sent nothing, and D-002 and D-006 take whoever sent the packet for the caller. D-003 counts
+  an answer only when its client was seen asking for the same name.
+- **A packet inside a packet.** Suricata opens VXLAN, Geneve, Teredo, GRE and IP in IP, and names the addresses that it
+  finds inside, which are whatever the sender wrote there. An `alert` record says who had sent the outer packet and to
+  whom. When it came from outside to a machine inside, D-002 and D-006 leave the alert out. The records of connections
+  and of DNS do not say so, and that is why [the guide](live-sensor.md#2-install-the-sensor) has the sensor open none of
+  the first three. The other two hardly ever get past a home router. A sensor in front of the router can tell only when
+  the router's own public address is in `HOME_NETWORKS`. Some providers wrap all the traffic of a house (DS-Lite, 6in4).
+  There the address of their end belongs in the list as well, or what they bring counts as a stranger's.
+
+Neither the flags nor the direction are columns. Nor are the two ends of the outer packet, nor what D-006 asks: how bad
+and how sure the publisher of a signature calls it, and with which status a web server answered. The sweep reads these
+eight values out of the stored record, so events imported by an earlier version answer too
 ([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
 
 ## What is inside the network (ADR-046)
 
-D-001, D-004, D-005 and D-006 ask whether an address belongs to the network that is watched. Two kinds do:
+Every rule but D-003 asks whether an address belongs to the network that is watched. Two kinds do:
 
 - what `domain/detectors/addresses.py` lists: private addresses (RFC 1918, and `fc00::/7` of IPv6), loopback, link-local,
   carrier-grade NAT, unspecified, multicast and reserved space. The RFC 5737 documentation ranges that the synthetic
@@ -287,7 +301,8 @@ the machine that was being attacked
 
 **Algorithm.** Tally matching alerts per source in time order. The source of an alert and its target
 are the record's own, except when the server's packet raised it (`"direction": "to_client"`). That packet turned a
-login down, and the two are [the other way round](#whether-anybody-answered-and-who-spoke-adr-043). A source fires
+login down, and the two are [the other way round](#whether-anybody-answered-and-who-spoke-adr-043). A packet that
+somebody outside had wrapped in one of their own does not count. A source fires
 when it has at least
 `failures` indicators **and** the densest `burst_seconds` span among them holds at least
 `failures` (a two-pointer sweep over the sorted times).
@@ -309,6 +324,7 @@ when it has at least
 | The count is absolute | `negative/fat-finger-three-then-success`: three failures, then a normal session; `negative/eight-failures-under-threshold`: a real burst, under the count |
 | Only alerts whose text reads like an auth failure count | `negative/unrelated-alerts-volume`: 100 informational alerts from one source |
 | Malware that is known by name is not a failed login | a machine that reports to a Brute Ratel server (`tests/detectors/test_auth_burst.py`) |
+| Nobody outside can have a machine inside named | twelve refusals within a minute that nobody had asked for, and twelve that came wrapped in a stranger's packets (the same tests) |
 
 **Positive cases.** `ssh-brute-200-in-90s`, `http-login-failures-60`, `password-refused-by-a-camera`
 (30 refusals by a camera's web page, each of which names the camera as its source; version 1 blames
@@ -340,8 +356,8 @@ of whoever had asked.
 | Rule id / version | `D-003` / 2 |
 | Base severity | 3 |
 | Window | 600 s |
-| Entity | `src_ip` (whoever asked). A question is attributed to its source. An answer, a record whose normalised `dns_rcode` is set because its own `type` said `answer` or `response` (ADR-022), is attributed to the side with the higher port |
-| Events considered | `dns` records. Distinct names are counted from query records so a query/answer pair is one name; NXDOMAIN is counted from answer records |
+| Entity | `src_ip` (whoever asked). A question is attributed to its source. An answer, a record whose normalised `dns_rcode` is set because its own `type` said `answer` or `response` (ADR-022), is attributed to the side that is not at port 53, or else to the one with the higher port |
+| Events considered | `dns` records. Distinct names are counted from query records so a query/answer pair is one name; NXDOMAIN is counted from answer records, and only when the same client asked for the same name in the same window |
 | MITRE hint | T1071.004 Application Layer Protocol: DNS (informational only) |
 
 **Parameters** (`DnsAnomalyParams`):
@@ -380,6 +396,7 @@ the most names, 128 characters at most), `top_domain_names`, `top_domain_suspici
 | The tunnel signal needs at least half of a domain's names to be long, high-entropy labels, not just many of them | `negative/resolver-high-volume`: a resolver forwarding 400 queries for 150 hosts of one organisation (`svc000` … `svc149`). 150 distinct subdomains would trip a unique-subdomain count on its own |
 | CDN and cloud suffixes are allow-listed for the tunnel and long-label signals | `negative/cdn-cloud-hostnames`: 120 queries cycling through eight random-looking CDN and cloud hostnames |
 | The storm signal needs both a count and a share; volume alone never fires | `negative/resolver-high-volume` again (5 % NXDOMAIN over 400 answers); `negative/dnssec-txt-heavy`: 100 DMARC, DKIM, DNSKEY and DS lookups, TXT-heavy but low entropy and never NXDOMAIN |
+| An answer counts only when somebody had asked | a stranger who sends 60 NXDOMAIN answers to a machine that never asked for those names (`tests/detectors/test_dns_anomaly.py`) |
 
 **Positive cases.** `tunnel-random-subdomains-txt` (300 distinct 40-hex-character labels under one
 domain; the tunnel and long-label signals both fire), `nxdomain-storm-dga` (120 random domains,
@@ -589,9 +606,11 @@ somebody who has seen the malware before ([ADR-046](adr/ADR-046-a-signature-that
 
 **Algorithm.** Tally the matches by machine and kind of threat, and fire at `min_matches`. What a machine answers somebody
 outside has a tally of its own. Whoever asks decides how often it answers, and many answers would otherwise hide the few
-calls that it makes unasked. Three kinds of match are left out:
+calls that it makes unasked. Four kinds of match are left out:
 
-- what a machine outside sends to one inside;
+- what a machine outside sends to one inside, also when it looks like the answer to a question that nobody had asked;
+- what somebody outside had [wrapped in a packet of their own](#whether-anybody-answered-and-who-spoke-adr-043) and sent
+  to a machine inside, whichever machines it names;
 - the answer that it gets, when that is known to repeat the question. A name server's answer holds the name that was
   asked for, and a ping comes back with what it carried. The same goes for what the sensor recognises as SMTP, IMAP,
   POP3, FTP or SIP, and for a web server's redirects and errors (any status from 300 up);
@@ -617,7 +636,8 @@ calls that it makes unasked. Three kinds of match are left out:
 | Guard | Hard negative that motivates it (fixture) |
 |---|---|
 | Whoever knocks from outside accuses nobody inside | `negative/knocking-from-outside`: a worm on the internet tries a web server fifty times and is recognised each time. Counting every match would accuse the server |
-| An answer that is known to repeat the question accuses nobody | the last record of the same case: the server's redirect names the page that the worm had asked for, and a signature that looks at answers alone finds it there. In `tests/detectors/test_known_malware.py`, a ping from outside that carries what a worm's ping carries |
+| An answer that is known to repeat the question accuses nobody | the same case: the server's redirect names the page that the worm had asked for, and a signature that looks at answers alone finds it there. In `tests/detectors/test_known_malware.py`, a ping from outside that carries what a worm's ping carries |
+| What somebody outside made up accuses nobody | the last two records of the same case: an answer that the server had never asked for, and a packet of the worm's with a question inside that names the server's neighbour as the one who asks |
 | Any other answer to somebody outside is an alert of its own, less sure and no worse for being asked again | a database that turns somebody away by name, in a protocol that the sensor does not know, when that name holds the words of a signature. Nothing in the record tells it from a back door (the same tests) |
 | The publisher of a signature is taken at their word | `negative/harmless-by-their-publishers-own-words`: 180 matches in a class that speaks of trojans, by signatures that their publisher calls informational, minor or of low confidence |
 | Only the classes that speak of malware count | `negative/signatures-about-other-things`: 200 matches about remote support and an installer with extras |

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta
+from ipaddress import ip_address
 
 import pytest
 
@@ -47,11 +48,13 @@ def _dns(
     return replace(row, dns_query=name, dns_rrtype=rrtype, dns_rcode=rcode)
 
 
-def _from_the_sensor(when: datetime, name: str, suricata: int) -> list[EventRow]:
+def _from_the_sensor(
+    when: datetime, name: str, suricata: int, *, port: int = 51000
+) -> list[EventRow]:
     """A question and its answer in the words of Suricata 7.0.3 and 8.0.6. The older one writes the
     answer down from the client's side, as it does with the question."""
-    client = {"src_ip": CLIENT, "src_port": 51000, "dest_ip": RESOLVER, "dest_port": 53}
-    server = {"src_ip": RESOLVER, "src_port": 53, "dest_ip": CLIENT, "dest_port": 51000}
+    client = {"src_ip": CLIENT, "src_port": port, "dest_ip": RESOLVER, "dest_port": 53}
+    server = {"src_ip": RESOLVER, "src_port": 53, "dest_ip": CLIENT, "dest_port": port}
     question = {"rrname": name, "rrtype": "A"}
     records = (
         [
@@ -192,14 +195,33 @@ def test_without_a_tunnel_it_names_the_domain_with_the_most_names() -> None:
 
 
 @pytest.mark.parametrize("suricata", [7, 8])
-def test_a_storm_names_whoever_asked_and_not_the_name_server(suricata: int) -> None:
+@pytest.mark.parametrize("port", [51000, 40])
+def test_a_storm_names_whoever_asked_and_not_the_name_server(suricata: int, port: int) -> None:
     rows: list[EventRow] = []
     for i in range(60):
-        rows += _from_the_sensor(WINDOW_START + timedelta(seconds=i), f"dga{i}.example", suricata)
+        when = WINDOW_START + timedelta(seconds=i)
+        rows += _from_the_sensor(when, f"dga{i}.example", suricata, port=port)
     [hit] = DnsAnomalyDetector().run(_window(rows))
     assert hit.entity.value == CLIENT
     assert hit.evidence["signals"] == ["nxdomain"]
     assert (hit.evidence["query_records"], hit.evidence["nxdomain_answers"]) == (60, 60)
+
+
+@pytest.mark.parametrize("suricata", [7, 8])
+@pytest.mark.parametrize("port", [40, 53, 5555])
+def test_answers_that_nobody_asked_for_name_nobody(suricata: int, port: int) -> None:
+    """A stranger sends a storm of them to port 53 of a machine inside. The older sensor takes that
+    machine for the server, whatever port they come from."""
+    rows: list[EventRow] = []
+    for i in range(60):
+        when = WINDOW_START + timedelta(seconds=i)
+        _, answer = _from_the_sensor(when, f"dga{i}.example", suricata)
+        stranger, machine = ("203.0.113.9", port), (CLIENT, 53)
+        source, target = (stranger, machine) if suricata == 8 else (machine, stranger)
+        ends = {"src_ip": ip_address(source[0]), "src_port": source[1]}
+        ends |= {"dest_ip": ip_address(target[0]), "dest_port": target[1]}
+        rows.append(replace(answer, **ends))
+    assert DnsAnomalyDetector().run(_window(rows)) == []
 
 
 def test_the_nxdomain_signal_needs_count_and_ratio() -> None:

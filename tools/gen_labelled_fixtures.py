@@ -195,12 +195,15 @@ class Renderer:
         rated: tuple[str, str] | None = None,
         asked_for: str | None = None,
         sent_on_to: str | None = None,
+        unasked: bool = False,
+        wrapped: tuple[str, str] | None = None,
     ) -> dict:
         """A Suricata signature hit; the auth-failure indicators D-002 reads, and what D-006
         reads. One that matched the server's answer is written down from the server's side.
         ``rated`` is how bad and how sure its publisher calls the signature, ``asked_for`` the
         name in a DNS question that it matched, and ``sent_on_to`` where a web server's redirect
-        sends whoever asked."""
+        sends whoever asked. ``unasked`` marks an answer that nobody had asked for, and
+        ``wrapped`` says who sent the match inside a packet of their own, and to whom."""
         self.next_flow_id += 1
         record = {
             "timestamp": suricata_timestamp(when),
@@ -240,6 +243,15 @@ class Renderer:
             host, _, page = sent_on_to.removeprefix("https://").partition("/")
             request = {"hostname": host, "url": f"/{page}", "http_method": "GET"}
             record["http"] = request | {"status": 301, "redirect": sent_on_to, "length": 0}
+        if unasked:
+            packets = {"pkts_toserver": 0, "pkts_toclient": 1}
+            sizes = {"bytes_toserver": 0, "bytes_toclient": 90}
+            record["flow"] = packets | sizes | {"start": record["timestamp"]}
+        if wrapped:
+            sender, receiver = wrapped
+            ends = {"src_ip": sender, "src_port": 5000, "dest_ip": receiver, "dest_port": 4789}
+            record["pkt_src"] = "vxlan encapsulation"
+            record["tunnel"] = ends | {"proto": "UDP", "depth": 1, "pkt_src": "wire/pcap"}
         if on_the_answer:
             record["direction"] = "to_client"
             for end in ("ip", "port"):
@@ -936,7 +948,15 @@ def knocking_from_outside(r: Renderer) -> list[dict]:
     knocks = [r.alert(when, *ends, *WORM, **how) for when in times]
     page = "https://www.lab.example.test/called-like-the-payload"
     answer = r.alert(times[-1], *ends, *PAYLOAD, on_the_answer=True, sent_on_to=page, **how)
-    return [*knocks, answer]
+    # Nobody inside has asked for this, and nobody inside has said that.
+    worm, server, _ = ends
+    name = {"asked_for": "cnc.example", "rated": SURE_AND_BAD}
+    unasked = r.alert(
+        times[-1], server, worm, 53, *COMMANDERS_NAME, on_the_answer=True, unasked=True, **name
+    )
+    forged = "10.10.0.86", "10.10.0.53", 53
+    wrapped = r.alert(times[-1], *forged, *COMMANDERS_NAME, wrapped=(worm, server), **name)
+    return [*knocks, answer, unasked, wrapped]
 
 
 def harmless_by_their_publishers_own_words(r: Renderer) -> list[dict]:
@@ -1464,8 +1484,10 @@ CASES: list[Case] = [
         "knocking-from-outside",
         (
             "A worm outside tries a web server fifty times and is recognised each time, and in "
-            "the end the server's redirect repeats the page that it asked for. The hard negative: "
-            "counting every match would accuse the server, which nothing has happened to."
+            "the end the server's redirect repeats the page that it asked for. An answer that "
+            "nobody had asked for follows, and a packet of the worm's with a question in it that "
+            "a neighbour never put. The hard negative: counting every match would accuse the "
+            "server and its neighbour, and nothing has happened to either."
         ),
         knocking_from_outside,
         window_seconds=HOUR,

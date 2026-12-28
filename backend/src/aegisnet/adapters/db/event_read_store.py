@@ -23,6 +23,7 @@ from aegisnet.adapters.db.models import AssetNetwork, Event, IngestBatch
 from aegisnet.domain.assets import IPAddress, IPNetwork
 from aegisnet.domain.detectors.addresses import INTERNAL_NETWORKS
 from aegisnet.domain.detectors.flows import parse_http_status, parse_tcp_flags
+from aegisnet.domain.detectors.matches import parse_outer
 from aegisnet.domain.enums import EventType, SourceType
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import EventQuery, EventReadStore, EventRow, EventStats, Page
@@ -66,11 +67,14 @@ FROM_THE_RECORD = tuple(
         ("said_severity", EventType.alert, ("alert", "metadata", "signature_severity", "0")),
         ("said_confidence", EventType.alert, ("alert", "metadata", "confidence", "0")),
         ("http_status", EventType.alert, ("http", "status")),
+        ("outer_sender", EventType.alert, ("tunnel", "src_ip")),
+        ("outer_receiver", EventType.alert, ("tunnel", "dest_ip")),
     )
 )
-"""Whether anybody answered a connection, which side's packet raised an alert, what the publisher
-of a signature says of it and how a web server answered are not columns. They are read out of the
-stored record, so events imported before a rule asked for them answer too (ADR-043)."""
+"""Whether anybody answered a connection, which side's packet raised an alert, who had wrapped it
+in another one, what the publisher of a signature says of it and how a web server answered are not
+columns. They are read out of the stored record, so events imported before a rule asked for them
+answer too (ADR-043)."""
 
 
 def _address(value: object) -> IPAddress | None:
@@ -117,6 +121,7 @@ def _row(row: Any, payload: dict[str, Any] | None, *, recorded: bool = False) ->
         publisher_severity=row.said_severity if recorded else None,
         publisher_confidence=row.said_confidence if recorded else None,
         http_status=parse_http_status(row.http_status) if recorded else None,
+        wrapped_in=parse_outer(row.outer_sender, row.outer_receiver) if recorded else None,
     )
 
 

@@ -14,6 +14,7 @@ from typing import Final
 
 from aegisnet.domain.assets import IPAddress
 from aegisnet.domain.detectors.known_malware import THREATS
+from aegisnet.domain.detectors.matches import brought_in, call_behind
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
     DetectionError,
@@ -77,14 +78,6 @@ def is_auth_failure(event: EventRow, patterns: tuple[str, ...]) -> bool:
         return False
     text = f"{event.sig_signature or ''} {category}".lower().replace("user-agent", "")
     return any(pattern in text for pattern in patterns)
-
-
-def attempt(event: EventRow) -> tuple[IPAddress | None, IPAddress | None, int | None]:
-    """Who tried to log in, on which host and at which port. A signature that matched the
-    server's refusal is written down from the server's side, with the server as the source."""
-    if event.direction == "to_client":
-        return event.dest_ip, event.src_ip, event.src_port
-    return event.src_ip, event.dest_ip, event.dest_port
 
 
 def densest_span(times: list[datetime], seconds: int) -> int:
@@ -163,8 +156,8 @@ class AuthBurstDetector:
         for event in window.events:
             if not is_auth_failure(event, params.signature_patterns):
                 continue
-            source_ip, host, port = attempt(event)
-            if source_ip is not None:
+            source_ip, host, port = call_behind(event)
+            if source_ip is not None and not brought_in(event, window.home):
                 per_source.setdefault(str(source_ip), _Tally()).add(event, host, port)
 
         bucket = window_bucket(window.start, self.window_seconds)

@@ -304,7 +304,7 @@ class EventRow:
     source_type: SourceType = SourceType.suricata_eve
     source_label: str = ""
     tcp_flags_toserver: int | None = None
-    """This and the five below come out of the stored record. They are filled where a detection
+    """This and the six below come out of the stored record. They are filled where a detection
     window is loaded and ``None`` everywhere else. A flow's flags say whether anybody answered."""
     tcp_flags_toclient: int | None = None
     direction: str | None = None
@@ -318,6 +318,8 @@ class EventRow:
     http_status: int | None = None
     """Of an alert about a web page, what the server answered: 200 is a page, 301 sends the caller
     to another one and 404 says that there is none."""
+    wrapped_in: tuple[IPAddress, IPAddress] | None = None
+    """Of an alert whose packet came inside another one, who had sent that one and to whom."""
 
 
 @dataclass(frozen=True, slots=True)

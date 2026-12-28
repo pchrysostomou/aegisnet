@@ -19,6 +19,7 @@ import yaml
 from aegisnet.domain.detectors import Baseline, Entity, EventWindow
 from aegisnet.domain.detectors.evaluation import Expectation
 from aegisnet.domain.detectors.flows import parse_http_status, parse_tcp_flags
+from aegisnet.domain.detectors.matches import parse_outer
 from aegisnet.domain.enums import EntityType, EventType
 from aegisnet.domain.eve.normalizer import normalize_lines
 from aegisnet.domain.models import NormalizedEvent
@@ -111,6 +112,10 @@ def row_from_normalized(event: NormalizedEvent, *, batch_id: UUID = EVALUATION_B
         publisher_severity=_said(event, EventType.alert, "alert", "metadata", "signature_severity"),
         publisher_confidence=_said(event, EventType.alert, "alert", "metadata", "confidence"),
         http_status=parse_http_status(_said(event, EventType.alert, "http", "status")),
+        wrapped_in=parse_outer(
+            _said(event, EventType.alert, "tunnel", "src_ip"),
+            _said(event, EventType.alert, "tunnel", "dest_ip"),
+        ),
     )
 
 

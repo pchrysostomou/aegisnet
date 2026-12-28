@@ -106,8 +106,8 @@ aegisnet/
 │   │   │   │                          baselines.py, registry.py, evaluation.py and the six
 │   │   │   │                          rules: port_scan · auth_burst · dns_anomaly ·
 │   │   │   │                          beaconing · volume_anomaly · known_malware (plus
-│   │   │   │                          addresses.py and flows.py: inside or outside, answered
-│   │   │   │                          or not)
+│   │   │   │                          addresses.py, flows.py and matches.py: inside or
+│   │   │   │                          outside, answered or not, and whose word it is)
 │   │   │   ├── redaction/             packet.py · pseudonyms.py · scanner.py · vocabulary.py
 │   │   │   │                          (ADR-029)
 │   │   │   ├── briefs/                schema.py and safety.py, the brief contract (ADR-030);

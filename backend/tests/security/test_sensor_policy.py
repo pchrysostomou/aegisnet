@@ -4,6 +4,7 @@ and no more. The sender itself is tested in tests/unit/test_send_events.py."""
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -189,6 +190,25 @@ def test_the_sensor_learns_every_day_which_addresses_are_the_network_s_own() -> 
     assert "--no-reload" in fetch.split(), "once a day is enough: it takes a minute of a core"
     reload = "/usr/bin/systemctl try-reload-or-restart suricata"
     assert f"ExecStopPost={reload}" in unit, "which runs on a day without a connection too"
+
+
+def test_the_sensor_opens_no_packet_that_a_stranger_wrapped_in_another() -> None:
+    """It would name the addresses that it finds inside, and those are whatever the sender wrote. In
+    Ubuntu's file much else is ``enabled: true``, and that stays."""
+    [change] = re.findall(r"^sudo sed -i '(/.decoder:/.+)' /etc/suricata/\S+yaml", guide(), re.M)
+    kinds = "\n".join(f"  {kind}:\n    enabled: true\n" for kind in ("teredo", "vxlan", "geneve"))
+    before = "eve-log:\n  enabled: true\n"
+    after = "##\n## Performance\n##\nluajit:\n  enabled: true\n"
+    came = f"{before}decoder:\n{kinds}\n{after}"
+    is_now = subprocess.run(  # noqa: S603 - sed itself, on a text of this test
+        ["sed", change],  # noqa: S607
+        input=came,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert is_now == f"{before}decoder:\n{kinds.replace('true', 'false')}\n{after}"
 
 
 def test_a_newer_version_leaves_alone_what_the_owner_of_the_sensor_wrote() -> None:

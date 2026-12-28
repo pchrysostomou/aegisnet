@@ -34,6 +34,7 @@ ip -br link                              # the name of the card to listen on, fo
 sudo nano /etc/suricata/suricata.yaml    # put that name in the first "interface:" under "af-packet:"
 sudo install -m 755 tools/home_networks.py /usr/local/bin/aegisnet-home-networks
 sudo aegisnet-home-networks --write      # writes into the same file which addresses are yours, IPv6 included
+sudo sed -i '/^decoder:/,/^##/ s/enabled: true/enabled: false/' /etc/suricata/suricata.yaml    # see below
 sudo sed -i 's/copytruncate/daily\n\tcreate/' /etc/logrotate.d/suricata    # begin a new file every day
 sudo cp infra/sensor/aegisnet.rules infra/sensor/*.conf infra/sensor/update.yaml /etc/suricata/
 sudo suricata-update                     # fetches the signatures, which takes a minute
@@ -43,8 +44,12 @@ sudo systemctl enable --now aegisnet-signatures.timer    # and fetches new ones 
 tail -f /var/log/suricata/eve.json       # half a minute later, lines appear; Ctrl-C ends it
 ```
 
-Everything else in Suricata's configuration can stay as it came. Four of AegisNet's six rules read the records of
-connections and of DNS. The other two need signatures:
+The line marked "see below" is about packets that carry another packet inside (Teredo, VXLAN and Geneve). As it comes,
+Suricata opens them and believes the addresses it finds there, so a stranger could put words into the mouth of a machine
+of yours. Leave that line out if your own traffic reaches the sensor like that, for example from the traffic mirror of a
+cloud. Everything else in Suricata's configuration can stay as it came.
+
+Four of AegisNet's six rules read the records of connections and of DNS. The other two need signatures:
 
 - **D-006, known malware,** lives on the free ones of [Emerging Threats](https://community.emergingthreats.net),
   which change every day. They recognise a trojan by what it says and by the names it looks up. Nearly all of them look

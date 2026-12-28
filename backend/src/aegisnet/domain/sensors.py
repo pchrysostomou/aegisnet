@@ -19,6 +19,9 @@ from aegisnet.domain.ports import RulesRecord, SensorRecord
 SILENT_AFTER: Final = timedelta(hours=1)
 """Six reports that did not come."""
 TOKEN_NOTICE: Final = timedelta(days=14)
+LONG_ENOUGH: Final = 300
+"""Seconds. A sensor that was started a moment ago has not had the time to hear anything, and its
+next report is ten minutes away."""
 LOST_SHARE: Final = 0.05
 """Suricata puts connections together out of packets, so a lost one can cost a whole record."""
 MANY_PACKETS: Final = 1_000
@@ -35,10 +38,11 @@ def problems_of(sensor: SensorRecord, now: datetime) -> tuple[SensorProblem, ...
         found.append(SensorProblem.silent)
     else:
         report = sensor.report
-        if report.packets == 0:
-            found.append(SensorProblem.hears_nothing)
-        elif report.packets >= MANY_PACKETS and report.lost > LOST_SHARE * report.packets:
-            found.append(SensorProblem.loses_packets)
+        if report.seconds >= LONG_ENOUGH:
+            if report.packets == 0:
+                found.append(SensorProblem.hears_nothing)
+            elif report.packets >= MANY_PACKETS and report.lost > LOST_SHARE * report.packets:
+                found.append(SensorProblem.loses_packets)
         if report.signatures == 0:
             found.append(SensorProblem.no_signatures)
     if sensor.expires_at - now <= TOKEN_NOTICE:

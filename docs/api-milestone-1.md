@@ -266,7 +266,8 @@ since its last report, and how many signatures it knows:
 ```
 Every token that has reported and is not revoked, by name. `heard_at` counts records and reports.
 `problems`, the worst first: `access_ended` (the token ran out), `silent` (nothing for an hour), `hears_nothing`,
-`loses_packets` (more than 5 % of at least 1,000), `no_signatures`, `access_ends_soon` (within 14 days).
+`loses_packets` (more than 5 % of at least 1,000), `no_signatures`, `access_ends_soon` (within 14 days). The two about
+packets need a report over five minutes or more.
 `stopped` is true when there is a sensor and no rule has done its work for an hour, or for three
 `SWEEP_CADENCE_MINUTES` if that is longer. `unfinished` names the newest hours of the last day that a rule could
 not examine: `{ "rule_id", "window_start", "window_end", "too_many" }`, where `too_many` tells an hour with more

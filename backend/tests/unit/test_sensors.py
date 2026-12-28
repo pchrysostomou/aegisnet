@@ -54,6 +54,15 @@ def test_lost_packets_count_as_a_share_of_enough_of_them() -> None:
     assert problems(packets=999, lost=500) == []
 
 
+def test_the_first_minutes_after_a_start_say_nothing_about_packets() -> None:
+    """The report that follows a reboot covered 32 seconds without a packet, and for ten minutes the
+    queue told somebody who had just set the sensor up to look at its cable."""
+    assert problems(seconds=32, packets=0) == []
+    assert problems(seconds=299, packets=1_000, lost=1_000) == []
+    assert problems(seconds=300, packets=0) == ["hears_nothing"]
+    assert problems(seconds=32, packets=0, signatures=0) == ["no_signatures"]
+
+
 def test_without_signatures_two_of_the_rules_are_blind() -> None:
     assert problems(packets=0, signatures=0) == ["hears_nothing", "no_signatures"]
 

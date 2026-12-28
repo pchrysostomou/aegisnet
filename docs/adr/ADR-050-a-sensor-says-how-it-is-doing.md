@@ -23,7 +23,8 @@ left out. That was written into a table which only a command in the terminal sho
 2. **A report belongs to the token that sends it.** There is one row for each token, written over every time. No person can
    send one, an administrator included.
 3. **AegisNet decides what a problem is**, and the page only words it: nothing heard for an hour, no packets, more than 5 % of
-   at least 1,000 packets lost, no signatures, a token that has ended or that ends within two weeks.
+   at least 1,000 packets lost, no signatures, a token that has ended or that ends within two weeks. What a sensor heard in
+   its first five minutes is not judged: it has only just begun to listen.
 4. **It is said above the queue, to everybody who may read the queue.** One line while all is well. One sentence for each
    problem, with what it means for the reader and what to do about it.
 5. **The rules are in the same place**: when they last did their work, and the newest hours of the last day that one of them

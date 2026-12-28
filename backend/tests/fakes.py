@@ -98,6 +98,7 @@ from aegisnet.domain.ports import (
     SensorReport,
     Service,
     ServiceTokenRecord,
+    SignatureName,
     StatusMoved,
     TimelineEntryRecord,
     UserRecord,
@@ -1309,6 +1310,7 @@ class FakeAddressBook:
     def __init__(self) -> None:
         self.seen: list[NameSeen] = []
         self.contacts: dict[Service, FirstContact] = {}
+        self.matched: dict[UUID, list[SignatureName]] = {}
         self.asked: list[dict[str, object]] = []
 
     async def names(
@@ -1321,6 +1323,10 @@ class FakeAddressBook:
 
     async def first_contacts(self, services: Sequence[Service]) -> dict[Service, FirstContact]:
         return {s: contact for s, contact in self.contacts.items() if s in services}
+
+    async def signatures(self, alerts: Sequence[UUID]) -> tuple[SignatureName, ...]:
+        found = {s.id: s for alert in alerts for s in self.matched.get(alert, ())}
+        return tuple(found[number] for number in sorted(found))
 
 
 class FakeKnownServiceStore:

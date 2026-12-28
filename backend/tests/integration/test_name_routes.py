@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from aegisnet.domain.assets import AssetSpec
 from aegisnet.domain.enums import AlertAssetRole, EntityType, NameSource
-from aegisnet.domain.ports import FirstContact, NameSeen, NewAlert, Service
+from aegisnet.domain.ports import FirstContact, NameSeen, NewAlert, Service, SignatureName
 from aegisnet.domain.reports import escape
 from aegisnet.services.correlation_service import CorrelationService
 from tests.fakes import FakeWiring
@@ -133,6 +133,55 @@ async def test_no_name_is_in_what_a_brief_is_written_from(wiring: FakeWiring, ca
         assert private not in sent
 
 
+async def test_known_malware_is_called_by_its_name(
+    client: TestClient, wiring: FakeWiring, analyst_headers: dict[str, str]
+) -> None:
+    """On the alert, on the case and in the report, and never in what a brief is written from."""
+    trojan = NewAlert(
+        rule_id="D-006",
+        rule_version=1,
+        dedup_key="D-006:known",
+        severity=5,
+        confidence=0.8,
+        severity_rationale={"result": 5},
+        entity_type=EntityType.src_ip,
+        entity_value=STRANGER,
+        first_seen=T0,
+        last_seen=T0 + timedelta(minutes=1),
+        evidence={"signature_ids": [2022952, 2024218], "matches": 9, "distinct_signatures": 2},
+        event_count=9,
+        samples=(),
+        assets=(),
+    )
+    await wiring.alert_store.create_many([trojan], wiring.clock())
+    [alert_id] = wiring.alert_store.rows
+    wiring.address_book.matched = {
+        alert_id: [
+            SignatureName(2022952, "ET MALWARE Ransomware Locky CnC Beacon"),
+            SignatureName(2024218, "anybody | may [write](http://evil.test) a signature"),
+        ]
+    }
+    correlation = CorrelationService(wiring.incident_store, wiring.alert_store, clock=wiring.clock)
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case] = wiring.incident_store.rows
+
+    named = [
+        {"id": 2022952, "text": "ET MALWARE Ransomware Locky CnC Beacon"},
+        {"id": 2024218, "text": "anybody | may [write](http://evil.test) a signature"},
+    ]
+    for path in (f"{ALERTS}/{alert_id}", f"{INCIDENTS}/{case}"):
+        assert client.get(path, headers=analyst_headers).json()["signatures"] == named
+    report = client.get(f"{INCIDENTS}/{case}/report.md", headers=analyst_headers).text
+    section = report.split("## What the signatures recognise")[1].split("## ")[0]
+    assert "2022952" in section and escape("Ransomware Locky CnC Beacon") in section
+    assert "](http" not in report and escape("anybody | may") in section
+
+    detail = await wiring.incident_store.get(case)
+    assert detail is not None
+    sent = wiring.briefs._packet(detail)[0].serialise()
+    assert "D-006" in sent and "Locky" not in sent and "evil.test" not in sent
+
+
 def test_an_alert_without_names_says_so_and_a_report_has_no_empty_table(
     client: TestClient, wiring: FakeWiring, analyst_headers: dict[str, str], case: UUID
 ) -> None:
@@ -141,3 +190,4 @@ def test_an_alert_without_names_says_so_and_a_report_has_no_empty_table(
     assert body["names"] == [] and body["services"][0]["first_contact"] is None
     report = client.get(f"{INCIDENTS}/{case}/report.md", headers=analyst_headers).text
     assert "What the addresses are called" not in report
+    assert body["signatures"] == [] and "What the signatures" not in report

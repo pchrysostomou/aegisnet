@@ -31,15 +31,19 @@ so the reader of a port scan could not see how many ports, or how many the rule 
    (10.10.0.42)`. The name of the machine comes from the inventory, when the inventory knows it.
 6. **Every rule says what it found in one sentence**, and every number behind it stands next to the number that the rule
    asks for. A test compares the names that the page reads with the ones that each rule writes, in both directions.
-7. **An alert opens without its names rather than not at all.** Each of the two lookups is given up after two seconds.
+7. **Known malware is called by its name.** The evidence of D-006 holds the numbers of the signatures
+   ([ADR-046](ADR-046-a-signature-that-knows-malware-opens-a-case.md)), and a number tells nobody anything. What each of
+   them recognises, in the words of its publisher, is looked up with the names of the addresses and stands in the
+   sentence of the alert, on the case and in the report. It is somebody else's text as well, and is not sent anywhere.
+8. **An alert opens without its names rather than not at all.** Each of the three lookups is given up after two seconds.
    A device that floods its network fills the tables that they read, and that is when somebody opens its alert.
 
 ## Consequences
 
 - In the four held-out days of the recorded house, 44 of the 51 alerts of D-004 get a name. The other seven went to four
   addresses that no device asked for by name.
-- On a database with two of these days, 302,212 events, the two lookups take 53 ms for the typical alert and 0.41 s for
-  the slowest one.
+- On a database with two of these days, 302,212 events, the lookups for the addresses take 53 ms for the typical alert
+  and 0.41 s for the slowest one. The one for the signatures reads only the samples of the alert, fifty at most.
 - Names go when the events go, after 90 days by default. The alert, its numbers and the case stay. A report that is
   exported after that has no names, and so differs from one that was exported before.
 - A server that uses a new address every hour has a new name entry every hour. The names are those that lead to *this*

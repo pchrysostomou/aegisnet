@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AddressName, Alert } from "@/lib/api/schemas";
 
-import { AddressNames, AlertEvidence } from "./alert-evidence";
+import { AddressNames, AlertEvidence, SignatureNames } from "./alert-evidence";
 
 const alert: Alert = {
   id: "one", rule_id: "D-004", entity_type: "src_ip", entity_value: "192.0.2.10",
@@ -33,6 +33,25 @@ describe("the numbers behind an alert", () => {
     expect(
       renderToStaticMarkup(<AlertEvidence alert={bare} names={[]} firstContact={null} />),
     ).toBe("");
+  });
+});
+
+describe("the signatures behind an alert", () => {
+  it("are listed with what each of them recognises, as text", () => {
+    const html = renderToStaticMarkup(
+      <SignatureNames
+        signatures={[
+          { id: 2022952, text: "ET MALWARE Ransomware Locky CnC Beacon" },
+          { id: 2024218, text: "<b>Echo</b>\u202E" },
+        ]}
+      />,
+    );
+    expect(html).toContain("<td class=\"mono\">2022952</td><td>ET MALWARE Ransomware Locky CnC Beacon</td>");
+    expect(html).toContain("&lt;b&gt;Echo&lt;/b&gt;&lt;U+202E&gt;");
+  });
+
+  it("take no room when there are none", () => {
+    expect(renderToStaticMarkup(<SignatureNames signatures={[]} />)).toBe("");
   });
 });
 

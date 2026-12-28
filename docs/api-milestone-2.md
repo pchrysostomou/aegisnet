@@ -39,10 +39,12 @@ an alert is closed, a later sweep that finds more of the same makes `evidence`, 
 - `names`: what the addresses of the alert are called, as `{ "address", "name", "source" }`, where `source` is
   `inventory`, `tls`, `http` or `dns`. At most three for one address, the most telling first (ADR-049). A name is text
   from the network that anybody may have chosen;
+- `signatures`: what the signatures behind an alert of D-006 or D-002 recognise, as `{ "id", "text" }` in the words of
+  their publisher, by their number;
 - `first_contact`: for a regular connection, `{ "at", "device_since" }`: when this device first called this network and
   port, and since when the device itself is on record. Null for the other rules.
 
-`names` is empty and `first_contact` null when looking them up takes longer than two seconds.
+`names` and `signatures` are empty and `first_contact` is null when looking them up takes longer than two seconds.
 
 `404 not_found` otherwise.
 

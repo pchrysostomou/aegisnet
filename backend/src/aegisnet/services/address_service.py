@@ -1,4 +1,5 @@
-"""What is on record about the addresses of some alerts, for whoever reads them (ADR-049)."""
+"""What is on record about the addresses and the signatures of some alerts, for whoever reads them
+(ADR-049)."""
 
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ class AddressService:
         self._book = book
 
     async def about(self, alerts: Sequence[AlertRecord]) -> AddressFacts:
-        """The names and first contacts for alerts about one entity, which is what a case holds."""
+        """What is known besides the alerts about one entity, which is what a case holds."""
         if not alerts:
             return AddressFacts()
         entity = alerts[0].entity_value
@@ -39,4 +40,10 @@ class AddressService:
             until=max(alert.last_seen for alert in alerts),
         )
         services = services_of((a.rule_id, a.entity_value, a.evidence) for a in alerts)
-        return AddressFacts(best(seen), await self._book.first_contacts(services))
+        return AddressFacts(
+            names=best(seen),
+            first_contacts=await self._book.first_contacts(services),
+            signatures=await self._book.signatures(
+                [alert.id for alert in alerts if alert.evidence.get("signature_ids")]
+            ),
+        )

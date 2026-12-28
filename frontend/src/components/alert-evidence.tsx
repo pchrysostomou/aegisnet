@@ -1,4 +1,4 @@
-import type { AddressName, Alert, FirstContact } from "@/lib/api/schemas";
+import type { AddressName, Alert, FirstContact, SignatureName } from "@/lib/api/schemas";
 import { evidenceOf } from "@/lib/evidence";
 import { firstContactText } from "@/lib/service-text";
 import { visible } from "@/lib/visible";
@@ -38,6 +38,34 @@ export function AlertEvidence({ alert, names, firstContact }: Readonly<Props>) {
       </div>
       {note ? <p className="control-note">{note}</p> : null}
       {firstContact ? <p className="control-note">{firstContactText(firstContact)}</p> : null}
+    </section>
+  );
+}
+
+/** What each signature behind the alert recognises. Its publisher wrote that, and may write anything. */
+export function SignatureNames({ signatures }: Readonly<{ signatures: readonly SignatureName[] }>) {
+  if (signatures.length === 0) return null;
+  return (
+    <section aria-labelledby="signatures-heading">
+      <h3 id="signatures-heading">What the signatures recognise</h3>
+      <div className="table-scroll">
+        <table aria-labelledby="signatures-heading">
+          <thead>
+            <tr>
+              <th scope="col">Number</th>
+              <th scope="col">In the words of its publisher</th>
+            </tr>
+          </thead>
+          <tbody>
+            {signatures.map(({ id, text }) => (
+              <tr key={id}>
+                <td className="mono">{id}</td>
+                <td>{visible(text)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

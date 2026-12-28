@@ -49,6 +49,7 @@ from aegisnet.domain.ports import (
     BriefRecord,
     IncidentRecord,
     NoteRecord,
+    SignatureName,
     TimelineEntryRecord,
 )
 from aegisnet.domain.text import written_out
@@ -278,6 +279,20 @@ def _names(names: Sequence[AddressName]) -> list[str]:
         "_The machine asked for these names itself. That helps to recognise a service and proves"
         " nothing about who answers. They come from the stored events, which are deleted when their"
         " time is over._",
+        "",
+    ]
+    return lines
+
+
+def _signatures(signatures: Sequence[SignatureName]) -> list[str]:
+    if not signatures:
+        return []
+    lines = ["## What the signatures recognise", ""]
+    lines += ["| Number | In the words of its publisher |", "| --- | --- |"]
+    lines += [f"| {code_cell(str(each.id))} | {code_cell(each.text)} |" for each in signatures]
+    lines += [
+        "",
+        "_These come from the stored events, which are deleted when their time is over._",
         "",
     ]
     return lines
@@ -601,6 +616,7 @@ def render_report(
     incident: IncidentRecord,
     alerts: Sequence[AlertRecord] = (),
     names: Sequence[AddressName] = (),
+    signatures: Sequence[SignatureName] = (),
     assets: Sequence[AssetRecord] = (),
     timeline: Sequence[TimelineEntryRecord] = (),
     notes: Sequence[NoteRecord] = (),
@@ -630,6 +646,7 @@ def render_report(
     lines += _facts(incident)
     lines += _assets(ordered_assets)
     lines += _alerts(ordered_alerts)
+    lines += _signatures(sorted(signatures, key=lambda s: s.id))
     lines += _names(ordered_names)
     lines += _timeline(ordered_timeline, complete=timeline_complete)
     lines += _notes(ordered_notes, complete=notes_complete)

@@ -110,10 +110,12 @@ class ReportService:
         if provenance:
             batches, provenance_complete = await self._provenance(detail)
 
+        facts = await self._addresses.about(detail.alerts)
         document = render_report(
             incident=detail.incident,
             alerts=detail.alerts,
-            names=(await self._addresses.about(detail.alerts)).names,
+            names=facts.names,
+            signatures=facts.signatures,
             assets=assets,
             timeline=timeline,
             notes=notes,

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { AddressNames, AlertEvidence } from "@/components/alert-evidence";
+import { AddressNames, AlertEvidence, SignatureNames } from "@/components/alert-evidence";
 import { SeverityBadge } from "@/components/badges";
 import { LoadError } from "@/components/load-error";
 import { SensorObservations } from "@/components/sensor-observations";
@@ -56,7 +56,7 @@ export default async function AlertPage({ params }: Readonly<{ params: Promise<{
             {visible(alert.entity_value)}
             {called ? ` (${called})` : ""}
           </strong>{" "}
-          {evidenceOf(alert, alert.names).finding}.
+          {evidenceOf(alert, alert.names, alert.signatures).finding}.
         </p>
         <p className="badges">
           <SeverityBadge value={alert.severity} />
@@ -94,6 +94,7 @@ export default async function AlertPage({ params }: Readonly<{ params: Promise<{
       ) : null}
 
       <AlertEvidence alert={alert} names={alert.names} firstContact={alert.first_contact} />
+      <SignatureNames signatures={alert.signatures} />
       <AddressNames names={alert.names} />
 
       {rule ? (

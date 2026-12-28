@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { AddressName, Alert, Rule } from "@/lib/api/schemas";
+import type { AddressName, Alert, Rule, SignatureName } from "@/lib/api/schemas";
 import { groupCaseAlerts } from "@/lib/beacon-evidence";
 import { CaseAlerts } from "./case-alerts";
 
@@ -9,8 +9,14 @@ const peer = "203.0.113.24:443";
 const rules: Rule[] = [
   { rule_id: "D-004", name: "Periodic beaconing", description: "…", mitre_hint: null },
 ];
-const shown = (alerts: readonly Alert[], names: readonly AddressName[] = []) =>
-  renderToStaticMarkup(<CaseAlerts alerts={alerts} names={names} rules={rules} />);
+const shown = (
+  alerts: readonly Alert[],
+  names: readonly AddressName[] = [],
+  signatures: readonly SignatureName[] = [],
+) =>
+  renderToStaticMarkup(
+    <CaseAlerts alerts={alerts} names={names} signatures={signatures} rules={rules} />,
+  );
 
 function observation(id: string, changes: Partial<Alert> = {}): Alert {
   return {
@@ -30,6 +36,16 @@ describe("case alert rows", () => {
     expect(html).toContain("Periodic beaconing");
     expect(html).toContain("called 203.0.113.24:443 (cloud.example) 14 times");
     expect(html).toContain('aria-label="D-004 alert first seen 2026-09-05 12:00:00Z"');
+  });
+
+  it("call malware by the name that its signature has", () => {
+    const evidence = { signature_ids: [2022952], distinct_signatures: 1, matches: 4 };
+    const html = shown(
+      [observation("one", { rule_id: "D-006", evidence })],
+      [],
+      [{ id: 2022952, text: "Ransomware <b>Locky</b>" }],
+    );
+    expect(html).toContain("matched “Ransomware &lt;b&gt;Locky&lt;/b&gt;”, a signature for malware");
   });
 
   it("does without the name of a rule that is not in the registry any more", () => {

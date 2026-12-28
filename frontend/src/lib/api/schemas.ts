@@ -100,6 +100,10 @@ const service = z.object({ device: z.string(), network: z.string(), port: z.numb
 export const addressName = z.object({ address: z.string(), name: z.string(), source: nameSource });
 export type AddressName = z.infer<typeof addressName>;
 
+/** What a signature of the sensor recognises, in the words of its publisher. */
+export const signatureName = z.object({ id: z.number().int(), text: z.string() });
+export type SignatureName = z.infer<typeof signatureName>;
+
 /** The first call that is on record, and the first record of the device itself. */
 export const firstContact = z.object({ at: isoDateTime, device_since: isoDateTime });
 export type FirstContact = z.infer<typeof firstContact>;
@@ -140,6 +144,7 @@ export const alertDetail = alert.extend({
   incident_id: z.uuid().nullable(),
   case_number: z.string().nullable(),
   names: z.array(addressName),
+  signatures: z.array(signatureName),
   first_contact: firstContact.nullable(),
   known_service: knownService.nullable(),
   observations: z.array(sensorObservation),
@@ -171,14 +176,15 @@ export const briefStatus = z.enum(["complete", "failed"]);
 export type BriefStatus = z.infer<typeof briefStatus>;
 
 /** `offline_fixture` is the sample committed to the repository, stored on a case of the demonstration
- * while the feature is off. * It must never be shown as something a model said (ADR-031), which is why it is a field rather
- * than an inference from `model` being null. */
+ * while the feature is off. It must never be shown as something a model said (ADR-031), which is why it is
+ * a field rather than an inference from `model` being null. */
 export const briefSource = z.enum(["perplexity", "offline_fixture"]);
 export type BriefSource = z.infer<typeof briefSource>;
 
 export const incidentDetail = incident.extend({
   services: z.array(caseService),
   names: z.array(addressName),
+  signatures: z.array(signatureName),
   alerts: z.array(alert),
   timeline: z.array(timelineEntry),
   timeline_truncated: z.boolean(),

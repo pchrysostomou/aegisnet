@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from aegisnet.adapters.db.address_book import SqlAddressBook
 from aegisnet.adapters.db.asset_store import SqlAssetStore
 from aegisnet.adapters.db.detection_store import (
     ALERTS_AT_ONCE,
@@ -36,7 +37,13 @@ from aegisnet.domain.enums import (
     SampleRole,
     SourceType,
 )
-from aegisnet.domain.ports import AlertFilter, BatchProvenance, EventQuery, NewAlert
+from aegisnet.domain.ports import (
+    AlertFilter,
+    BatchProvenance,
+    EventQuery,
+    NewAlert,
+    SignatureName,
+)
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.detection_service import DetectionService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
@@ -515,6 +522,78 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
     assert match.sensor_uid == "C123"
     assert match.bytes_toserver == 250
     assert match.batch_id == batch_id
+
+
+async def test_a_signature_is_called_what_its_last_match_says(
+    sessions, service: DetectionService
+) -> None:  # type: ignore[no-untyped-def]
+    ingest = IngestService(
+        SqlIngestStore(sessions), limits_from_settings(make_settings()), clock=lambda: T0
+    )
+
+    def match(minute: int, number: int, said: str) -> str:
+        return json.dumps(
+            {
+                "timestamp": (WINDOW_START + timedelta(minutes=minute)).isoformat(),
+                "event_type": "alert",
+                "src_ip": "10.0.0.1",
+                "dest_ip": "192.0.2.1",
+                "proto": "TCP",
+                "alert": {"signature_id": number, "signature": said, "severity": 1},
+            }
+        )
+
+    lines = [
+        match(0, 2022952, "ET MALWARE Locky"),
+        match(1, 2022952, "ET MALWARE Ransomware Locky CnC Beacon"),
+        match(2, 2024218, ""),
+        match(3, 2024297, "ET EXPLOIT ETERNALBLUE"),
+        match(4, 2008124, "ET MALWARE Likely Bot"),
+    ]
+    await ingest.ingest(lines, PROVENANCE)
+    await service.sweep(WINDOW_START - timedelta(hours=1), WINDOW_START)  # brings the rules
+    events, _ = await SqlEventReadStore(sessions).load(
+        WINDOW_START, WINDOW_START + timedelta(hours=1), max_events=10
+    )
+    alerts = SqlAlertStore(sessions)
+    spec = {
+        "rule_id": "D-006",
+        "rule_version": 1,
+        "severity": 4,
+        "confidence": 0.8,
+        "severity_rationale": {},
+        "entity_type": EntityType.src_ip,
+        "entity_value": "10.0.0.1",
+        "last_seen": WINDOW_START + timedelta(minutes=5),
+        "evidence": {},
+        "event_count": 1,
+        "assets": (),
+    }
+    samples = [tuple((e.id, SampleRole.sample) for e in part) for part in (events[:3], events[3:4])]
+    for number, chosen in enumerate(samples):
+        await alerts.create_many(
+            [
+                NewAlert(
+                    **spec,  # type: ignore[arg-type]
+                    dedup_key=f"signatures-{number}",
+                    first_seen=WINDOW_START + timedelta(minutes=number),
+                    samples=chosen,
+                )
+            ],
+            T0,
+        )
+    stored = (await alerts.list(AlertFilter())).items
+    [locky] = [a.id for a in stored if a.dedup_key == "signatures-0"]
+
+    book = SqlAddressBook(sessions)
+    named = SignatureName(2022952, "ET MALWARE Ransomware Locky CnC Beacon")
+    assert await book.signatures([locky]) == (named,)
+    # Nobody's alert has a match of the likely bot.
+    assert await book.signatures([a.id for a in stored]) == (
+        named,
+        SignatureName(2024297, "ET EXPLOIT ETERNALBLUE"),
+    )
+    assert await book.signatures([]) == await book.signatures([uuid4()]) == ()
 
 
 async def test_the_samples_come_in_the_order_of_time(sessions, service: DetectionService) -> None:  # type: ignore[no-untyped-def]

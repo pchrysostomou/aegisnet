@@ -10,7 +10,14 @@ import pytest
 
 from aegisnet.domain.enums import AlertStatus, EntityType, NameSource
 from aegisnet.domain.names import MAX_ADDRESSES, NAMES_EACH, addresses_in, best
-from aegisnet.domain.ports import AddressName, AlertRecord, FirstContact, NameSeen, Service
+from aegisnet.domain.ports import (
+    AddressName,
+    AlertRecord,
+    FirstContact,
+    NameSeen,
+    Service,
+    SignatureName,
+)
 from aegisnet.services.address_service import NAMES_FROM, AddressService
 from tests.fakes import FakeAddressBook
 
@@ -119,6 +126,7 @@ async def test_the_service_asks_about_the_alerts_and_the_day_before_them() -> No
 
     assert facts.names == (AddressName(CLOUD, "cloud.example", NameSource.tls),)
     assert facts.first_contacts == book.contacts
+    assert facts.signatures == ()
     [asked] = book.asked
     assert asked == {
         "addresses": (PLUG, CLOUD, "198.51.100.7"),
@@ -126,6 +134,15 @@ async def test_the_service_asks_about_the_alerts_and_the_day_before_them() -> No
         "since": T0 - NAMES_FROM,
         "until": T0 + timedelta(hours=4),
     }
+
+
+async def test_only_an_alert_that_names_signatures_is_asked_what_they_are_called() -> None:
+    book = FakeAddressBook()
+    known = alert(rule_id="D-006", evidence={"signature_ids": [2022952]})
+    scan = alert(rule_id="D-001", evidence={"sample_dest_hosts": []})
+    locky = SignatureName(2022952, "ET MALWARE Ransomware Locky CnC Beacon")
+    book.matched = {known.id: [locky], scan.id: [SignatureName(1, "beside the point")]}
+    assert (await AddressService(book).about([scan, known])).signatures == (locky,)
 
 
 async def test_a_case_without_alerts_asks_nothing() -> None:

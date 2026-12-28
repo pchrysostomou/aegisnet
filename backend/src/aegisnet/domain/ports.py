@@ -492,11 +492,20 @@ class NameSeen(AddressName):
 
 
 @dataclass(frozen=True, slots=True)
+class SignatureName:
+    """What the publisher of a signature says that it recognises. For malware, that is its name."""
+
+    id: int
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class AddressFacts:
-    """What was found for the addresses of some alerts."""
+    """What was found for the addresses and the signatures of some alerts."""
 
     names: tuple[AddressName, ...] = ()
     first_contacts: Mapping[Service, FirstContact] = field(default_factory=dict)
+    signatures: tuple[SignatureName, ...] = ()
 
 
 class AddressBook(Protocol):
@@ -509,6 +518,10 @@ class AddressBook(Protocol):
         ...
 
     async def first_contacts(self, services: Sequence[Service]) -> dict[Service, FirstContact]: ...
+
+    async def signatures(self, alerts: Sequence[UUID]) -> tuple[SignatureName, ...]:
+        """Every signature of which one of these alerts keeps a match, by its number."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)

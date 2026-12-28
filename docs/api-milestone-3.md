@@ -44,10 +44,11 @@ page size ≤ 200. Filters: `status`, `open` (`true` hides closed cases), `sever
 **`GET /api/v1/incidents/{id}`** — `incidents.read` · the case, plus `alerts` (the linked
 alerts in full, oldest first, in the shape `GET /alerts` returns), `timeline` (the newest 200
 entries, in the order they happened), `timeline_truncated`, `allowed_transitions`, `brief_offer`: where
-[a brief](api-milestone-5.md) would come from if somebody asked now, or null, `names`: what the addresses of its alerts
-are called, as in [`GET /alerts/{id}`](api-milestone-2.md#alerts-read-only), and `services`: the regular connections
-that the case is about, as `{ "device", "network", "port", "known_since", "first_contact", "names" }`, where
-`known_since` is null while they are reported and `names` holds only the names in that network.
+[a brief](api-milestone-5.md) would come from if somebody asked now, or null, `names` and `signatures`: what the
+addresses of its alerts are called and what the signatures behind them recognise, as in
+[`GET /alerts/{id}`](api-milestone-2.md#alerts-read-only), and `services`: the regular connections that the case is
+about, as `{ "device", "network", "port", "known_since", "first_contact", "names" }`, where `known_since` is null while
+they are reported and `names` holds only the names in that network.
 `404 not_found` otherwise. A timeline entry is:
 ```json
 { "id": "…", "occurred_at": "…", "entry_type": "status_change", "summary": "Status changed from new to triaging",

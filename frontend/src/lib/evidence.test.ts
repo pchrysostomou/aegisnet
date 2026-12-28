@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { AddressName, Alert } from "@/lib/api/schemas";
+import type { AddressName, Alert, SignatureName } from "@/lib/api/schemas";
 
 import { evidenceOf } from "./evidence";
 
@@ -10,7 +10,12 @@ const hour = {
 };
 const cloud: AddressName = { address: "203.0.113.24", name: "cloud.example", source: "tls" };
 
-function read(rule: string, evidence: Alert["evidence"], names: AddressName[] = []) {
+function read(
+  rule: string,
+  evidence: Alert["evidence"],
+  names: AddressName[] = [],
+  signatures: SignatureName[] = [],
+) {
   const { finding, measurements, note } = evidenceOf(
     {
       id: "a", rule_id: rule, entity_type: "src_ip", entity_value: "10.10.0.42",
@@ -18,6 +23,7 @@ function read(rule: string, evidence: Alert["evidence"], names: AddressName[] = 
       first_seen: "2026-09-05T12:00:00Z", last_seen: "2026-09-05T12:55:00Z", evidence,
     },
     names,
+    signatures,
   );
   const table = Object.fromEntries(
     measurements.map(({ what, value, needed }) => [what, needed ? `${value} | ${needed}` : value]),
@@ -177,18 +183,45 @@ it("a volume is read next to the machine's own usual hour", () => {
   });
 });
 
-it("known malware is said in words, and where to look for the signatures", () => {
-  const { finding, table, note } = read("D-006", {
-    threat: "command_and_control", matches: 3, threshold_matches: 1, distinct_signatures: 2,
-    signature_ids: [2008124, 2030000], distinct_targets: 1, sample_targets: ["203.0.113.24:443"],
-    ...hour,
+describe("known malware", () => {
+  const known = {
+    threat: "command_and_control", matches: 3, threshold_matches: 1, distinct_signatures: 1,
+    signature_ids: [2022952], distinct_targets: 1, sample_targets: ["203.0.113.24:443"], ...hour,
+  };
+  const locky = { id: 2022952, text: "ET MALWARE Ransomware Locky CnC Beacon" };
+  const said = (evidence: Alert["evidence"], ...signatures: SignatureName[]) =>
+    read("D-006", { ...known, ...evidence }, [], signatures).finding;
+
+  it("is called by the name that the signature gives it", () => {
+    const { finding, table, note } = read("D-006", known, [], [locky]);
+    expect(finding).toBe(
+      "matched “ET MALWARE Ransomware Locky CnC Beacon”, " +
+        "a signature for malware’s command and control, 3 times in all",
+    );
+    expect(table).toMatchObject({ Matches: "3 | at least 1", "Signature numbers": "2022952" });
+    expect(note).toContain("name server");
   });
-  expect(finding).toBe("matched 2 signatures for malware’s command and control, 3 times in all");
-  expect(table).toMatchObject({
-    Matches: "3 | at least 1",
-    "Signature numbers": "2008124, 2030000",
+
+  it("is called by two of its names when there are many", () => {
+    const three = { distinct_signatures: 3, signature_ids: [2022952, 2024218, 2024297] };
+    const [blue, pulsar] = [{ id: 2024218, text: "ETERNALBLUE" }, { id: 2024297, text: "DOUBLEPULSAR" }];
+    const start = "matched 3 signatures for malware’s command and control, 3 times in all";
+    expect(said(three, blue, pulsar)).toBe(`${start}: “ETERNALBLUE”, “DOUBLEPULSAR” and 1 other`);
+    expect(said(three, blue)).toBe(`${start}: “ETERNALBLUE” and 2 others`);
+    expect(said({ ...three, distinct_signatures: 2 }, blue, pulsar)).toMatch(
+      /: “ETERNALBLUE” and “DOUBLEPULSAR”$/,
+    );
   });
-  expect(note).toContain("name server");
+
+  it("is still said when the records behind it are deleted, or belong to another alert", () => {
+    const bare = "matched 1 signature for malware’s command and control, 3 times in all";
+    expect(said({})).toBe(bare);
+    expect(said({}, { id: 1, text: "somebody else's" })).toBe(bare);
+  });
+
+  it("shows what nobody would see in a signature that somebody made up", () => {
+    expect(said({}, { id: 2022952, text: "Bot\u202Etxt.exe" })).toContain("“Bot<U+202E>txt.exe”");
+  });
 });
 
 describe("an alert that lacks some numbers", () => {

@@ -62,6 +62,7 @@ describe("the incident contract", () => {
         },
       ],
       names: [{ address: "203.0.113.24", name: "cloud.example", source: "tls" }],
+      signatures: [{ id: 2022952, text: "ET MALWARE Ransomware Locky CnC Beacon" }],
     });
     expect(detail.allowed_transitions).toEqual(["triaging", "investigating"]);
     expect(detail.timeline_truncated).toBe(false);

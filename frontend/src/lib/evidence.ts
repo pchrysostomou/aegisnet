@@ -10,7 +10,7 @@
 import { isIP } from "node:net";
 
 import { formatUtc } from "@/components/timestamp";
-import type { AddressName, Alert } from "@/lib/api/schemas";
+import type { AddressName, Alert, SignatureName } from "@/lib/api/schemas";
 import { visible } from "@/lib/visible";
 
 import { beaconEndpoint } from "./beacon-evidence";
@@ -35,6 +35,7 @@ export interface Evidence {
 
 const decimals = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 const oneDecimal = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
+const list = new Intl.ListFormat("en-GB");
 
 export function bytes(value: number): string {
   for (const [unit, size] of [["GB", 1e9], ["MB", 1e6], ["kB", 1e3]] as const) {
@@ -58,6 +59,7 @@ class Fields {
   constructor(
     private readonly raw: Alert["evidence"],
     names: readonly AddressName[],
+    private readonly signatures: readonly SignatureName[],
   ) {
     this.nameOf = nameFinder(names);
   }
@@ -92,6 +94,12 @@ class Fields {
     // A signature that is not about a port leaves the address alone.
     const read = value.map((each) => beaconEndpoint(each) ?? (isAddress(each) ? each : undefined));
     return [...new Set(read)].map((each) => this.named(each)).filter((each) => each !== undefined);
+  }
+
+  /** What the signatures of these numbers say, as far as that is on record. */
+  sayings(key: string): string[] {
+    const numbers = new Set(this.list(key));
+    return this.signatures.filter(({ id }) => numbers.has(String(id))).map(({ text }) => visible(text));
   }
 
   addresses(key: string): string[] {
@@ -302,17 +310,29 @@ const threats = new Map<string | undefined, string>([
   ["coin_mining", "coin mining"],
 ]);
 
+/** The words of the first two signatures, and how many more there are. */
+function inWords(said: readonly string[], total = said.length): string {
+  if (said.length === 0) return "";
+  const shown = said.slice(0, 2).map((each) => `“${each}”`);
+  const left = total - shown.length;
+  return `: ${list.format(left > 0 ? [...shown, count(left, "other")] : shown)}`;
+}
+
 function knownMalware(f: Fields): Evidence {
   const threat = threats.get(f.text("threat")) ?? "malware";
   const matches = f.number("matches");
   const signatures = f.number("distinct_signatures");
+  const said = f.sayings("signature_ids");
+  const times = matches === undefined ? "" : `, ${count(matches, "time")} in all`;
+  const many = signatures === undefined ? "a signature" : count(signatures, "signature");
   return {
     finding:
-      `matched ${signatures === undefined ? "a signature" : count(signatures, "signature")} for ${threat}` +
-      (matches === undefined ? "" : `, ${count(matches, "time")} in all`),
+      signatures === 1 && said.length === 1
+        ? `matched “${said[0]}”, a signature for ${threat}${times}`
+        : `matched ${many} for ${threat}${times}${inWords(said, signatures)}`,
     note:
-      "The sensor observations below name the signatures. If this machine looks up names for the " +
-      "others, as a name server or a router does, then its own log says which of them asked.",
+      "If this machine looks up names for the others, as a name server or a router does, then its own " +
+      "log says which of them asked.",
     measurements: [
       ...row("Known as", threat, String),
       ...row("Matches", matches, plain, { needed: atLeast(f.number("threshold_matches")) }),
@@ -334,12 +354,16 @@ const readers: Record<string, (fields: Fields) => Evidence> = {
   "D-006": knownMalware,
 };
 
-export function evidenceOf(alert: Alert, names: readonly AddressName[] = []): Evidence {
+export function evidenceOf(
+  alert: Alert,
+  names: readonly AddressName[] = [],
+  signatures: readonly SignatureName[] = [],
+): Evidence {
   const read = Object.hasOwn(readers, alert.rule_id) ? readers[alert.rule_id] : undefined;
   if (read === undefined) {
     return { finding: `matched this rule with ${count(alert.event_count, "event")}`, measurements: [] };
   }
-  const fields = new Fields(alert.evidence, names);
+  const fields = new Fields(alert.evidence, names, signatures);
   const evidence = read(fields);
   const [from, until] = [fields.text("window_start"), fields.text("window_end")];
   if (from !== undefined && until !== undefined) {

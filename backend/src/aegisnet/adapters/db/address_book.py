@@ -1,4 +1,4 @@
-"""What the stored events and the inventory say about an address (ADR-049).
+"""What the stored events and the inventory say about an address or a signature (ADR-049).
 
 Each lookup goes through an index, and for one address it reads ``_RECORDS_EACH`` records that carry
 a name. A device that floods its network can still make either take long, and that is when somebody
@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from ipaddress import ip_address
 from typing import Any, Final
+from uuid import UUID
 
 from sqlalchemy import Row, TextClause, text
 from sqlalchemy.exc import DBAPIError
@@ -20,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aegisnet.adapters.db.engine import STATEMENT_TIMEOUT, sqlstate_of
 from aegisnet.domain.enums import NameSource
-from aegisnet.domain.ports import FirstContact, NameSeen, Service
+from aegisnet.domain.ports import FirstContact, NameSeen, Service, SignatureName
 from aegisnet.logging import get_logger
 
 logger = get_logger(__name__)
@@ -90,6 +91,15 @@ _FIRST_CONTACTS: Final = text("""
 """)
 
 
+# A publisher may word a signature anew, and then the last match says what it is called now.
+_SIGNATURES: Final = text("""
+    SELECT DISTINCT ON (e.sig_signature_id) e.sig_signature_id AS id, e.sig_signature AS text
+    FROM alert_events sample JOIN events e ON e.id = sample.event_id
+    WHERE sample.alert_id = ANY(CAST(:alerts AS uuid[]))
+      AND e.sig_signature_id IS NOT NULL AND e.sig_signature <> ''
+    ORDER BY e.sig_signature_id, e.event_time DESC, e.id
+""")
+
 # For this one transaction, instead of the limit that the engine gave the connection.
 _GIVE_UP_AFTER: Final = text("SELECT set_config('statement_timeout', :ms, true)")
 
@@ -145,6 +155,12 @@ class SqlAddressBook:
             Service(row.device, row.network, row.port): FirstContact(row.at, row.since)
             for row in rows
         }
+
+    async def signatures(self, alerts: Sequence[UUID]) -> tuple[SignatureName, ...]:
+        if not alerts:
+            return ()
+        rows = await self._read(_SIGNATURES, {"alerts": list(alerts)})
+        return tuple(SignatureName(row.id, row.text) for row in rows)
 
     async def _read(
         self, statement: TextClause, values: Mapping[str, object]

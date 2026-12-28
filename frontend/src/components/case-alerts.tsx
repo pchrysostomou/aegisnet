@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import type { AddressName, Alert, Rule } from "@/lib/api/schemas";
+import type { AddressName, Alert, Rule, SignatureName } from "@/lib/api/schemas";
 import { groupCaseAlerts } from "@/lib/beacon-evidence";
 import { evidenceOf } from "@/lib/evidence";
 import { SeverityBadge } from "./badges";
@@ -9,6 +9,7 @@ import { formatUtc, Timestamp } from "./timestamp";
 /** What the alerts of a case are read with. */
 interface Known {
   names: readonly AddressName[];
+  signatures: readonly SignatureName[];
   rules: readonly Rule[];
 }
 
@@ -26,7 +27,7 @@ function AlertColumns() {
   );
 }
 
-function AlertRow({ alert, names, rules }: Readonly<{ alert: Alert } & Known>) {
+function AlertRow({ alert, names, signatures, rules }: Readonly<{ alert: Alert } & Known>) {
   const rule = rules.find((each) => each.rule_id === alert.rule_id);
   return (
     <tr>
@@ -40,7 +41,7 @@ function AlertRow({ alert, names, rules }: Readonly<{ alert: Alert } & Known>) {
         </Link>
       </td>
       <td><SeverityBadge value={alert.severity} /></td>
-      <td className="wide finding">{evidenceOf(alert, names).finding}</td>
+      <td className="wide finding">{evidenceOf(alert, names, signatures).finding}</td>
       <td data-label="First seen"><Timestamp value={alert.first_seen} /></td>
       <td data-label="Last seen"><Timestamp value={alert.last_seen} /></td>
     </tr>

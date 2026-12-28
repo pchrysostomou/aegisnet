@@ -147,7 +147,12 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <section aria-labelledby="alerts-heading">
         <h3 id="alerts-heading">Alerts in this case</h3>
-        <CaseAlerts alerts={incident.alerts} names={incident.names} rules={rules} />
+        <CaseAlerts
+          alerts={incident.alerts}
+          names={incident.names}
+          signatures={incident.signatures}
+          rules={rules}
+        />
         {known.length === 0 ? null : (
           <p className="notice">
             Known, so later alerts about it open no case:{" "}

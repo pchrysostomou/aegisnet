@@ -70,6 +70,7 @@ from aegisnet.domain.ports import (
     SensorObservation,
     SensorRecord,
     SensorReport,
+    SignatureName,
     TimelineEntryRecord,
     UnfinishedRun,
     UserRecord,
@@ -550,6 +551,8 @@ class AlertDetailOut(AlertOut):
     assets: list[AlertAssetLink]
     names: list[AddressName]
     """What the addresses of this alert are called: asked for by the device, or in the inventory."""
+    signatures: list[SignatureName]
+    """What the signatures behind it recognise, in the words of their publisher."""
     first_contact: FirstContactOut | None
     """When the device first called the service that this alert is about, as far as is on record."""
     known_service: KnownServiceOut | None
@@ -564,6 +567,7 @@ class AlertDetailOut(AlertOut):
             incident_id=None if case is None else case.id,
             case_number=None if case is None else case.case_number,
             names=list(facts.names),
+            signatures=list(facts.signatures),
             first_contact=FirstContactOut.of(next(iter(facts.first_contacts.values()), None)),
             known_service=None if known is None else KnownServiceOut.from_record(known),
             observations=list(detail.observations),
@@ -862,6 +866,8 @@ class IncidentDetailOut(IncidentOut):
     """The regular connections that this case is about. Closing it as benign can make them known."""
     names: list[AddressName]
     """What the addresses in its alerts are called."""
+    signatures: list[SignatureName]
+    """What the signatures behind its alerts recognise, in the words of their publisher."""
     alerts: list[AlertOut]
     timeline: list[TimelineEntryOut]
     timeline_truncated: bool
@@ -891,6 +897,7 @@ class IncidentDetailOut(IncidentOut):
                 for found in detail.services
             ],
             names=list(facts.names),
+            signatures=list(facts.signatures),
             brief_offer=brief_offer,
             alerts=[AlertOut.from_record(a) for a in detail.alerts],
             timeline=[TimelineEntryOut.from_record(e) for e in detail.timeline],

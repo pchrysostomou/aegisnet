@@ -261,17 +261,18 @@ since its last report, and how many signatures it knows:
       "problems": []
     }
   ],
-  "rules": { "ran_at": "2026-12-28T11:55:00Z", "stopped": false, "unfinished": null }
+  "rules": { "ran_at": "2026-12-28T11:55:00Z", "stopped": false, "unfinished": null, "without_case": 0 }
 }
 ```
 Every token that has reported and is not revoked, by name. `heard_at` counts records and reports.
-`problems`, the worst first: `access_ended` (the token ran out), `silent` (nothing for an hour), `hears_nothing`,
-`loses_packets` (more than 5 % of at least 1,000), `no_signatures`, `access_ends_soon` (within 14 days). The two about
-packets need a report over five minutes or more.
+`problems`, the worst first: `access_ended` (the token ran out), `silent` (nothing for an hour), `refused` (AegisNet could
+use none of the records of the last hour), `hears_nothing`, `loses_packets` (more than 5 % of at least 1,000),
+`no_signatures`, `access_ends_soon` (within 14 days). The two about packets need a report over five minutes or more.
 `stopped` is true when there is a sensor and no rule has done its work for an hour, or for three
-`SWEEP_CADENCE_MINUTES` if that is longer. `unfinished` names the newest hours of the last day that a rule could
-not examine: `{ "rule_id", "window_start", "window_end", "too_many" }`, where `too_many` tells an hour with more
-records than the rules read at once from a rule that failed.
+`SWEEP_CADENCE_MINUTES` if that is longer. `unfinished` names the newest hours of the last day that a rule did not
+finish: `{ "rule_id", "window_start", "window_end", "why" }`, where `why` is `failed`, `too_many_records` (more than the
+rules read at once) or `too_many_alerts` (more than one window raises; the clearest ones are stored). `without_case` counts
+the alerts of the last week that have waited for a case for more than an hour.
 
 ### Assets
 

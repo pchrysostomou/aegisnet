@@ -320,9 +320,14 @@ export type AuditPage = z.infer<typeof auditPage>;
 
 /** What can be wrong with a sensor, or with the rules that read its records (ADR-050). */
 export const sensorProblem = z.enum([
-  "access_ended", "silent", "hears_nothing", "loses_packets", "no_signatures", "access_ends_soon",
+  "access_ended", "silent", "refused", "hears_nothing", "loses_packets", "no_signatures",
+  "access_ends_soon",
 ]);
 export type SensorProblem = z.infer<typeof sensorProblem>;
+
+/** Why a rule has not done all of its work for some hours (ADR-051). */
+export const unfinished = z.enum(["failed", "too_many_records", "too_many_alerts"]);
+export type Unfinished = z.infer<typeof unfinished>;
 
 const howMany = z.number().int().nonnegative();
 export const sensor = z.object({
@@ -352,9 +357,10 @@ export const sensorHealth = z.object({
         rule_id: z.string(),
         window_start: isoDateTime,
         window_end: isoDateTime,
-        too_many: z.boolean(),
+        why: unfinished,
       })
       .nullable(),
+    without_case: howMany,
   }),
 });
 export type SensorHealth = z.infer<typeof sensorHealth>;

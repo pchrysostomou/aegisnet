@@ -39,6 +39,7 @@ from aegisnet.domain.enums import (
     ServiceTokenRole,
     SourceType,
     TimelineEntryType,
+    Unfinished,
     UserRole,
 )
 from aegisnet.domain.incidents import Window
@@ -590,6 +591,11 @@ class AlertStore(Protocol):
         An alert about a service that somebody knows is stored as ``suppressed``, so that no
         case is opened for it. Once that is taken back, activity seen since then is raised as a
         new alert as well (ADR-048)."""
+        ...
+
+    async def expected(self, alerts: Sequence[NewAlert]) -> frozenset[str]:
+        """The keys of those that are about a service that somebody knows, so that nobody is told
+        of them (ADR-048)."""
         ...
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]: ...
@@ -1213,23 +1219,26 @@ class SensorRecord:
     """The last time that this token was used, for records or for a report."""
     reported_at: datetime
     report: SensorReport
+    refused: bool = False
+    """Whether AegisNet took none of the records that it has sent of late."""
 
 
 @dataclass(frozen=True, slots=True)
 class UnfinishedRun:
-    """Hours that a rule was not able to examine."""
+    """Hours that a rule was not able to examine, or not to tell of in full."""
 
     rule_id: str
     window_start: datetime
     window_end: datetime
-    too_many: bool
-    """There were more records than the rules read at once. Otherwise the rule failed."""
+    why: Unfinished
 
 
 @dataclass(frozen=True, slots=True)
 class RulesRecord:
     ran_at: datetime | None
     unfinished: UnfinishedRun | None
+    without_case: int = 0
+    """Alerts that should have a case by now and that nobody finds in the queue."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1244,11 +1253,15 @@ class SensorStore(Protocol):
         """Keep this report in place of the last one."""
         ...
 
-    async def sensors(self) -> tuple[SensorRecord, ...]:
-        """By name, without those whose token was revoked."""
+    async def sensors(self, *, since: datetime) -> tuple[SensorRecord, ...]:
+        """By name, without those whose token was revoked. ``refused`` speaks of what a sensor
+        has sent since then."""
         ...
 
-    async def rules(self, *, since: datetime) -> RulesRecord: ...
+    async def rules(self, *, since: datetime, raised: tuple[datetime, datetime]) -> RulesRecord:
+        """What the rules did not finish since then, and how many of the alerts that were raised
+        between the two moments still have no case."""
+        ...
 
 
 # ---------------------------------------------------------------- audit (FR-10.3, T-2.5)

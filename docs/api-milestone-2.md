@@ -57,7 +57,8 @@ Seeded from the code on first read if no sweep has run yet.
 **`GET /api/v1/detections/runs?limit=`** — `detections.read` · recent runs, newest first, `limit`
 1–200: `rule_id`, `window_start`, `window_end`, `events_examined`, `alerts_created`, `status`
 (`success|error|skipped`), `error_detail`, `duration_ms`, `created_at`. A run that ended in `error` says 0
-alerts, also when it had stored some before that.
+alerts, also when it had stored some before that. A `success` with an `error_detail` left alerts out, and it says how many
+([ADR-051](adr/ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md)).
 
 **`GET /api/v1/detections/baselines`** — `detections.read` · every `asset_baselines` row: `asset_id`,
 `metric`, `window_days`, `mean`, `stddev`, `p95`, `sample_count`, `computed_at` (ADR-019).

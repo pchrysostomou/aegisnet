@@ -10,8 +10,8 @@ different: its file is the only copy, so it stays in the spool unless its own li
 fault, and ``run_resume_uploads`` hands it over again (ADR-045).
 
 A batch that completes queues the post-ingest sweep over the hours of its lines (ADR-020)
-unless ``POST_INGEST_SWEEP`` is off. Every sweep the worker runs is followed by correlation
-over the same interval. The periodic actors are in ``schedule``.
+unless ``POST_INGEST_SWEEP`` is off. Every sweep the worker runs is followed by correlation,
+over the week that ends with it. The periodic actors are in ``schedule``.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ from aegisnet.domain.ports import ImportedBatch
 from aegisnet.logging import get_logger
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.baseline_service import BaselineService
-from aegisnet.services.correlation_service import CorrelationRunError, CorrelationService
+from aegisnet.services.correlation_service import MAX_WINDOW, CorrelationService
 from aegisnet.services.detection_service import (
     DetectionService,
     describe,
@@ -182,17 +182,12 @@ async def run_resume_uploads() -> int:
         await db_engine.dispose(engine)
 
 
-async def file_alerts(
-    sessions: async_sessionmaker[AsyncSession], start: datetime, end: datetime
-) -> None:
+async def file_alerts(sessions: async_sessionmaker[AsyncSession], end: datetime) -> None:
     """Group what the sweep just raised into cases (ADR-023, ADR-039), so that the incident
-    queue fills without anybody asking. The alerts are stored by now, and an interval too busy
-    to correlate must not make the sweep that found them look like a failure."""
+    queue fills without anybody asking. It looks further back than the sweep, because a worker
+    that was stopped before it got here leaves alerts that no later sweep raises again (ADR-051)."""
     correlation = CorrelationService(SqlIncidentStore(sessions), SqlAlertStore(sessions))
-    try:
-        await correlation.correlate(start, end)
-    except CorrelationRunError as error:
-        logger.error("correlation_refused", extra={"reason": str(error)})
+    await correlation.correlate(end - MAX_WINDOW, end)
 
 
 async def run_sweep(window_start: datetime, window_end: datetime) -> None:
@@ -220,7 +215,7 @@ async def run_sweep(window_start: datetime, window_end: datetime) -> None:
             },
         )
         _ = describe(outcome)
-        await file_alerts(sessions, window_start, window_end)
+        await file_alerts(sessions, window_end)
     finally:
         await db_engine.dispose(engine)
 

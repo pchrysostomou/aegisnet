@@ -22,7 +22,7 @@ from sqlalchemy import ColumnElement, and_, func, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aegisnet.adapters.db.known_services import known_id, read_known
+from aegisnet.adapters.db.known_services import known_id, known_since, read_known
 from aegisnet.adapters.db.models import (
     SAMPLE_ROLE,
     Alert,
@@ -460,6 +460,16 @@ class SqlAlertStore:
                 for alert in some:
                     created += await _raise(session, rules[alert.rule_id], alert, now)
         return created
+
+    async def expected(self, alerts: Sequence[NewAlert]) -> frozenset[str]:
+        about = {
+            alert.dedup_key: service
+            for alert in alerts
+            if (service := service_of(alert.rule_id, alert.entity_value, alert.evidence))
+        }
+        async with self._sessions() as session:
+            known = await known_since(session, tuple(set(about.values())))
+        return frozenset(key for key, service in about.items() if service in known)
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]:
         statement = select(Alert, DetectionRule.rule_id).join(

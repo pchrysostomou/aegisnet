@@ -2,7 +2,9 @@
 
 - Status: accepted; amended by
   [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (a growing case is
-  described from all of its alerts, and correlation runs after every sweep)
+  described from all of its alerts, and correlation runs after every sweep) and
+  [ADR-051](ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md) (what is too much
+  for one run waits for the next)
 - Date: 2026-09-06
 - Milestone: 3 (Chunk 15)
 

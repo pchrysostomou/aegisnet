@@ -41,6 +41,7 @@ from aegisnet.domain.enums import (
     SensorProblem,
     SourceType,
     TimelineEntryType,
+    Unfinished,
     UserRole,
 )
 
@@ -68,6 +69,7 @@ THE_API_SAYS: dict[str, type[StrEnum]] = {
     "sensorProblem": SensorProblem,
     "sourceType": SourceType,
     "timelineEntryType": TimelineEntryType,
+    "unfinished": Unfinished,
 }
 
 

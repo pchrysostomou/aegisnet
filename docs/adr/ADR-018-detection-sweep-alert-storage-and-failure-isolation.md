@@ -32,7 +32,9 @@ M2, ARCHITECTURE §7).
    original alert and its links are never touched by a re-sweep. *(Amended by
    [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md): `last_seen` may move
    forward. Amended again by [ADR-044](ADR-044-an-alert-grows-with-what-it-describes.md): so may what was
-   measured, as long as it grows.)*
+   measured, as long as it grows. And by
+   [ADR-051](ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md): one window of one rule creates 200 at
+   most.)*
 4. **Severity is computed in the service, with the inventory.** A `src_ip`/`dest_ip` entity is
    resolved through the asset inventory; the asset's criticality feeds `severity.score` and the
    asset is linked with the matching role. Unresolved addresses get the default criticality and the

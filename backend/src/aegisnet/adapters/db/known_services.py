@@ -7,13 +7,28 @@ cases and of the alerts call with a session of their own. The list for the dashb
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, cast, or_, select, true, tuple_, update
-from sqlalchemy.dialects.postgresql import CIDR, INET
+from sqlalchemy import (
+    ColumnElement,
+    Integer,
+    Select,
+    TableValuedAlias,
+    Text,
+    and_,
+    cast,
+    column,
+    func,
+    literal,
+    select,
+    true,
+    tuple_,
+    update,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, CIDR, INET
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -26,12 +41,17 @@ def _service(device: object, network: object, port: int) -> Service:
     return Service(str(device), str(network), port)
 
 
-def _is(service: Service) -> ColumnElement[bool]:
-    return and_(
-        KnownService.device == cast(service.device, INET),
-        KnownService.network == cast(service.network, CIDR),
-        KnownService.port == service.port,
-        KnownService.removed_at.is_(None),
+def _rows(services: Sequence[Service]) -> TableValuedAlias:
+    """These services as a table, out of three arrays. A statement takes 32,767 arguments, and a
+    case can be about more services than a third of that."""
+    return (
+        func.unnest(
+            cast(literal([each.device for each in services], ARRAY(Text)), ARRAY(INET)),
+            cast(literal([each.network for each in services], ARRAY(Text)), ARRAY(CIDR)),
+            literal([each.port for each in services], ARRAY(Integer)),
+        )
+        .table_valued(column("device", INET), column("network", CIDR), column("port", Integer))
+        .render_derived(name="wanted")
     )
 
 
@@ -39,7 +59,13 @@ async def known_id(session: AsyncSession, service: Service | None) -> UUID | Non
     """The row that says that this service is known, if it is."""
     if service is None:
         return None
-    return (await session.execute(select(KnownService.id).where(_is(service)))).scalar_one_or_none()
+    this = and_(
+        KnownService.device == cast(service.device, INET),
+        KnownService.network == cast(service.network, CIDR),
+        KnownService.port == service.port,
+        KnownService.removed_at.is_(None),
+    )
+    return (await session.execute(select(KnownService.id).where(this))).scalar_one_or_none()
 
 
 async def known_since(
@@ -47,10 +73,20 @@ async def known_since(
 ) -> dict[Service, datetime]:
     if not services:
         return {}
+    wanted = _rows(services)
     rows = await session.execute(
         select(
             KnownService.device, KnownService.network, KnownService.port, KnownService.created_at
-        ).where(or_(*map(_is, services)))
+        )
+        .join(
+            wanted,
+            and_(
+                KnownService.device == wanted.c.device,
+                KnownService.network == wanted.c.network,
+                KnownService.port == wanted.c.port,
+            ),
+        )
+        .where(KnownService.removed_at.is_(None))
     )
     return {_service(row.device, row.network, row.port): row.created_at for row in rows}
 
@@ -58,28 +94,28 @@ async def known_since(
 async def remember(
     session: AsyncSession,
     incident_id: UUID,
-    services: Iterable[Service],
+    services: Sequence[Service],
     *,
     by: UUID | None,
     now: datetime,
 ) -> tuple[Service, ...]:
     """Make these known because of this case. Returns the ones that were not known before."""
-    rows = [
-        {
-            "device": service.device,
-            "network": service.network,
-            "port": service.port,
-            "incident_id": incident_id,
-            "created_by": by,
-            "created_at": now,
-        }
-        for service in services
-    ]
-    if not rows:
+    if not services:
         return ()
+    wanted = _rows(services)
+    because = {"incident_id": incident_id, "created_by": by, "created_at": now}
+    columns = KnownService.__table__.c
     added = await session.execute(
         pg_insert(KnownService)
-        .values(rows)
+        .from_select(
+            ["device", "network", "port", *because],
+            select(
+                wanted.c.device,
+                wanted.c.network,
+                wanted.c.port,
+                *(literal(value, columns[name].type) for name, value in because.items()),
+            ),
+        )
         .on_conflict_do_nothing(
             index_elements=["device", "network", "port"],
             index_where=KnownService.removed_at.is_(None),

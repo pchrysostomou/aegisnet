@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { Sensor, SensorHealth as Health, SensorProblem } from "@/lib/api/schemas";
+import type { Sensor, SensorHealth as Health, SensorProblem, Unfinished } from "@/lib/api/schemas";
 import { visible } from "@/lib/visible";
 
 import { formatUtc, Timestamp } from "./timestamp";
@@ -37,6 +37,12 @@ const explanations: Record<SensorProblem, (sensor: Sensor) => ReactNode> = {
       <code>journalctl -u aegisnet-sender</code>
     </>
   ),
+  refused: ({ name }) => (
+    <>
+      AegisNet could use none of the records that {visible(name)} has sent in the last hour. Is the
+      clock of its machine right? <code>timedatectl</code> shows it.
+    </>
+  ),
   hears_nothing: ({ name }) => (
     <>
       {visible(name)} is running and hears no traffic at all. Look at its cable, at the mirror port
@@ -64,8 +70,27 @@ const explanations: Record<SensorProblem, (sensor: Sensor) => ReactNode> = {
   ),
 };
 
+const unfinishedWork: Record<Unfinished, (rule: string, time: string) => ReactNode> = {
+  failed: (rule, time) => (
+    <>
+      {rule} failed while it was examining {time}. What it would have found there is missing.
+    </>
+  ),
+  too_many_records: (_, time) => (
+    <>
+      Nobody has examined {time}: there are more records in that time than the rules read at once.
+    </>
+  ),
+  too_many_alerts: (rule, time) => (
+    <>
+      {rule} found far too much in {time}, so only the clearest of it is here. A flood of forged
+      packets looks like this, and so does a signature that matches what is harmless.
+    </>
+  ),
+};
+
 /** What the rules did not do, for the same reader. */
-function aboutTheRules({ ran_at, stopped, unfinished }: Health["rules"]): ReactNode[] {
+function aboutTheRules({ ran_at, stopped, unfinished, without_case }: Health["rules"]): ReactNode[] {
   const found: ReactNode[] = [];
   if (stopped) {
     found.push(
@@ -78,18 +103,16 @@ function aboutTheRules({ ran_at, stopped, unfinished }: Health["rules"]): ReactN
   }
   if (unfinished) {
     const time = `${formatUtc(unfinished.window_start)} to ${formatUtc(unfinished.window_end)}`;
+    found.push(unfinishedWork[unfinished.why](visible(unfinished.rule_id), time));
+  }
+  if (without_case > 0) {
     found.push(
-      unfinished.too_many ? (
-        <>
-          Nobody has examined {time}: there are more records in that time than the rules read at
-          once.
-        </>
-      ) : (
-        <>
-          {visible(unfinished.rule_id)} failed while it was examining {time}. What it would have
-          found there is missing.
-        </>
-      ),
+      <>
+        {plural(without_case, "alert")} of the last week {without_case === 1 ? "has" : "have"} no
+        case after more than an hour, and this queue shows only cases.{" "}
+        <code>make compose-logs</code> says what keeps the worker from opening one, and{" "}
+        <code>make correlate FROM=… TO=…</code> does it by hand.
+      </>,
     );
   }
   return found;

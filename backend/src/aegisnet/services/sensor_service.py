@@ -8,10 +8,13 @@ from typing import Final
 from uuid import UUID
 
 from aegisnet.domain.ports import SensorHealth, SensorReport, SensorStore
-from aegisnet.domain.sensors import have_stopped, problems_of
+from aegisnet.domain.sensors import SILENT_AFTER, have_stopped, problems_of
 
 UNFINISHED_FOR: Final = timedelta(days=1)
 """How long an hour that the rules could not examine is worth telling somebody."""
+WITHOUT_CASE_FOR: Final = timedelta(days=7)
+"""The same of an alert that nobody opens a case for. That happens right after a sweep, and an
+hour later it has not happened."""
 
 
 class SensorService:
@@ -31,8 +34,11 @@ class SensorService:
 
     async def health(self) -> SensorHealth:
         now = self._clock()
-        sensors = await self._store.sensors()
-        rules = await self._store.rules(since=now - UNFINISHED_FOR)
+        an_hour_ago = now - SILENT_AFTER
+        sensors = await self._store.sensors(since=an_hour_ago)
+        rules = await self._store.rules(
+            since=now - UNFINISHED_FOR, raised=(now - WITHOUT_CASE_FOR, an_hour_ago)
+        )
         return SensorHealth(
             sensors=tuple((sensor, problems_of(sensor, now)) for sensor in sensors),
             rules=rules,

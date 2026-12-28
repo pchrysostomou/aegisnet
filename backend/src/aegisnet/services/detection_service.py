@@ -7,6 +7,9 @@ Each rule's outcome is one ``detector_runs`` row; a rule that raises is recorded
 ``error`` and never stops the others. Alerts get their severity here, where the asset
 inventory is reachable, with the rationale that reproduces it, and are handed to the store
 under their ``dedup_key``, so sweeping the same interval twice creates nothing new.
+
+One window of one rule raises ``MOST_ALERTS`` alerts at most (ADR-051). What is left out is on the
+run's row, and above the queue.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
 from aegisnet.config import Settings
@@ -60,9 +63,10 @@ from aegisnet.services.asset_service import AssetService
 logger = get_logger(__name__)
 
 MAX_RUNS_LISTED = 200
-
-
 HOUR_SECONDS = 3600
+MOST_ALERTS: Final = 200
+"""Of one rule in one window. A single packet can be enough for an alert, and whoever forges the
+sender of thousands would bury the one alert that is true (ADR-051)."""
 
 
 class SweepError(ValueError):
@@ -139,6 +143,12 @@ def _slice(
     lo = bisect.bisect_left(times, start)
     hi = bisect.bisect_left(times, end)
     return tuple(events[lo:hi])
+
+
+def _clearest_first(alert: NewAlert) -> tuple[bool, int, int, str]:
+    """A machine that somebody has written into the inventory comes before an address that nobody
+    knows, however much the unknown one does. The key makes every sweep choose the same."""
+    return not alert.assets, -alert.severity, -alert.event_count, alert.dedup_key
 
 
 class DetectionService:
@@ -241,7 +251,11 @@ class DetectionService:
                 )
             else:
                 try:
-                    created = await self._run_rule(detector, events, times, start, end, baselines)
+                    created, left_out = await self._run_rule(
+                        detector, events, times, start, end, baselines
+                    )
+                    if left_out:
+                        detail = f"{left_out} alerts left out: one window raises {MOST_ALERTS}"
                 except Exception as error:  # noqa: BLE001 - isolation is the point (ARCHITECTURE §7)
                     status = DetectorRunStatus.error
                     detail = clean_text(f"{type(error).__name__}: {error}", 256)
@@ -281,9 +295,10 @@ class DetectionService:
         start: datetime,
         end: datetime,
         baselines: Mapping[str, Baseline],
-    ) -> int:
+    ) -> tuple[int, int]:
+        """How many alerts this created, and how many more there would have been."""
         spec = detector.spec
-        created = 0
+        created = left_out = 0
         now = self._clock()
         for bucket_start, bucket_end in grid_buckets(start, end, spec.window_seconds):
             window = EventWindow(
@@ -295,9 +310,21 @@ class DetectionService:
             if not window.events:
                 continue
             results = detector.run(window)
-            new_alerts = [await self._to_alert(result, spec.base_severity) for result in results]
-            created += await self._alerts.create_many(new_alerts, now)
-        return created
+            found = [await self._to_alert(result, spec.base_severity) for result in results]
+            told = await self._those_to_tell(found)
+            created += await self._alerts.create_many(told, now)
+            left_out += len(found) - len(told)
+        return created, left_out
+
+    async def _those_to_tell(self, found: Sequence[NewAlert]) -> Sequence[NewAlert]:
+        """All of them, or the clearest when there are too many. Those about a service that
+        somebody expects do not count, because they never reach anybody."""
+        if len(found) <= MOST_ALERTS:
+            return found
+        expected = await self._alerts.expected(found)
+        quiet = [alert for alert in found if alert.dedup_key in expected]
+        others = [alert for alert in found if alert.dedup_key not in expected]
+        return [*quiet, *sorted(others, key=_clearest_first)[:MOST_ALERTS]]
 
     async def _baselines_for(self, events: Sequence[EventRow]) -> dict[str, Baseline]:
         """Address → its asset's outbound baseline, for the addresses the window contains.

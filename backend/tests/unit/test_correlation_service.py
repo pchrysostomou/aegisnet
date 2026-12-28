@@ -23,6 +23,7 @@ from aegisnet.domain.enums import (
 )
 from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import AlertRecord, NewIncident
+from aegisnet.services import correlation_service
 from aegisnet.services.correlation_service import (
     CorrelationRunError,
     CorrelationService,
@@ -474,3 +475,66 @@ async def test_a_case_closed_between_the_read_and_the_write_absorbs_nothing() ->
     assert frozen.title == "Port scan from the host"
     assert frozen.window_end == opened.window_end
     assert frozen.severity == 3
+
+
+async def test_what_is_too_much_for_one_run_waits_for_the_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """More than five thousand alerts made a run refuse them all, and it refused again ten minutes
+    later. The machine that had nothing to do with them had no case all day (ADR-051)."""
+    monkeypatch.setattr(correlation_service, "MAX_ALERTS", 4)
+    monkeypatch.setattr(correlation_service, "PAGE", 2)
+    alerts = [
+        stored_alert("D-006", at=T0 + timedelta(minutes=number), entity=f"10.10.0.{number}")
+        for number in range(10)
+    ]
+    correlation, incidents, _ = service(alerts)
+
+    runs = [await correlation.correlate(*WINDOW) for _ in range(3)]
+
+    assert [run.cases_opened for run in runs] == [4, 4, 2]
+    assert [run.complete for run in runs] == [False, False, True]
+    assert summarise(runs[0])["complete"] is False
+    assert len(incidents.rows) == 10
+    newest = {outcome.correlation_key for outcome in runs[0].outcomes}
+    assert newest == {f"src_ip=10.10.0.{number}" for number in range(6, 10)}
+
+
+async def test_a_story_that_is_cut_by_the_limit_is_still_one_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(correlation_service, "MAX_ALERTS", 2)
+    monkeypatch.setattr(correlation_service, "PAGE", 2)
+    alerts = [stored_alert("D-001", at=T0 + timedelta(minutes=10 * step)) for step in range(5)]
+    correlation, incidents, _ = service(alerts)
+    for _ in range(3):
+        await correlation.correlate(*WINDOW)
+    [case] = incidents.rows.values()
+    assert (case.window_start, case.window_end) == (T0, alerts[-1].last_seen)
+
+
+async def test_a_case_that_cannot_be_stored_does_not_cost_the_others_theirs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alerts = [
+        stored_alert("D-001", at=T0 + timedelta(minutes=number), entity=f"10.10.0.{number}")
+        for number in range(3)
+    ]
+    correlation, incidents, _ = service(alerts)
+    open_case = incidents.open_case
+
+    async def failing(incident: NewIncident, *args: Any, **options: Any) -> Any:
+        if incident.correlation_key == "src_ip=10.10.0.0":
+            raise RuntimeError("this one cannot be stored")
+        return await open_case(incident, *args, **options)
+
+    monkeypatch.setattr(incidents, "open_case", failing)
+    with pytest.raises(RuntimeError, match="this one cannot be stored"):
+        await correlation.correlate(*WINDOW)
+    assert {case.correlation_key for case in incidents.rows.values()} == {
+        "src_ip=10.10.0.1",
+        "src_ip=10.10.0.2",
+    }
+
+    monkeypatch.setattr(incidents, "open_case", open_case)
+    assert (await correlation.correlate(*WINDOW)).cases_opened == 1, "and it is tried again"

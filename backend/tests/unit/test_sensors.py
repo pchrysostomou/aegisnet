@@ -19,7 +19,11 @@ DAY = timedelta(days=1)
 
 
 def problems(
-    *, silent_for: timedelta = MINUTE, token_for: timedelta = 60 * DAY, **counted: int
+    *,
+    silent_for: timedelta = MINUTE,
+    token_for: timedelta = 60 * DAY,
+    refused: bool = False,
+    **counted: int,
 ) -> list[str]:
     report = {"seconds": 600, "packets": 50_000, "lost": 0, "signatures": 53_754}
     sensor = SensorRecord(
@@ -29,6 +33,7 @@ def problems(
         heard_at=NOW - silent_for,
         reported_at=NOW - silent_for,
         report=SensorReport(**{**report, "signatures_failed": 0, **counted}),
+        refused=refused,
     )
     return [problem.value for problem in problems_of(sensor, NOW)]
 
@@ -46,6 +51,12 @@ def test_after_an_hour_a_sensor_counts_as_silent_whatever_it_said_last() -> None
 def test_a_sensor_can_be_heard_and_hear_nothing_itself() -> None:
     assert problems(packets=0) == ["hears_nothing"]
     assert problems(packets=1) == []
+
+
+def test_a_sensor_can_be_heard_and_nothing_of_it_taken() -> None:
+    assert problems(refused=True) == ["refused"]
+    assert problems(refused=True, packets=0) == ["refused", "hears_nothing"]
+    assert problems(refused=True, silent_for=DAY) == ["silent"], "it has sent nothing to refuse"
 
 
 def test_lost_packets_count_as_a_share_of_enough_of_them() -> None:
@@ -78,7 +89,7 @@ def test_every_problem_can_be_found() -> None:
     seen = {
         *problems(silent_for=DAY),
         *problems(packets=0, signatures=0, token_for=DAY),
-        *problems(lost=50_000),
+        *problems(lost=50_000, refused=True),
         *problems(token_for=-DAY),
     }
     assert seen == {problem.value for problem in SensorProblem}

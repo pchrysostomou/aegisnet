@@ -133,10 +133,20 @@ class SensorProblem(StrEnum):
 
     access_ended = "access_ended"
     silent = "silent"
+    refused = "refused"
     hears_nothing = "hears_nothing"
     loses_packets = "loses_packets"
     no_signatures = "no_signatures"
     access_ends_soon = "access_ends_soon"
+
+
+@unique
+class Unfinished(StrEnum):
+    """Why a rule has not done all of its work for some hours."""
+
+    failed = "failed"
+    too_many_records = "too_many_records"
+    too_many_alerts = "too_many_alerts"
 
 
 @unique

@@ -4,17 +4,33 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime
+from typing import Final
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
-from aegisnet.adapters.db.models import DetectionRule, DetectorRun, SensorReportRow, ServiceToken
+from aegisnet.adapters.db.models import (
+    Alert,
+    DetectionRule,
+    DetectorRun,
+    IngestBatch,
+    SensorReportRow,
+    ServiceToken,
+)
 from aegisnet.domain.detectors.model import RULE_DISABLED
-from aegisnet.domain.enums import DetectorRunStatus
+from aegisnet.domain.enums import AlertStatus, DetectorRunStatus, Unfinished
 from aegisnet.domain.ports import RulesRecord, SensorRecord, SensorReport, UnfinishedRun
+
+WHY: Final = {
+    DetectorRunStatus.error: Unfinished.failed,
+    DetectorRunStatus.skipped: Unfinished.too_many_records,
+    DetectorRunStatus.success: Unfinished.too_many_alerts,
+}
+"""What the row of an unfinished run says by its status. One that did its work and still has
+something to say left alerts out (ADR-051)."""
 
 
 class SqlSensorStore:
@@ -30,10 +46,22 @@ class SqlSensorStore:
                 .on_conflict_do_update(index_elements=["token_id"], set_=values)
             )
 
-    async def sensors(self) -> tuple[SensorRecord, ...]:
+    async def sensors(self, *, since: datetime) -> tuple[SensorRecord, ...]:
+        sent = (
+            select(
+                IngestBatch.actor_token_id,
+                func.sum(IngestBatch.events_received).label("received"),
+                func.sum(IngestBatch.events_rejected).label("rejected"),
+            )
+            .where(IngestBatch.started_at >= since)
+            .group_by(IngestBatch.actor_token_id)
+            .subquery()
+        )
+        refused = and_(sent.c.received > 0, sent.c.received == sent.c.rejected)
         statement = (
-            select(SensorReportRow, ServiceToken)
+            select(SensorReportRow, ServiceToken, func.coalesce(refused, False))
             .join(ServiceToken, ServiceToken.id == SensorReportRow.token_id)
+            .outerjoin(sent, sent.c.actor_token_id == ServiceToken.id)
             .where(ServiceToken.revoked_at.is_(None))
             .order_by(ServiceToken.name)
         )
@@ -53,13 +81,14 @@ class SqlSensorStore:
                     signatures=row.signatures,
                     signatures_failed=row.signatures_failed,
                 ),
+                refused=none_taken,
             )
-            for row, token in rows
+            for row, token, none_taken in rows
         )
 
-    async def rules(self, *, since: datetime) -> RulesRecord:
-        """When a rule last did its work, and the newest hours since then that one of them was
-        not able to examine and that no later run has examined after all."""
+    async def rules(self, *, since: datetime, raised: tuple[datetime, datetime]) -> RulesRecord:
+        """When a rule last did its work, the newest hours since then that one of them did not
+        finish and that no later run has finished after all, and the alerts without a case."""
         later = aliased(DetectorRun)
         made_good = (
             select(later.id)
@@ -83,6 +112,10 @@ class SqlSensorStore:
                         DetectorRun.status == DetectorRunStatus.skipped,
                         DetectorRun.error_detail != RULE_DISABLED,
                     ),
+                    and_(
+                        DetectorRun.status == DetectorRunStatus.success,
+                        DetectorRun.error_detail.is_not(None),
+                    ),
                 ),
                 ~made_good,
             )
@@ -95,11 +128,22 @@ class SqlSensorStore:
             .order_by(DetectorRun.created_at.desc())
             .limit(1)
         )
+        begin, end = raised
+        waiting = (
+            select(func.count())
+            .select_from(Alert)
+            .where(
+                Alert.status == AlertStatus.open,
+                Alert.created_at >= begin,
+                Alert.created_at < end,
+            )
+        )
         async with self._sessions() as session:
             ran_at = (await session.execute(ran)).scalar_one_or_none()
             found = (await session.execute(unfinished)).one_or_none()
+            without_case: int = (await session.execute(waiting)).scalar_one()
         if found is None:
-            return RulesRecord(ran_at, None)
+            return RulesRecord(ran_at, None, without_case)
         run, rule_id = found
         return RulesRecord(
             ran_at,
@@ -107,6 +151,7 @@ class SqlSensorStore:
                 rule_id=rule_id,
                 window_start=run.window_start,
                 window_end=run.window_end,
-                too_many=run.status == DetectorRunStatus.skipped,
+                why=WHY[run.status],
             ),
+            without_case,
         )

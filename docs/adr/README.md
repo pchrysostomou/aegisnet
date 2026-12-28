@@ -54,3 +54,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-048](ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md) | Whoever closes a case can say that a service is expected |
 | [ADR-049](ADR-049-an-alert-says-what-the-addresses-are-called.md) | An alert says what the addresses are called, and what it measured |
 | [ADR-050](ADR-050-a-sensor-says-how-it-is-doing.md) | A sensor says how it is doing, and the queue says when it does not |
+| [ADR-051](ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md) | A flood of alerts neither buries the queue nor stops it |

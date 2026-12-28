@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from aegisnet.domain.enums import Unfinished
 from aegisnet.domain.ports import RulesRecord, UnfinishedRun
 from tests.fakes import FakeWiring
 
@@ -47,7 +48,7 @@ async def test_nobody_hears_of_sensors_where_there_are_none(
         "/api/v1/ingest/eve", params={"source_label": "by-hand"}, content=b"{}", headers=sensor
     )
     assert sent.status_code == 202
-    nothing = {"ran_at": None, "stopped": False, "unfinished": None}
+    nothing = {"ran_at": None, "stopped": False, "unfinished": None, "without_case": 0}
     assert ask(client, viewer_headers) == {"sensors": [], "rules": nothing}
 
 
@@ -71,7 +72,8 @@ async def test_a_sensor_says_how_it_is_doing(
             "problems": [],
         }
     ]
-    assert body["rules"] == {"ran_at": now, "stopped": False, "unfinished": None}
+    fine = {"ran_at": now, "stopped": False, "unfinished": None, "without_case": 0}
+    assert body["rules"] == fine
 
 
 async def test_a_sensor_that_goes_quiet_is_missed(
@@ -95,13 +97,16 @@ async def test_a_sensor_that_goes_quiet_is_missed(
     assert health.rules_stopped, "and nobody has looked at anything for ninety days"
 
 
-async def test_hours_that_the_rules_could_not_examine_are_named(
+async def test_hours_that_the_rules_did_not_finish_are_named(
     client: TestClient, wiring: FakeWiring, viewer_headers: dict[str, str]
 ) -> None:
     now = wiring.clock.now
-    wiring.sensor_store.state = RulesRecord(now, UnfinishedRun("D-004", now - DAY, now, True))
-    unfinished = ask(client, viewer_headers)["rules"]["unfinished"]
-    assert unfinished["rule_id"] == "D-004" and unfinished["too_many"] is True
+    run = UnfinishedRun("D-004", now - DAY, now, Unfinished.too_many_records)
+    wiring.sensor_store.state = RulesRecord(now, run, without_case=3)
+    rules = ask(client, viewer_headers)["rules"]
+    assert rules["unfinished"]["rule_id"] == "D-004"
+    assert rules["unfinished"]["why"] == "too_many_records"
+    assert rules["without_case"] == 3
 
 
 async def test_only_a_sensor_can_report_and_only_about_itself(

@@ -157,6 +157,21 @@ async def test_a_sweep_in_the_worker_files_what_it_raised(
     assert case.title == f"Port scan from {HOST}"
 
 
+async def test_an_alert_that_a_stopped_worker_left_behind_gets_its_case(
+    sessions, db_settings, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    """The power failed after the sweep and before its alerts were filed. D-006 has one alert a day
+    for a machine, and it began in an hour that no later sweep looks at. So it grew until midnight
+    and nobody was told of it (ADR-051)."""
+    monkeypatch.setattr(actors, "get_settings", lambda: db_settings)
+    await SqlAlertStore(sessions).create_many([_alert("D-001", 6)], NOW)
+
+    await actors.run_sweep(T0 + timedelta(hours=30), T0 + timedelta(hours=31))
+
+    [case] = (await SqlIncidentStore(sessions).list(IncidentFilter(limit=10))).items
+    assert case.title == f"Port scan from {HOST}"
+
+
 # ---------------------------------------------------------------- an alert that goes on (ADR-039)
 
 

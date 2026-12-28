@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { sensorProblem, type Sensor, type SensorHealth as Health } from "@/lib/api/schemas";
+import {
+  sensorProblem, unfinished, type Sensor, type SensorHealth as Health,
+} from "@/lib/api/schemas";
 
 import { SensorHealth } from "./sensor-health";
 
@@ -14,7 +16,9 @@ const well: Sensor = {
     signatures: 53_754, signatures_failed: 1,
   },
 };
-const ran: Health["rules"] = { ran_at: "2026-12-28T11:55:00Z", stopped: false, unfinished: null };
+const ran: Health["rules"] = {
+  ran_at: "2026-12-28T11:55:00Z", stopped: false, unfinished: null, without_case: 0,
+};
 
 const show = (sensors: Sensor[], rules: Partial<Health["rules"]> = {}) =>
   renderToStaticMarkup(<SensorHealth health={{ sensors, rules: { ...ran, ...rules } }} now={now} />);
@@ -78,15 +82,26 @@ describe("how the sensors are doing", () => {
     expect(never).toContain("heard 2 minutes ago.</summary>");
   });
 
-  it("names the hours that nobody examined, also where there is no sensor", () => {
+  it.each(unfinished.options)("names the hours that are %s, also where there is no sensor", (why) => {
     const hours = {
       rule_id: "D-004", window_start: "2026-12-28T09:00:00Z", window_end: "2026-12-28T10:00:00Z",
     };
     const time = "2026-12-28 09:00:00Z to 2026-12-28 10:00:00Z";
-    const [full] = warnings(show([], { unfinished: { ...hours, too_many: true } }));
-    expect(full).toContain(`Nobody has examined ${time}`);
-    const [failed] = warnings(show([], { unfinished: { ...hours, too_many: false } }));
-    expect(failed).toContain(`D-004 failed while it was examining ${time}`);
+    const said = {
+      failed: `D-004 failed while it was examining ${time}`,
+      too_many_records: `Nobody has examined ${time}`,
+      too_many_alerts: `D-004 found far too much in ${time}, so only the clearest of it is here`,
+    };
+    const [first, ...more] = warnings(show([], { unfinished: { ...hours, why } }));
+    expect(first).toContain(said[why]);
+    expect(more).toEqual([]);
+  });
+
+  it("counts the alerts that nobody sees in the queue", () => {
+    const [one] = warnings(show([], { without_case: 1 }));
+    expect(one).toMatch(/^1 alert of the last week has no case after more than an hour/);
+    const [many] = warnings(show([well], { without_case: 1234 }));
+    expect(many).toMatch(/^1,234 alerts of the last week have no case/);
   });
 
   it("shows a name as text, whatever somebody called the sensor", () => {

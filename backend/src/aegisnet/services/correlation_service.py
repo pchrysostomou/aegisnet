@@ -16,6 +16,9 @@ the implementation:
   evidence deserves a new case rather than a quiet edit to an old one.
 * **Alerts already in a case are left alone.** Correlation adds; it never moves an alert
   between cases, because an analyst may have put it where it is.
+
+And one entity's alerts never keep another's from having a case (ADR-051): what is too much for one
+run waits for the next one, and a case that cannot be stored is passed over.
 """
 
 from __future__ import annotations
@@ -52,6 +55,7 @@ logger = get_logger(__name__)
 
 MAX_WINDOW: Final = timedelta(days=7)
 MAX_ALERTS: Final = 5_000
+"""One run files as many, the newest first, and leaves the rest to the next one."""
 PAGE: Final = 200
 
 
@@ -80,6 +84,8 @@ class CorrelationOutcome:
     cases_opened: int
     cases_extended: int
     outcomes: tuple[CaseOutcome, ...]
+    complete: bool = True
+    """Whether no alert of the interval was left to the next run."""
 
 
 def validate_interval(start: datetime, end: datetime) -> None:
@@ -123,14 +129,19 @@ class CorrelationService:
         validate_interval(start, end)
         began = time.perf_counter()
         outcomes: list[CaseOutcome] = []
+        failures: list[Exception] = []
         async with self._incidents.exclusive():
             # First, because whether an alert continues a case depends on when that case was
             # last active, and an alert that is still going says so by its `last_seen` alone.
             await self._incidents.follow_alerts(self._clock())
-            alerts = await self._load(start, end)
+            alerts, complete = await self._load(start, end)
             proposals = group((facts_of(alert) for alert in alerts), gap=self._join_gap)
             for proposal in proposals:
-                outcome = await self._file(proposal)
+                try:
+                    outcome = await self._file(proposal)
+                except Exception as error:  # noqa: BLE001 - told below, after all the others
+                    failures.append(error)
+                    continue
                 if outcome is not None:
                     outcomes.append(outcome)
 
@@ -142,6 +153,7 @@ class CorrelationService:
             cases_opened=sum(1 for o in outcomes if o.created),
             cases_extended=sum(1 for o in outcomes if not o.created),
             outcomes=tuple(outcomes),
+            complete=complete,
         )
         logger.info(
             "correlation_done",
@@ -152,12 +164,17 @@ class CorrelationService:
                 **describe(proposals),
                 "cases_opened": result.cases_opened,
                 "cases_extended": result.cases_extended,
+                "cases_failed": len(failures),
+                "complete": complete,
             },
         )
+        if failures:
+            raise failures[0]
         return result
 
-    async def _load(self, start: datetime, end: datetime) -> list[AlertRecord]:
-        """Every alert in the interval that no case has claimed yet, oldest first.
+    async def _load(self, start: datetime, end: datetime) -> tuple[list[AlertRecord], bool]:
+        """The alerts in the interval that no case has claimed yet, oldest first, and whether
+        these are all of them.
 
         Correlated alerts are skipped rather than regrouped: an alert already in a case stays
         there, which is what keeps a re-run from moving evidence around under an analyst.
@@ -175,14 +192,10 @@ class CorrelationService:
                 )
             )
             collected.extend(page.items)
-            if len(collected) > MAX_ALERTS:
-                raise CorrelationRunError(
-                    f"more than {MAX_ALERTS} uncorrelated alerts in one interval; narrow it"
-                )
             cursor = page.next_cursor
-            if cursor is None:
+            if cursor is None or len(collected) >= MAX_ALERTS:
                 break
-        return sorted(collected, key=lambda a: (a.first_seen, a.id.int))
+        return sorted(collected, key=lambda a: (a.first_seen, a.id.int)), cursor is None
 
     async def _file(self, proposal: Proposal) -> CaseOutcome | None:
         """Open a case for this proposal, or grow the open one it continues."""
@@ -285,6 +298,7 @@ def summarise(outcome: CorrelationOutcome) -> dict[str, object]:
         "alerts_correlated": outcome.alerts_correlated,
         "cases_opened": outcome.cases_opened,
         "cases_extended": outcome.cases_extended,
+        "complete": outcome.complete,
         "cases": [
             {
                 "case_number": o.case_number,

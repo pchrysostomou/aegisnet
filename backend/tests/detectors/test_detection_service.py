@@ -3,10 +3,12 @@ dedup on re-sweep, per-rule failure isolation, bounded intervals."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address
 from itertools import pairwise
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -15,15 +17,23 @@ from aegisnet.domain.detectors import (
     BeaconingDetector,
     DetectionResult,
     EventWindow,
+    KnownMalwareDetector,
     PortScanDetector,
     RuleSpec,
     default_detectors,
     reproduce,
 )
-from aegisnet.domain.enums import AlertAssetRole, DetectorRunStatus, EntityType, SampleRole
-from aegisnet.domain.ports import AlertFilter
+from aegisnet.domain.enums import (
+    AlertAssetRole,
+    DetectorRunStatus,
+    EntityType,
+    EventType,
+    SampleRole,
+)
+from aegisnet.domain.ports import AlertFilter, KnownServiceRecord, Service
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.detection_service import (
+    MOST_ALERTS,
     AlertNotFoundError,
     DetectionService,
     SweepError,
@@ -336,3 +346,79 @@ async def test_the_operators_known_destinations_reach_the_beaconing_rule() -> No
     await h.service.sweep(WINDOW_START, WINDOW_START + timedelta(hours=1))
     [alert] = h.alerts.rows.values()
     assert alert.evidence["destination"] == "203.0.113.7:443"
+
+
+HOUR = WINDOW_START, WINDOW_START + timedelta(hours=1)
+
+
+def forged(number: int) -> str:
+    return str(ip_address("10.99.0.0") + number)
+
+
+async def test_a_flood_of_forged_senders_does_not_bury_the_one_that_is_true() -> None:
+    """One packet that a signature knows is enough for an alert, and its sender is whatever the
+    packet says. A burst of a few thousand cost everybody else their cases for the day (ADR-051)."""
+    h = Harness([KnownMalwareDetector()])
+    await h.asset("192.168.1.7/32", criticality=2)
+
+    def matches(source: str, times: int) -> None:
+        for number in range(times):
+            at = WINDOW_START + timedelta(minutes=number)
+            row = replace(
+                flow_row(at, source, "203.0.113.77", 443, event_type=EventType.alert),
+                sig_category="A Network Trojan was detected",
+                sig_signature_id=2_029_999,
+            )
+            h.events.rows[row.id] = row
+
+    for number in range(MOST_ALERTS + 50):
+        matches(forged(number), 1)
+    matches("192.168.1.42", 6)
+    matches("192.168.1.7", 1)
+
+    outcome = await h.service.sweep(*HOUR)
+
+    raised = {alert.entity_value for alert in h.alerts.rows.values()}
+    assert outcome.alerts_created == len(raised) == MOST_ALERTS
+    assert "192.168.1.42" in raised, "it does more than the others"
+    assert "192.168.1.7" in raised, "it is in the inventory, whatever the others do"
+    [run] = outcome.runs
+    assert run.status is DetectorRunStatus.success
+    assert run.error_detail == "52 alerts left out: one window raises 200"
+
+    # The same hour is looked at again every ten minutes, and the same ones are left out.
+    again = await h.service.sweep(*HOUR)
+    assert again.alerts_created == 0 and len(h.alerts.rows) == MOST_ALERTS
+    assert again.runs[0].error_detail == run.error_detail
+
+
+async def test_what_somebody_expects_takes_nobodys_place() -> None:
+    """In a large network more devices than that can call their makers all day long, and each of
+    them that somebody knows is an alert as well, one that nobody is told of (ADR-048)."""
+    h = Harness([BeaconingDetector()])
+    for number in range(MOST_ALERTS + 10):
+        for minute in range(30):
+            at = WINDOW_START + timedelta(minutes=minute)
+            row = flow_row(at, forged(number), "203.0.113.7", 443, answered=True)
+            h.events.rows[row.id] = row
+    for number in range(20):
+        service = Service(forged(number), "203.0.113.0/24", 443)
+        known = KnownServiceRecord(
+            id=uuid4(),
+            service=service,
+            incident_id=UUID(int=1),
+            case_number="AEG-2026-00001",
+            closure_reason=None,
+            created_by=None,
+            created_at=WINDOW_START,
+            removed_by=None,
+            removed_at=None,
+            last_seen=None,
+            last_alert_id=None,
+        )
+        h.alerts.known.rows[known.id] = known
+
+    outcome = await h.service.sweep(*HOUR)
+
+    assert outcome.alerts_created == MOST_ALERTS + 10 and len(h.alerts.quiet) == 20
+    assert outcome.runs[0].error_detail is None

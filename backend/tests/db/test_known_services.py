@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address
 
 import pytest
 from sqlalchemy import text
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlRuleStore
 from aegisnet.adapters.db.incident_store import SqlIncidentStore
-from aegisnet.adapters.db.known_services import SqlKnownServiceStore
+from aegisnet.adapters.db.known_services import SqlKnownServiceStore, known_since, remember
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.domain.enums import AlertStatus, EntityType, IncidentStatus
 from aegisnet.domain.ports import (
@@ -258,6 +259,24 @@ async def test_two_cases_that_know_the_same_service_know_it_once(home: Installat
     [idle] = [c for c in changes if not c.remembered]
     reopened = await home.cases.change_status(idle.incident.id, IncidentStatus.investigating)
     assert reopened.taken_back == () and len((await home.known.list()).items) == 1
+
+
+async def test_a_case_can_be_about_more_services_than_a_statement_has_arguments(
+    home: Installation,
+) -> None:
+    """PostgreSQL takes 32,767 of them, and each service took three. So a case about 11,000 could
+    neither be read nor closed."""
+    await home.hour(home.beacon())
+    [case] = await home.open_cases()
+    first = ip_address("100.64.0.0")
+    many = [Service(PLUG, f"{first + 256 * number}/24", 443) for number in range(11_000)]
+    async with home.sessions() as session, session.begin():
+        assert await known_since(session, many) == {}
+        remembered = await remember(session, case.incident.id, many, by=None, now=home.now)
+        again = await remember(session, case.incident.id, [*many, SERVICE], by=None, now=home.now)
+        known = await known_since(session, [*many, SERVICE, Service(PLUG, "192.0.2.0/24", 443)])
+    assert set(remembered) == set(many) and again == (SERVICE,)
+    assert known == dict.fromkeys([*many, SERVICE], home.now)
 
 
 async def test_no_alert_is_kept_quiet_without_a_reason(

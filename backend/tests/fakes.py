@@ -711,7 +711,7 @@ class FakeSensorStore:
     async def write(self, token_id: UUID, report: SensorReport, now: datetime) -> None:
         self.reports[token_id] = (now, report)
 
-    async def sensors(self) -> tuple[SensorRecord, ...]:
+    async def sensors(self, *, since: datetime) -> tuple[SensorRecord, ...]:
         rows = [(self._tokens.rows[key], *value) for key, value in self.reports.items()]
         return tuple(
             SensorRecord(
@@ -721,7 +721,7 @@ class FakeSensorStore:
             if token.revoked_at is None
         )
 
-    async def rules(self, *, since: datetime) -> RulesRecord:
+    async def rules(self, *, since: datetime, raised: tuple[datetime, datetime]) -> RulesRecord:
         return self.state
 
 
@@ -1457,6 +1457,13 @@ class FakeAlertStore:
             existing[alert.dedup_key] = record.id
             created += 1
         return created
+
+    async def expected(self, alerts: Sequence[NewAlert]) -> frozenset[str]:
+        return frozenset(
+            alert.dedup_key
+            for alert in alerts
+            if self.known.active(service_of(alert.rule_id, alert.entity_value, alert.evidence))
+        )
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]:
         rows = list(self.rows.values())

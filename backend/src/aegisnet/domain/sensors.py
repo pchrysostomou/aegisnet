@@ -37,6 +37,8 @@ def problems_of(sensor: SensorRecord, now: datetime) -> tuple[SensorProblem, ...
     if now - sensor.heard_at > SILENT_AFTER:
         found.append(SensorProblem.silent)
     else:
+        if sensor.refused:
+            found.append(SensorProblem.refused)
         report = sensor.report
         if report.seconds >= LONG_ENOUGH:
             if report.packets == 0:

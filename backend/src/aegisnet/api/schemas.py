@@ -668,7 +668,9 @@ class RulesOut(BaseModel):
     """When a rule last did its work."""
     stopped: bool
     unfinished: UnfinishedRun | None
-    """The newest hours of the last day that a rule was not able to examine."""
+    """The newest hours of the last day that a rule was not able to examine or to tell in full."""
+    without_case: int
+    """Alerts of the last week that have waited for their case for more than an hour."""
 
 
 class SensorHealthOut(BaseModel):
@@ -683,6 +685,7 @@ class SensorHealthOut(BaseModel):
                 ran_at=health.rules.ran_at,
                 stopped=health.rules_stopped,
                 unfinished=health.rules.unfinished,
+                without_case=health.rules.without_case,
             ),
         )
 

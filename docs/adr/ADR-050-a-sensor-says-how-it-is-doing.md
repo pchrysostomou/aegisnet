@@ -1,6 +1,7 @@
 # ADR-050 — A sensor says how it is doing, and the queue says when it does not
 
-- Status: accepted
+- Status: accepted; amended by [ADR-051](ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md) (alerts that were
+  left out, and alerts without a case)
 - Date: 2026-12-28
 - Amends [ADR-016](ADR-016-authentication-rbac-audit-and-rate-limits.md) (what a service token may do, and that it can be
   renewed)
@@ -23,8 +24,10 @@ left out. That was written into a table which only a command in the terminal sho
 2. **A report belongs to the token that sends it.** There is one row for each token, written over every time. No person can
    send one, an administrator included.
 3. **AegisNet decides what a problem is**, and the page only words it: nothing heard for an hour, no packets, more than 5 % of
-   at least 1,000 packets lost, no signatures, a token that has ended or that ends within two weeks. What a sensor heard in
-   its first five minutes is not judged: it has only just begun to listen.
+   at least 1,000 packets lost, no signatures, none of the records of the last hour that could be used, a token that has ended
+   or that ends within two weeks. What a sensor heard in its first five minutes is not judged: it has only just begun to
+   listen. (A sensor whose clock is two days ahead is heard every minute, and nothing it says can be used: AegisNet takes no
+   record from the future.)
 4. **It is said above the queue, to everybody who may read the queue.** One line while all is well. One sentence for each
    problem, with what it means for the reader and what to do about it.
 5. **The rules are in the same place**: when they last did their work, and the newest hours of the last day that one of them

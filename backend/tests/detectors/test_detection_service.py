@@ -461,6 +461,25 @@ async def test_a_flood_that_lasts_is_not_written_down_in_one_run(
     assert grown == [20, 40, 50, 50]
 
 
+async def test_what_a_server_is_made_to_say_does_not_hide_that_it_calls_by_itself() -> None:
+    """An alert keeps the hour with the most matches. Strangers can have a server answer them as
+    often as they like, so what it says to them is an alert of its own (ADR-046)."""
+    h = Harness([KnownMalwareDetector()])
+    server = "192.168.1.30"
+    matches(h, server, 40)
+    for key, row in h.events.rows.items():
+        h.events.rows[key] = replace(row, direction="to_client", src_port=443, dest_port=51000)
+    await h.service.sweep(*HOUR)
+    matches(h, server, 3, after=60)
+    await h.service.sweep(HOUR[0], HOUR[1] + timedelta(hours=1))
+
+    told = {
+        alert.evidence["opened_by"]: (alert.entity_value, alert.event_count, alert.severity)
+        for alert in h.alerts.rows.values()
+    }
+    assert told == {"outsider": (server, 40, 4), "itself": (server, 3, 5)}
+
+
 async def test_what_somebody_expects_takes_nobodys_place() -> None:
     """In a large network more devices than that can call their makers all day long, and each of
     them that somebody knows is an alert as well, one that nobody is told of (ADR-048)."""

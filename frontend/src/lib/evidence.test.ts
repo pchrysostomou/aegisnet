@@ -217,14 +217,14 @@ describe("known malware", () => {
     );
   });
 
-  it("says when all of it is what the machine answered somebody outside", () => {
-    const at = (answers: number) => read("D-006", { ...known, matches_in_answers: answers }, [], [locky]);
-    expect(at(3).finding).toMatch(/3 times within one hour, in what it answered somebody outside$/);
-    expect(at(3).note).toContain("repeats what it is sent");
-    expect(at(1).finding).toMatch(/3 times within one hour$/);
-    expect(at(1).table).toMatchObject({ "Of these, in answers to somebody outside": "1" });
-    expect(Object.keys(at(0).table)).not.toContain("Of these, in answers to somebody outside");
-    expect(at(0).note).toContain("mail server");
+  it("says when it is about what the machine answered somebody outside", () => {
+    const by = (opener: string) => read("D-006", { ...known, opened_by: opener }, [], [locky]);
+    expect(by("outsider").finding).toMatch(/3 times within one hour, in what it answered somebody outside$/);
+    expect(by("outsider").note).toContain("repeats what it is sent");
+    expect(by("outsider").table).toMatchObject({ "Who opened the connection": "somebody outside" });
+    expect(by("itself").finding).toMatch(/3 times within one hour$/);
+    expect(by("itself").note).toContain("mail server");
+    expect(by("itself").table).toMatchObject({ "Who opened the connection": "this machine" });
   });
 
   it("is still said when the records behind it are deleted, or belong to another alert", () => {

@@ -198,7 +198,7 @@ Index: `(created_at DESC)`.
 | `id` | uuid PK | |
 | `rule_id` | uuid → `detection_rules` ON DELETE RESTRICT | |
 | `rule_version` | int | the version that fired |
-| `dedup_key` | text UNIQUE | the rule, the entity and the time bucket; what keeps a second sweep from raising the same alert again. D-004 adds the destination and D-006 the kind of threat, and both use the UTC day as their bucket. An alert ends in `:after=<case number>` when its predecessor's case was closed as a true positive (ADR-039), or was closed in any way before a new signature matched (ADR-046). One about a service that is reported again ends in `:after=<its id>` (ADR-048) |
+| `dedup_key` | text UNIQUE | the rule, the entity and the time bucket; what keeps a second sweep from raising the same alert again. D-004 adds the destination, D-006 the kind of threat and whether somebody outside had called, and both use the UTC day as their bucket. An alert ends in `:after=<case number>` when its predecessor's case was closed as a true positive (ADR-039), or was closed in any way before a new signature matched (ADR-046). One about a service that is reported again ends in `:after=<its id>` (ADR-048) |
 | `severity` | smallint 1–5 | |
 | `confidence` | numeric(3,2), 0–1 | |
 | `severity_rationale` | jsonb | the arithmetic: `formula`, `base`, `asset_criticality`, `asset_criticality_source`, `signal_strength`, `raw`, `result` |

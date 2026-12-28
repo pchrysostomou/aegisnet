@@ -19,7 +19,7 @@ metric before and after ([`evaluation.md`](evaluation.md) §4).
 | Concern | Rule |
 |---|---|
 | Input | An `EventWindow`: `[start, end)` of at most 24 hours and 200 000 events, sorted by `(event_time, id)`, loaded and bounded outside the detector. Only events of Suricata batches are loaded, for the baselines too: a stored Zeek record never reaches a rule. `event_time` is the data's clock (T-1.7) — the record's own timestamp, except for a **flow** record, which is filed under `flow.start` (ADR-022). A forged timestamp can move an event between windows, never widen one |
-| Output | Zero or more `DetectionResult`s, one per `(rule, entity, window bucket)`. `dedup_key = rule_id:entity_type=entity_value:window_bucket`, where the bucket is the window start floored to the rule's `window_seconds`, so a re-sweep over the same interval produces the same key and the alert store can refuse the duplicate. D-004 also puts the destination in the key and D-006 the kind of threat, and both use the UTC day as their bucket (ADR-039, ADR-046) |
+| Output | Zero or more `DetectionResult`s, one per `(rule, entity, window bucket)`. `dedup_key = rule_id:entity_type=entity_value:window_bucket`, where the bucket is the window start floored to the rule's `window_seconds`, so a re-sweep over the same interval produces the same key and the alert store can refuse the duplicate. D-004 also puts the destination in the key, D-006 the kind of threat and whether somebody outside had called, and both use the UTC day as their bucket (ADR-039, ADR-046) |
 | Evidence | Derived and bounded (FR-5.3): scalars and lists of at most 50 scalars, at most 32 keys, strings of at most 128 characters, and never a key named `raw`, `line`, `raw_line`, `raw_excerpt` or `payload`. A raw log line cannot travel in evidence |
 | Samples | At most 50 contributing event ids with a role (`first`, `last`, `peak`, `sample`), and every rule here stops at 20; `event_count` carries the total |
 | Signal strength | 0..1, how far past its threshold the rule went; feeds severity |
@@ -567,7 +567,7 @@ somebody who has seen the malware before ([ADR-046](adr/ADR-046-a-signature-that
 |---|---|
 | Rule id / version | `D-006` / 1 |
 | Base severity | 4 |
-| Window | 3600 s, and one alert per machine and kind of threat a UTC day |
+| Window | 3600 s, and one alert per machine and kind of threat a UTC day, with another for what the machine answers somebody outside |
 | Entity | `src_ip`: the machine that opened the connection, [whichever side's packet matched](#whether-anybody-answered-and-who-spoke-adr-043). When that one is [outside](#what-is-inside-the-network-adr-046), the machine inside that answered it |
 | Events considered | Suricata `alert` records of a signature in one of the five classes below |
 | MITRE hint | T1071 Application Layer Protocol (command and control) (informational only) |
@@ -587,8 +587,9 @@ somebody who has seen the malware before ([ADR-046](adr/ADR-046-a-signature-that
 | `ignored_severities` | `informational`, `minor` | signatures whose publisher says that what they match may be harmless |
 | `ignored_confidences` | `low` | signatures whose publisher says that they are wrong more often than not |
 
-**Algorithm.** Tally the matches by machine and kind of threat, and fire at `min_matches`. Three kinds of match are left
-out:
+**Algorithm.** Tally the matches by machine and kind of threat, and fire at `min_matches`. What a machine answers somebody
+outside has a tally of its own. Whoever asks decides how often it answers, and many answers would otherwise hide the few
+calls that it makes unasked. Three kinds of match are left out:
 
 - what a machine outside sends to one inside;
 - the answer that it gets, when that is known to repeat the question. A name server's answer holds the name that was
@@ -598,18 +599,18 @@ out:
   from a machine that nobody asked, so a circle of them excuses nobody, and a question from outside does not either.
 
 - `signal_strength = min(1, matches / min_matches / 3)`: one match is severity 4 at the default criticality, and
-  three are 5. Matches in what the machine answered somebody outside do not raise it, because whoever asks decides how
-  often it answers.
+  three are 5. For answers to somebody outside it is that of one match, however many there are.
 - `confidence` is the publisher's word on the surest signature that matched: 0.83 for *High*, and 0.5 for *Medium*
-  and for one that says nothing. A match in such an answer counts as *Medium* at most.
-- Evidence: `threat`, `matches`, `matches_in_answers`, `threshold_matches`, `distinct_signatures`, up to ten
-  `signature_ids`, `distinct_targets`, up to ten `sample_targets` (`host:port`), `window_start`, `window_end`. Signature
-  *names* are never copied into evidence: they are sensor text.
+  and for one that says nothing. For answers to somebody outside it is 0.5 at most.
+- Evidence: `threat`, `opened_by` (`itself`, or `outsider` for those answers), `matches`, `threshold_matches`,
+  `distinct_signatures`, up to ten `signature_ids`, `distinct_targets`, up to ten `sample_targets` (`host:port`),
+  `window_start`, `window_end`. Signature *names* are never copied into evidence: they are sensor text.
 - Samples: the first and the last match, then the first one of every other signature, up to 20 in all. A signature
   that shows up after the alert was raised adds its first match
   ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)).
 - Once its case is closed as benign or as a false positive, the signatures that had matched stay quiet on that machine
-  for the rest of the UTC day. Any other one raises a new alert.
+  for the rest of the UTC day. Any other one raises a new alert, and so does the same one when the machine had only
+  answered until then and now calls by itself.
 
 **Guards and the hard negatives behind them.**
 
@@ -617,7 +618,7 @@ out:
 |---|---|
 | Whoever knocks from outside accuses nobody inside | `negative/knocking-from-outside`: a worm on the internet tries a web server fifty times and is recognised each time. Counting every match would accuse the server |
 | An answer that is known to repeat the question accuses nobody | the last record of the same case: the server's redirect names the page that the worm had asked for, and a signature that looks at answers alone finds it there. In `tests/detectors/test_known_malware.py`, a ping from outside that carries what a worm's ping carries |
-| An alert that rests on answers alone is less sure, is not worse for being asked again, and says so | a database that turns somebody away by name, in a protocol that the sensor does not know, when that name holds the words of a signature. Nothing in the record tells it from a back door (the same tests) |
+| Any other answer to somebody outside is an alert of its own, less sure and no worse for being asked again | a database that turns somebody away by name, in a protocol that the sensor does not know, when that name holds the words of a signature. Nothing in the record tells it from a back door (the same tests) |
 | The publisher of a signature is taken at their word | `negative/harmless-by-their-publishers-own-words`: 180 matches in a class that speaks of trojans, by signatures that their publisher calls informational, minor or of low confidence |
 | Only the classes that speak of malware count | `negative/signatures-about-other-things`: 200 matches about remote support and an installer with extras |
 

@@ -26,7 +26,7 @@ from aegisnet.domain.detectors import (
 )
 from aegisnet.domain.detectors.beaconing import Pattern
 from aegisnet.domain.detectors.dns_anomaly import Signal
-from aegisnet.domain.detectors.known_malware import Threat
+from aegisnet.domain.detectors.known_malware import Opener, Threat
 from aegisnet.domain.detectors.model import Detector
 from aegisnet.domain.detectors.registry import default_detectors
 from aegisnet.domain.enums import (
@@ -113,7 +113,9 @@ def test_the_dashboard_reads_all_that_a_rule_writes_down_and_nothing_else(
     assert set(re.findall(r'\b(?:f|fields)\.\w+\("(\w+)"\)', code)) == _written_by(detector)
 
 
-@pytest.mark.parametrize(("name", "words"), [("rhythms", Pattern), ("threats", Threat)])
+@pytest.mark.parametrize(
+    ("name", "words"), [("rhythms", Pattern), ("threats", Threat), ("openers", Opener)]
+)
 def test_the_dashboard_has_a_phrase_for_every_word_of_a_rule(name: str, words: Any) -> None:
     phrases = _part(f"const {name} = new Map", r"\]\);")
     assert sorted(re.findall(r'^  \["(\w+)", ', phrases, re.MULTILINE)) == sorted(get_args(words))

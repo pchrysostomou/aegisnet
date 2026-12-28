@@ -125,7 +125,7 @@ class _Tally:
 class DnsAnomalyDetector:
     rule_id: Final = "D-003"
     name: Final = "DNS anomaly / possible tunnelling"
-    version: Final = 1
+    version: Final = 2
     base_severity: Final = 3
     window_seconds: Final = 600
     description: Final = (

@@ -1,6 +1,6 @@
 # Detection rules
 
-AegisNet has five rules. Each is a pure, versioned, parameterised function over a bounded event window
+AegisNet has six rules. Each is a pure, versioned, parameterised function over a bounded event window
 (`backend/src/aegisnet/domain/detectors/`, ADR-017). This document is the specification that each
 implementation and each labelled fixture is checked against; a parameter change is recorded here with the
 metric before and after ([`evaluation.md`](evaluation.md) §4).
@@ -9,16 +9,17 @@ metric before and after ([`evaluation.md`](evaluation.md) §4).
 |---|---|---|---|---|
 | [D-001](#d-001-port-scan) | one source that tries many ports on one host, or one port on many hosts | 2 | 3 | 10 min |
 | [D-002](#d-002-auth-failure-burst) | many authentication failures from one source in a burst | 2 | 3 | 10 min |
-| [D-003](#d-003-dns-anomaly-or-possible-tunnelling) | DNS that looks like a tunnel or a domain generator | 1 | 3 | 10 min |
+| [D-003](#d-003-dns-anomaly-or-possible-tunnelling) | DNS that looks like a tunnel or a domain generator | 2 | 3 | 10 min |
 | [D-004](#d-004-periodic-beaconing) | one host that calls one outside address at a machine's rhythm | 2 | 4 | 1 h |
 | [D-005](#d-005-outbound-volume-anomaly) | an asset that sends far more than is normal for it | 1 | 3 | 1 h |
+| [D-006](#d-006-known-malware) | a machine whose traffic one of the sensor's signatures recognises as malware's | 1 | 4 | 1 h |
 
 ## Shared contract
 
 | Concern | Rule |
 |---|---|
 | Input | An `EventWindow`: `[start, end)` of at most 24 hours and 200 000 events, sorted by `(event_time, id)`, loaded and bounded outside the detector. Only events of Suricata batches are loaded, for the baselines too: a stored Zeek record never reaches a rule. `event_time` is the data's clock (T-1.7) — the record's own timestamp, except for a **flow** record, which is filed under `flow.start` (ADR-022). A forged timestamp can move an event between windows, never widen one |
-| Output | Zero or more `DetectionResult`s, one per `(rule, entity, window bucket)`. `dedup_key = rule_id:entity_type=entity_value:window_bucket`, where the bucket is the window start floored to the rule's `window_seconds`, so a re-sweep over the same interval produces the same key and the alert store can refuse the duplicate. D-004 also puts the destination in the key and uses the UTC day as its bucket (ADR-039) |
+| Output | Zero or more `DetectionResult`s, one per `(rule, entity, window bucket)`. `dedup_key = rule_id:entity_type=entity_value:window_bucket`, where the bucket is the window start floored to the rule's `window_seconds`, so a re-sweep over the same interval produces the same key and the alert store can refuse the duplicate. D-004 also puts the destination in the key and D-006 the kind of threat, and both use the UTC day as their bucket (ADR-039, ADR-046) |
 | Evidence | Derived and bounded (FR-5.3): scalars and lists of at most 50 scalars, at most 32 keys, strings of at most 128 characters, and never a key named `raw`, `line`, `raw_line`, `raw_excerpt` or `payload`. A raw log line cannot travel in evidence |
 | Samples | At most 50 contributing event ids with a role (`first`, `last`, `peak`, `sample`), and every rule here stops at 20; `event_count` carries the total |
 | Signal strength | 0..1, how far past its threshold the rule went; feeds severity |
@@ -41,8 +42,9 @@ When a refused key was seen again later than before, the stored alert's `last_se
 the new result covers more events and is no milder, the alert takes over its evidence, count, confidence
 and severity, and its case becomes as severe
 ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)): traffic that arrives live is swept every
-minute, so a rule meets a scan at its beginning. The alerts of a closed case stay as they were. Operators
-trigger a sweep with `make run-detectors FROM= TO=` (sync, in the api image) or
+minute, so a rule meets a scan at its beginning. The alerts of a closed case stay as they were. An alert of
+D-004 about a service that an analyst called expected is stored and opens no case
+([ADR-048](adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)). Operators trigger a sweep with `make run-detectors FROM= TO=` (sync, in the api image) or
 `POST /api/v1/detections/sweeps` (queued to the worker; admins only).
 
 The worker follows every sweep it runs with correlation over the same interval, so alerts become
@@ -79,12 +81,15 @@ The sensor writes down which TCP flags it saw in each direction of a connection,
 
 | Sent | Came back | What happened |
 |---|---|---|
-| only `SYN` | nothing | nobody answered |
-| only `SYN` | a reset | the connection was refused |
+| `SYN`, with or without `ACK` | nothing | nobody answered |
+| `SYN`, with or without `ACK` | a reset | the connection was refused |
 | `SYN` | `SYN` and `ACK` | answered, however little was said afterwards |
 | no `SYN` | no `SYN` | the sensor joined half-way, or somebody probes without opening; nothing is claimed |
 
-The first two are **unanswered**. Counting packets or bytes instead gets this wrong: a refusal is a
+The first two are **unanswered**. An `ACK` beside the `SYN` says nothing: a sensor with many signatures ends its
+own record of a connection with a packet that it makes up, and Suricata 7 adds the `ACK` of that one to what the
+client sent ([ADR-046](adr/ADR-046-a-signature-that-knows-malware-opens-a-case.md#what-such-a-sensor-writes)).
+A word or a goodbye from the client still says that somebody had answered. Counting packets or bytes instead gets this wrong: a refusal is a
 packet, and a connection that was opened and closed without a word weighs as little as one. Without
 flags, which is the case for UDP and for records that carry none, a flow is unanswered when no
 packet came back. D-001 asks this question.
@@ -100,8 +105,9 @@ An `alert` record is written from the side of the packet that raised it, and its
 side that was. After `to_client` the packet was the server's, so the record's source is the
 server and its destination the client. D-002 asks this one, and then whether the packet turned a login down.
 
-Neither the flags nor the direction are columns. The sweep reads the three values out of the stored
-record, so events imported by an earlier version answer too
+Neither the flags nor the direction are columns, and neither is what the publisher of a signature says of it: how
+bad and how sure it is, which D-006 asks. The sweep reads these five values out of the stored record, so events
+imported by an earlier version answer too
 ([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
 
 ## When a sweep runs without being asked (ADR-020)
@@ -305,11 +311,13 @@ one account are not correlated (each source is tallied alone).
 
 **Behaviour detected.** Per querying client, one of three shapes: many distinct high-entropy names
 under one base domain (the tunnelling shape), an NXDOMAIN storm by count and ratio, or a stream of
-over-long labels.
+over-long labels. Version 1 took the destination of every answer for the client. On the records of
+Suricata 7 that is [the name server](#what-when-means-to-a-rule-adr-022), which it blamed for the storm
+of whoever had asked.
 
 | | |
 |---|---|
-| Rule id / version | `D-003` / 1 |
+| Rule id / version | `D-003` / 2 |
 | Base severity | 3 |
 | Window | 600 s |
 | Entity | `src_ip` (whoever asked). A question is attributed to its source. An answer, a record whose normalised `dns_rcode` is set because its own `type` said `answer` or `response` (ADR-022), is attributed to the side with the higher port |
@@ -358,7 +366,7 @@ domain; the tunnel and long-label signals both fire), `nxdomain-storm-dga` (120 
 110 NXDOMAIN), `long-labels-c2` (40 distinct 48-character labels under one domain). All label
 `expected_min_severity: 3`.
 
-**Known limitations (version 1).** The base domain is the last two labels, so `co.uk`-style
+**Known limitations (version 2).** The base domain is the last two labels, so `co.uk`-style
 suffixes group as one domain; the allow-list is static; a tunnel that spreads its names over many
 domains or keeps labels short and low-entropy is not detected by the tunnel signal (the storm and
 long-label signals may still fire); a resolver asset that forwards a real tunnel is attributed to
@@ -532,3 +540,66 @@ in the hour in which it began, however long it stayed open, for the baseline as 
 noisy history gets a wide threshold; a new asset is not judged until its baseline holds 24 sampled
 hours (by design); the job attributes traffic to assets by the inventory's networks, so an
 address outside every asset never gets a baseline.
+
+## D-006 Known malware
+
+**Behaviour detected.** A machine opened a connection, or asked for a name, that one of the sensor's signatures
+recognises as malware's. The other rules judge how a machine behaves. This one listens to somebody who has seen
+the malware before ([ADR-046](adr/ADR-046-a-signature-that-knows-malware-opens-a-case.md)).
+
+| | |
+|---|---|
+| Rule id / version | `D-006` / 1 |
+| Base severity | 4 |
+| Window | 3600 s, and one alert per machine and kind of threat a UTC day |
+| Entity | `src_ip`: the machine that opened the connection, [whichever side's packet matched](#whether-anybody-answered-and-who-spoke-adr-043) |
+| Events considered | Suricata `alert` records of a signature in one of the five classes below |
+| MITRE hint | T1071 Application Layer Protocol (command and control) (informational only) |
+
+| Class of the signature | `threat` in the evidence |
+|---|---|
+| A Network Trojan was detected | `malware` |
+| Malware Command and Control Activity Detected, Domain Observed Used for C2 Detected | `command_and_control` |
+| Targeted Malicious Activity was Detected | `targeted_attack` |
+| Crypto Currency Mining Activity Detected | `coin_mining` |
+
+**Parameters** (`KnownMalwareParams`):
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `min_matches` | 1 | matches at which the rule fires (1 to 100 000) |
+| `ignored_severities` | `informational`, `minor` | signatures whose publisher says that what they match may be harmless |
+| `ignored_confidences` | `low` | signatures whose publisher says that they are wrong more often than not |
+
+**Algorithm.** Tally the matches by machine and kind of threat. Two kinds of match are left out: what an outside
+machine sends to one inside, and a DNS question that somebody else has just asked this machine. Fire at
+`min_matches`.
+
+- `signal_strength = min(1, matches / min_matches / 3)`: one match is severity 4 at the default criticality, and
+  three are 5.
+- `confidence` is the publisher's word on the surest signature that matched: 0.83 for *High*, and 0.5 for *Medium*
+  and for one that says nothing.
+- Evidence: `threat`, `matches`, `threshold_matches`, `distinct_signatures`, up to ten `signature_ids`,
+  `distinct_targets`, up to ten `sample_targets` (`host:port`), `window_start`, `window_end`. Signature *names* are
+  never copied into evidence: they are sensor text.
+- Samples: the first and the last match, then the first one of every other signature, up to 20 in all. A signature
+  that shows up after the alert was raised adds its first match
+  ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)).
+
+**Guards and the hard negatives behind them.**
+
+| Guard | Hard negative that motivates it (fixture) |
+|---|---|
+| Whoever knocks from outside accuses nobody inside | `negative/knocking-from-outside`: a worm on the internet tries a web server fifty times and is recognised each time. Counting every match would accuse the server |
+| The publisher of a signature is taken at their word | `negative/harmless-by-their-publishers-own-words`: 180 matches in a class that speaks of trojans, by signatures that their publisher calls informational, minor or of low confidence |
+| Only the classes that speak of malware count | `negative/signatures-about-other-things`: 200 matches about remote support and an installer with extras |
+
+**Positive cases.** `one-question-for-the-commander` (a single DNS question, which the home's own name server passes
+on; only the machine that asked may be named), `payload-in-the-answer` (the packet that matched is the server's, and
+the record names the server as its source) and `checks-in-among-noise` (seven matches in twenty minutes among 40
+informational alerts and 30 ordinary connections). The last one labels `expected_min_severity: 5`, the others 4.
+
+**Known limitations (version 1).** The rule knows what the authors of the signatures have seen. Malware that nobody
+has described yet goes past it, and so does most of what HTTPS hides. Without signatures on the sensor it stays
+silent. A wrong signature is a wrong alert, and it is switched off on the sensor, by its number. A name server is
+named when nobody else was seen to ask.

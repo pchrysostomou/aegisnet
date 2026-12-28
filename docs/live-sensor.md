@@ -25,6 +25,8 @@ The sensor takes about 1 GB of memory. It can be the machine on which AegisNet r
 
 ## 2. Install the sensor
 
+Is AegisNet on this machine as well? Then leave the first line out, and go into the folder in which it runs.
+
 ```bash
 git clone https://github.com/pchrysostomou/aegisnet.git && cd aegisnet
 sudo apt update && sudo apt install suricata
@@ -38,7 +40,7 @@ sudo suricata-update                     # fetches the signatures, which takes a
 sudo systemctl restart suricata
 sudo cp infra/sensor/aegisnet-signatures.* /etc/systemd/system/
 sudo systemctl enable --now aegisnet-signatures.timer    # and fetches new ones every day
-tail -f /var/log/suricata/eve.json       # half a minute later, lines appear when something uses the network
+tail -f /var/log/suricata/eve.json       # half a minute later, lines appear; Ctrl-C ends it
 ```
 
 Everything else in Suricata's configuration can stay as it came. Four of AegisNet's six rules read the records of
@@ -76,7 +78,7 @@ sudo cp infra/sensor/*.service /etc/systemd/system/
 sudo install -m 600 /dev/null /etc/aegisnet-sender.env
 sudo nano /etc/aegisnet-sender.env       # one line: AEGISNET_INGEST_TOKEN=<token>
 sudo systemctl enable --now aegisnet-sender
-journalctl -fu aegisnet-sender           # "sent 143 records", once a minute
+journalctl -fu aegisnet-sender           # "sent 143 records", once a minute; Ctrl-C ends it
 ```
 
 The dashboard then shows the sensor above the queue. There it also says when the sensor has gone quiet, hears
@@ -194,7 +196,7 @@ it down at once, or a minute after a short connection is over.
   `HOME_NET` anew, because a provider may change the IPv6 prefix of a house. `HOME_NETWORKS` you would have to change
   yourself.
 - **A newer version for the sensor** leaves two files alone that are yours, `/etc/suricata/disable.conf` and the one with
-  the token. The commands of sections 2 and 3 would write both anew, so use these:
+  the token. The commands of sections 2 and 3 would write both anew, so use these, in the folder of the clone:
 
   ```bash
   git pull
@@ -203,9 +205,12 @@ it down at once, or a minute after a short connection is over.
   sudo install -m 755 tools/send_events.py /usr/local/bin/aegisnet-sender
   sudo cp infra/sensor/*.service infra/sensor/*.timer /etc/systemd/system/
   sudo systemctl daemon-reload
-  sudo systemctl restart aegisnet-sender
+  sudo systemctl try-restart aegisnet-tunnel aegisnet-sender
   sudo systemctl start aegisnet-signatures    # without Emerging Threats: the two commands of section 2 for that
   ```
+
+  If AegisNet runs in that folder too, `git pull` has brought its new version as well, and `make up` and `make migrate`
+  follow.
 
 - **AegisNet may be away, and so may the sender.** It writes down in `/var/lib/aegisnet-sender` how far it got and
   goes on from there, through every file that Suricata's rotation put away in the meantime. That keeps them for two
@@ -225,9 +230,9 @@ it down at once, or a minute after a short connection is over.
   with its line in `~/.ssh/authorized_keys`. The name of a token that was ended stays taken, so the next one needs
   another.
 - **It takes space.** Twenty devices write about 135,000 records a day: 175 MB of log, of which Suricata's own
-  rotation keeps two weeks compressed, and 230 MB in the database. `RETENTION_ENABLED=true` in `.env` deletes
-  events after 90 days, every night. Without it nothing is ever deleted. Should the disk ever be full, what was
-  sent waits and is stored once there is room again.
+  rotation keeps two weeks compressed, and 230 MB in the database. With `RETENTION_ENABLED=true` in `.env`, and
+  `make up` after it, events are deleted after 90 days, except those that an alert points at. Without it nothing is
+  ever deleted. Should the disk ever be full, what was sent waits and is stored once there is room again.
 - **It has a limit.** An hour with more than 200,000 records is not examined, and the queue says so. One sensor may
   hand over 200 MiB an hour. This is meant for a house or a small office.
 - **Stop it with `make compose-down`.** `make down` deletes the database as well.

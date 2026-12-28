@@ -126,7 +126,7 @@ All nine conditions were met. The evidence for each one is in the
   for whoever wants to be the first.
 - **D-002 and D-005 have never met a real attacker.** The failed logins and the unusual volumes that they have seen
   were written by this project or scripted in its lab, but for one: on a recorded day a scanner of the network's own
-  university logged in at two devices 1,774 times, and D-002 named it.
+  university opened 1,774 SSH sessions with two devices, and D-002 named it.
 - **Synthetic data shows that a rule matches its specification**, not that the specification
   matches a sensor. Only the output of a real sensor can show that, from the lab or from a recording,
   and it has to be looked at again for every new rule.

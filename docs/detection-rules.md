@@ -49,7 +49,7 @@ D-004 about a service that an analyst called expected is stored and opens no cas
 
 Each time it is examined, one bucket of one rule raises 200 alerts at most: those of the inventory's machines
 first, then the most severe, then those with the most events. A single forged packet can be enough for an alert, and thousands of them would
-bury the one that is true. How many were left out is on the row of the run, and above the queue
+bury the one that is true. How many were left out is on the row of the run, and the queue says that some were
 ([ADR-051](adr/ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md)).
 
 The worker follows every sweep it runs with correlation, so alerts become cases without anybody asking
@@ -127,8 +127,8 @@ D-001, D-004, D-005 and D-006 ask whether an address belongs to the network that
   server. While they are not named, D-004 and D-005 take a neighbour at such an address for a server on the internet,
   D-001 counts it only when it does not answer, and D-006 names whoever knocks at it from outside.
 
-The sensor has a line of its own for the same question, `HOME_NET` in `suricata.yaml`, and
-[the guide](live-sensor.md#2-install-the-sensor) has it written.
+The sensor has a line of its own for the same question, `HOME_NET` in `suricata.yaml`. A program that
+[the guide](live-sensor.md#2-install-the-sensor) installs writes it.
 
 ## When a sweep runs without being asked (ADR-020)
 

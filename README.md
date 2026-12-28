@@ -207,7 +207,7 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | Real Suricata output from the project's own lab | Four rules fire on it. D-005 needs a day of history first, and no malware runs there for D-006 |
 | Recordings of 54 infected computers that no rule was designed with, read by the sensor of the guide | At least one rule names 34 of them, eight by nothing but a signature of that malware. The other 20 go unnoticed |
 | Recordings of 18 clean computers, likewise | Three are named by mistake |
-| Eight days of a house full of devices with nothing wrong | 11 to 15 alerts a day about services that the devices themselves call, and on one day six about a machine that logged in at two of them 1,774 times. Whoever ticks off each service once has 15 of the first kind to look at on the first day, and twelve in the seven days after it |
+| Eight days of a house full of devices with nothing wrong | 11 to 15 alerts a day about services that the devices themselves call, and on one day six about a machine that opened 1,774 SSH sessions with two of them. Whoever ticks off each service once has 15 of the first kind to look at on the first day, and twelve in the seven days after it |
 | A rehearsal of a live network: for seven hours a sensor listened while recordings of that house and of an infected device were played back at their own pace, and other machines guessed passwords and scanned | The cases opened by themselves, for the infected device within four minutes of its first call and for the others within three. No record was lost while parts of the system were stopped |
 | Two computers with ransomware, played back on the wire of a sensor that was set up from nothing | Each was a case by itself within two minutes: one of its first call to its server, the other of its first attempt to spread |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
@@ -279,7 +279,7 @@ backend/     the Python package: API, worker, command line, migrations and tests
 frontend/    the dashboard and its browser suite
 infra/       what creates the database roles and the .env, the Suricata lab, and what a live sensor needs
 samples/     synthetic logs, a sanitised capture from the lab, asset lists, the sample brief
-tools/       the generators of the synthetic data, the sanitiser, a live sensor's sender, and the programs that measured
+tools/       the generators of the synthetic data, the sanitiser, what a live sensor runs, and the programs that measured the rules
 docs/        the documents below
 .github/     CI, the security scans, the load tests, and the templates
 ```

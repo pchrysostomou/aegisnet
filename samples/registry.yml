@@ -44,7 +44,7 @@ datasets:
     citation: null
     description: >-
       The multi-stage correlation scenario (ADR-025): a week of ordinary hourly
-      traffic from one host, then one hour in which that host scans a neighbour, fails
+      traffic from one host, then one hour in which that host scans one address, fails
       twelve logins in ninety seconds, beacons every minute and uploads 400 MiB, while a
       second unrelated host scans at the same time, and the first host scans again six
       hours later. Four rules on one entity must become one escalated incident, the second

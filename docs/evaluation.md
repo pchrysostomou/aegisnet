@@ -893,8 +893,8 @@ before the held-out recordings were read with signatures. It was scored once.
 - **Corrected once more before the release.** Somebody who had not written the code read it, and three rules changed: whom
   D-006 names when a machine outside calls one inside, what D-002 takes for a failed login, and which domain D-003 names. All
   of this was measured again, and every recording gives the alerts that it gave before.
-- **What went over IPv6 was not heard.** The sensor had been told of the private IPv4 networks only, as Ubuntu's package
-  has it. The guide names the others as well now, and the IPv6 packets of all the recordings were read again with that.
+- **What went over IPv6 was not heard.** The sensor had been told of IPv4 networks only: the private ones, as Ubuntu's package
+  has them, and that of CTU-13. The guide names those of IPv6 as well now, and the IPv6 packets of all the recordings were read again with that.
   One signature that counts matched, 150 times, and each time about the infected computer of Botnet-343-1, which is in the
   table already.
 - **Two flaws of the list.** Normal-12, one of the three clean computers that D-004 names, is the same computer in the
@@ -918,9 +918,9 @@ leaves 27 of the 99: 15 on the first day and 12 in the seven days after it. The 
 is called for 44 of the 51 alerts on the held-out days, according to what the devices themselves had asked or said
 ([ADR-049](adr/ADR-049-an-alert-says-what-the-addresses-are-called.md)).
 
-**A machine that logs in 1,774 times.** On 9 June, a design day that the publisher counts as harmless, D-002 raised its
+**A machine that opens 1,774 SSH sessions.** On 9 June, a design day that the publisher counts as harmless, D-002 raised its
 first alerts on somebody else's traffic, six of them, all about one address. It belongs to the researchers' own
-university, and in an hour and a half it opened 1,774 SSH sessions with two of the devices. Some introduce themselves as
+university, and it opened them within an hour and a half, with two of the devices. Some introduce themselves as
 `TenableRocks`, and Tenable makes a scanner that looks for weak spots. So the rule was right about what happened. It
 was no attack.
 

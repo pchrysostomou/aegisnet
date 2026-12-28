@@ -38,8 +38,8 @@ read before anybody sees it, and every document was checked against the code. To
   designed on it recognises 94 of 212 hours when this project's own sensor reads them, and 55 in
   the logs that Zeek made of them. A version 3 was tried afterwards and not kept, because it failed
   a condition written down for it beforehand (ADR-043).
-- The rules were judged on 115 published recordings read by this project's own sensor, 67 of which
-  nobody had opened before. Of 54 infected computers the six rules name 34, and of 18 clean ones 3.
+- The rules were judged on 115 published recordings, 67 of which nobody had opened before. With the
+  sensor that the guide sets up, the six rules name 34 of 54 infected computers and 3 of 18 clean ones.
   `docs/evaluation.md` §9 names each of them, `tools/recordings.csv` says where they come from, and
   `tools/measure_recordings.py` does the counting.
 - [`docs/live-sensor.md`](docs/live-sensor.md), for a network of your own: what to listen to, how to
@@ -57,8 +57,8 @@ read before anybody sees it, and every document was checked against the code. To
 - `BEACON_ALLOWED_DESTINATIONS`: addresses and networks that machines contact on a timer for good
   reason, which D-004 passes over. A typo or a network wider than /8 (/16 for IPv6) stops the
   start-up.
-- Cases open by themselves. The worker correlates the interval after every sweep it runs; until now
-  the incident queue stayed empty until somebody ran `make correlate`. Runs take turns under a
+- Cases open by themselves. After every sweep the worker opens them for the alerts of the last week that
+  have none; until now the incident queue stayed empty until somebody ran `make correlate`. Runs take turns under a
   PostgreSQL advisory lock, because four started together opened four cases for one host.
 - Fifteen labelled cases: three rhythms seen in real traffic and two look-alikes for D-004, a worm,
   somebody who browses and a file-sharing client for D-001, refusals that name the server for
@@ -180,9 +180,9 @@ read before anybody sees it, and every document was checked against the code. To
   refused now, and the page shows what is new. In the API, whoever hands back the `revision` of a case gets the answer
   `409 case_has_grown`.
 - A flood of packets with forged senders could keep every machine without a case for the rest of the day (ADR-051). One
-  window of a rule raises 200 alerts at most now, the clearest first, the queue says what was left out, and the correlation
-  takes what fits instead of refusing it all. An alert that was left without a case, because the power failed at the wrong
-  moment, gets one within a week, and the queue says so after an hour.
+  window of a rule raises 200 alerts at most now, the clearest first, the queue says when some were left out, and the
+  correlation takes what fits instead of refusing it all. An alert that was left without a case, because the power failed at
+  the wrong moment, gets one after the next sweep, and the queue says so when one has waited for more than an hour.
 - An alert about a DNS tunnel (D-003) named the domain with the most names. Behind the name server of an organisation
   that is the organisation. It names the tunnel now.
 - An older day that arrived after today, out of a log that somebody sent by hand, had its alerts put into the case

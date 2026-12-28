@@ -340,8 +340,8 @@ class DetectionService:
         """All of them, or the clearest when there are too many, and how many are left out then.
         Those about a service that somebody expects do not count, because they never reach anybody.
         One that is stored already is not left out, and goes on growing if there is more of it.
-        Those come in an order that changes from run to run, so that each has its turn. The ones
-        that somebody has judged stay as they are, and would always be first in any other."""
+        Those come in an order that changes from run to run, so that each has its turn. One that
+        somebody has judged never changes again, and enough of them would block a fixed order."""
         if len(found) <= MOST_ALERTS:
             return found, 0
         expected = await self._alerts.expected(found)

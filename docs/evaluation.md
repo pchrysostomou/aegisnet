@@ -891,8 +891,10 @@ before the held-out recordings were read with signatures. It was scored once.
   so as scored the first line said 33, and D-003 named none of the 54. The correction reads who asked, and no other
   number moved ([ADR-046](adr/ADR-046-a-signature-that-knows-malware-opens-a-case.md#what-such-a-sensor-writes)).
 - **Corrected once more before the release.** Somebody who had not written the code read it, and three rules changed: whom
-  D-006 names when a machine outside calls one inside, what D-002 takes for a failed login, and which domain D-003 names. All
-  of this was measured again, and every recording gives the alerts that it gave before.
+  D-006 names when a machine outside calls one inside, what D-002 takes for a failed login, and which domain D-003 names and
+  which answers it counts. The guide has the sensor open no Teredo, VXLAN or Geneve packets any more, and the eleven
+  recordings that this could be about were read again. All of it was measured again, and every recording gives the alerts
+  that it gave before.
 - **What went over IPv6 was not heard.** The sensor had been told of IPv4 networks only: the private ones, as Ubuntu's package
   has them, and that of CTU-13. The guide names those of IPv6 as well now, and the IPv6 packets of all the recordings were read again with that.
   One signature that counts matched, 150 times, and each time about the infected computer of Botnet-343-1, which is in the

@@ -91,11 +91,12 @@ describe("moveStatus", () => {
     expect(state.error).toContain("may become");
   });
 
-  it("shows what has joined the case when it refuses to close it unseen", async () => {
-    const said = "something has joined this case since you opened it: look at it again";
+  it("shows how the case has grown when it refuses to close it unseen", async () => {
+    const said = "this case has grown since you opened it: look at it again before you close it";
     const closing = form({ id: ID, status: "closed_benign" });
     changeStatus.mockRejectedValue(new ApiError(409, "case_has_grown", said));
-    const shown = "Something has joined this case since you opened it: look at it again.";
+    const shown =
+      "This case has grown since you opened it: look at it again before you close it.";
     expect(await moveStatus(idle, closing)).toEqual({ error: shown, ok: false });
     expect(revalidatePath).toHaveBeenCalledWith(`/incidents/${ID}`);
 

@@ -1,6 +1,8 @@
 # AegisNet — Product Requirements Document (v1.0 target)
 
-Status: **the original requirements, delivered at `v1.0.0` (2026-09-06) and not kept up to date since.**
+Status: **the original requirements, delivered at `v1.0.0` (2026-09-06) and not kept up to date since.** Three
+details of FR-7 were never built: the queue cannot be sorted, a case does not list its assets, and raw events are
+read over the API and not in the dashboard.
 The ticks and numbers in §8 are from that release. For the project as it is now, read
 [`README.md`](../README.md) and [`STATUS.md`](STATUS.md); the evidence rows (E-N) are in the
 [status log](history/status-log.md#evidence). The safety limits in §3 are permanent, and the lab suite

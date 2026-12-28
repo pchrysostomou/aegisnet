@@ -74,7 +74,7 @@ def _filename(case_number: str) -> str:
 @router.get(
     "/{incident_id}/report.md",
     response_class=MarkdownResponse,
-    summary="The whole case as Markdown — the same bytes every time",
+    summary="The whole case as Markdown — the same bytes for the same records",
     responses={200: {"content": {"text/markdown": {}}, "description": "The case as a document"}},
     dependencies=[Depends(rate_limit("read"))],
 )

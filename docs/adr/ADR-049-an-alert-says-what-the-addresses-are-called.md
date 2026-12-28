@@ -44,8 +44,9 @@ so the reader of a port scan could not see how many ports, or how many the rule 
   addresses that no device asked for by name.
 - On a database with two of these days, 302,212 events, the lookups for the addresses take 53 ms for the typical alert
   and 0.41 s for the slowest one. The one for the signatures reads only the samples of the alert, fifty at most.
-- Names go when the events go, after 90 days by default. The alert, its numbers and the case stay. A report that is
-  exported after that has no names, and so differs from one that was exported before.
+- Names go when the events go: after 90 days, once retention is turned on. The alert, its numbers and the case stay,
+  and so do the names of signatures, which are read from the samples that an alert keeps. A report that is exported
+  after that names no address, and so differs from one that was exported before.
 - A server that uses a new address every hour has a new name entry every hour. The names are those that lead to *this*
   address, not all that a service has.
 - Browsers and devices begin to hide the name they connect to (Encrypted Client Hello) and the names they look up (DNS

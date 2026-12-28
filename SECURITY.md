@@ -146,12 +146,12 @@ stripped, values are capped at 512 characters, at most 32 keys and one level of 
 | About | Actions |
 |---|---|
 | Signing in | `auth.login_success`, `auth.login_failed`, `auth.mfa_challenged`, `auth.reauthentication_failed`, `auth.password_reset_refused`, `auth.refresh`, `auth.refresh_reuse_detected`, `auth.logout` |
-| Accounts | `user.created`, `user.changed`, `user.unlocked`, `user.password_changed`, `user.password_reset_issued`, `user.password_reset`, `user.mfa_setup_started`, `user.mfa_enabled`, `user.mfa_disabled`, `user.mfa_reset`, `service_token.created`, `service_token.revoked` |
+| Accounts | `user.created`, `user.changed`, `user.unlocked`, `user.password_changed`, `user.password_reset_issued`, `user.password_reset`, `user.mfa_setup_started`, `user.mfa_enabled`, `user.mfa_disabled`, `user.mfa_reset`, `service_token.created`, `service_token.renewed`, `service_token.revoked` |
 | Permissions | `rbac.denied` |
 | Ingest | `ingest.batch_created`, `ingest.import_requested`, `ingest.refused` |
 | Inventory | `asset.created`, `asset.bulk_created`, `asset.updated`, `asset.deactivated` |
 | Detection | `detection.sweep_requested`, `detection.baselines_requested` |
-| Cases | `incident.status_changed`, `incident.status_change_refused`, `incident.note_added`, `brief.generated`, `report.exported` |
+| Cases | `incident.status_changed`, `incident.status_change_refused`, `incident.note_added`, `known_service.removed`, `brief.generated`, `report.exported` |
 | Retention | `retention.pruned` |
 
 Admins read the trail at `GET /api/v1/audit` (newest first, filters, keyset cursors) and on the
@@ -180,8 +180,8 @@ while still having a bound, and it means a deletion with no trace would need two
 Exporting a case as Markdown writes `report.exported` with the case number and the document's size in
 bytes, never the document. It is the only **read** that writes an audit row, and it is deliberate: an
 export is the whole case as plain text in a file somebody can forward. It appends nothing to the case
-itself, so two exports are the same bytes as long as neither the case nor the inventory entries of its
-assets have changed (ADR-032).
+itself, so two exports are the same bytes as long as the case, the inventory entries of its assets and
+the records behind its names have not changed (ADR-032, ADR-049).
 
 Asking for a brief writes `brief.generated`: `success` when one was produced, `error` when it could not
 be, with the reason. The detail carries the version, the status, the source, whether anything in it is
@@ -298,13 +298,14 @@ its log and talks to AegisNet, and one fetches signatures:
   capability. The one thing that it may write is its place in the log. It ignores proxies, does not follow
   redirects, and refuses to send its token unencrypted to anything but the machine itself.
 - The token is in `/etc/aegisnet-sender.env`, which only root can read. Whoever takes it can add events and
-  nothing else, and `make revoke-service-token` ends it.
+  report on that one sensor, and nothing else, and `make revoke-service-token` ends it.
 - AegisNet's port stays on `127.0.0.1`. A sensor on another machine reaches it through SSH, with a key that the
   guide restricts to that one port: it opens no shell, no file and no other port. That takes a line in front of
   the key and a setting of the SSH server, because OpenSSH has no option on a key for Unix sockets.
 - `aegisnet-signatures.service` asks Emerging Threats for their free signatures once a day, over HTTPS. The request
-  tells them the versions of the system, of Python and of Suricata, and nothing about your network. It runs as root,
-  because Suricata's files belong to root, and may write to one directory.
+  tells them the versions of the system, of Python and of Suricata, and nothing about your network. Before that,
+  `tools/home_networks.py` writes into Suricata's configuration which addresses the machine itself has. Both run as root,
+  because Suricata's files belong to root, and may write to Suricata's two directories and nowhere else.
 - **Those signatures are somebody else's**, and AegisNet takes them at their word (R-6). A wrong one accuses a machine,
   and a missing one is silence. None can do more than that: `infra/sensor/modify.conf` turns every action that touches
   traffic into an alert, and Suricata by itself runs no script of a signature and writes no file for one outside its

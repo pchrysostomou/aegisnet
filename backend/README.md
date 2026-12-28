@@ -23,11 +23,12 @@ can be tested without starting anything.
 |---|---|
 | `eve/` | reading one Suricata line: parse limits, clean-up, schema, normaliser and the `event_hash` that makes an import repeatable (ADR-013) |
 | `zeek.py` | the native Zeek connection and DNS log formats |
-| `detectors/` | what a rule may see and may return (`model.py`), the severity formula, the baseline statistics, the internal-address list, the registry, and the rules: `port_scan`, `auth_burst`, `dns_anomaly`, `beaconing`, `volume_anomaly` (ADR-017, ADR-019, [specifications](../docs/detection-rules.md)); `evaluation.py` scores them |
-| `correlation.py`, `incidents.py` | what makes two alerts one case, and the workflow as data (ADR-023, ADR-024); `correlation_eval.py` scores the grouping (ADR-025) |
+| `detectors/` | what a rule may see and may return (`model.py`), the severity formula, the baseline statistics, the internal-address list, the registry, and the rules: `port_scan`, `auth_burst`, `dns_anomaly`, `beaconing`, `volume_anomaly`, `known_malware` (ADR-017, ADR-019, ADR-046, [specifications](../docs/detection-rules.md)); `evaluation.py` scores them |
+| `correlation.py`, `incidents.py` | what makes two alerts one case, what a case is called, and the workflow as data (ADR-023, ADR-024); `correlation_eval.py` scores the grouping (ADR-025) |
+| `names.py`, `known_services.py`, `sensors.py` | what an address is called (ADR-049), a regular connection that somebody expects (ADR-048), and when a sensor or the rules need somebody to look (ADR-050) |
 | `redaction/` | the evidence packet, the only thing that may leave the deployment (ADR-029) |
 | `briefs/` | what a brief may contain, and how an answer is read before it is stored (ADR-030, ADR-041) |
-| `reports.py` | a case as Markdown, the same bytes every time (ADR-032) |
+| `reports.py` | a case as Markdown, the same bytes for the same records (ADR-032) |
 | `auth.py`, `totp.py` | permissions, the role matrix, the password policy, token hashing, and one-time codes (ADR-016, ADR-040) |
 | `assets.py` | asset specifications, overlapping networks, and which asset owns an address |
 | `ports.py` | the Protocols that services call and adapters implement (ADR-014, ADR-015) |
@@ -43,13 +44,14 @@ can be tested without starting anything.
 | `brief_service`, `report_service` | asks for a brief and keeps every version (ADR-031); exports a case |
 | `auth_service`, `account_service`, `audit_service` | sign-in, sessions and service tokens (ADR-016, ADR-042); two-step sign-in, passwords and resets (ADR-040); the audit trail |
 | `asset_service`, `event_read_service`, `retention_service` | the inventory, bounded reads of events, and deleting what is too old (ADR-033) |
+| `address_service`, `known_services`, `sensor_service`, `upload_service` | names for the addresses of an alert, the services that open no case, how the sensors are doing, and uploads whose import was cut off (ADR-045) |
 | `evaluation_service`, `scenario_service` | `make eval`: scores the rules and the grouping, and writes [`docs/evaluation.md`](../docs/evaluation.md) §8 |
 
 ### `adapters/`: the outside world
 
 | Module | What it talks to |
 |---|---|
-| `db/` | PostgreSQL: the engines (one time limit for the API, a longer one for jobs), the session factory, the models of all 23 tables, one store per subject, `sensor_evidence.py` (the records that match an alert's samples), and `migrations/`, which ship inside the package (ADR-012) |
+| `db/` | PostgreSQL: the engines (one time limit for the API, a longer one for jobs), the session factory, the models of all 25 tables, one store per subject, `sensor_evidence.py` (the records that match an alert's samples), and `migrations/`, which ship inside the package (ADR-012) |
 | `queue/` | Redis as the message broker: queue and actor names, and putting a job on a queue |
 | `cache/` | Redis for counters: the rate limits, and the sign-in challenges that were already used |
 | `perplexity/` | the only way out: the client, its daily budget and its errors (ADR-030) |
@@ -62,8 +64,8 @@ can be tested without starting anything.
 | `main.py` | the FastAPI application, wired together |
 | `api/deps.py` | who is asking, whether they may, and how often: `require(permission)` guards every route |
 | `api/errors.py`, `api/schemas.py` | one error envelope for every failure; the request and response bodies |
-| `api/v1/` | the routes: `health`, `meta`, `auth`, `account`, `ingest`, `assets`, `events` and `audit` ([reference](../docs/api-milestone-1.md)), `alerts` and `detections` ([reference](../docs/api-milestone-2.md)), `incidents` ([reference](../docs/api-milestone-3.md)), `briefs` and `reports` ([reference](../docs/api-milestone-5.md)) |
-| `workers/` | `main.py`, which the worker and the scheduler both start; `actors.py`, the four jobs that somebody or something asks for; `schedule.py`, the three that run by the clock |
+| `api/v1/` | the routes: `health`, `meta`, `auth`, `account`, `ingest`, `sensors`, `assets`, `events` and `audit` ([reference](../docs/api-milestone-1.md)), `alerts` and `detections` ([reference](../docs/api-milestone-2.md)), `incidents` and `known_services` ([reference](../docs/api-milestone-3.md)), `briefs` and `reports` ([reference](../docs/api-milestone-5.md)) |
+| `workers/` | `main.py`, which the worker and the scheduler both start; `actors.py`, the four jobs that somebody or something asks for; `schedule.py`, the four that run by the clock |
 | `cli.py` | `python -m aegisnet.cli`, below |
 | `config.py`, `logging.py`, `version.py` | settings that refuse to load with a placeholder for a secret, JSON logs that scrub secrets, and the version with the schema revision it expects |
 
@@ -90,7 +92,7 @@ which needs a running stack.
 | Directory | Marker | What it covers |
 |---|---|---|
 | `tests/unit/` | `unit` | most services against in-memory stores and most of `domain/` by itself: the EVE and Zeek readers, assets, sign-in and one-time codes, grouping, retention, the report renderer; the Redis adapters on `fakeredis`; settings, logs, the broker, the wiring; the command line; and most scripts in `tools/` |
-| `tests/detectors/` | `unit` | the five rules: thresholds, guards, samples and purity; the severity formula, the baselines, the sweep (a rule that raises stops only itself), the schedule, every labelled case, and the committed scenario |
+| `tests/detectors/` | `unit` | the six rules: thresholds, guards, samples and purity; the severity formula, the baselines, the sweep (a rule that raises stops only itself), the schedule, every labelled case, and the committed scenario |
 | `tests/integration/` | `integration` | every route over HTTP against fakes, with cookies, rate limits and the audit entries each one leaves; what still works without Redis; every committed corpus against its manifest and checksum |
 | `tests/security/` | `security` | the mitigations of the [threat model](../THREAT_MODEL.md) by number: roles against routes, limits, path traversal, hostile parameters, what may leave the deployment and what comes back; the Compose files, Dockerfiles, `.env.example`, scan settings and what a live sensor is given read as data; and the coverage table of the threat model itself |
 | `tests/db/` | `db` | a real PostgreSQL 16: every migration up and down, the models against the schema, what each database role may do, statement timeouts, every SQL store, and a hostile upload followed to the request that would leave |

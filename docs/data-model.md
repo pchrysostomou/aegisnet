@@ -115,7 +115,7 @@ Normalised Suricata EVE and Zeek records. The application never changes one and 
 | `sig_signature` / `sig_category` | text NULL | a signature of Suricata's own that matched: evidence, not an AegisNet alert |
 | `sig_signature_id` / `sig_severity` | int NULL | |
 | `sensor_uid` | text NULL | the UID of a Zeek connection; null for Suricata |
-| `payload` | jsonb | the validated rest of the EVE record, or the validated Zeek record. A sweep reads three values out of it: the TCP flags seen in each direction of a flow, and which way an alert points (ADR-043) |
+| `payload` | jsonb | the validated rest of the EVE record, or the validated Zeek record. A sweep reads five values out of it: the TCP flags seen in each direction of a flow, which way an alert points, and how bad and how sure its publisher calls a signature (ADR-043, ADR-046) |
 
 Names follow the [Suricata EVE JSON format](https://docs.suricata.io/en/latest/output/eve/eve-json-format.html).
 
@@ -187,7 +187,8 @@ information only), `updated_at`.
 One row for each rule and sweep, whether it worked or not (ARCHITECTURE §7).
 
 `id`, `rule_id` → `detection_rules`, `window_start`, `window_end`, `events_examined` int, `alerts_created`
-int, `status` enum(`success`,`error`,`skipped`), `error_detail` text NULL, `duration_ms` int, `created_at`.
+int, `status` enum(`success`,`error`,`skipped`), `error_detail` text NULL (why it failed or was skipped, or how many alerts a
+run that did its work left out, ADR-051), `duration_ms` int, `created_at`.
 Index: `(created_at DESC)`.
 
 ### `alerts`
@@ -197,7 +198,7 @@ Index: `(created_at DESC)`.
 | `id` | uuid PK | |
 | `rule_id` | uuid → `detection_rules` ON DELETE RESTRICT | |
 | `rule_version` | int | the version that fired |
-| `dedup_key` | text UNIQUE | the rule, the entity and the time bucket; what keeps a second sweep from raising the same alert again. D-004 adds the destination and uses the UTC day as its bucket. An alert raised after its predecessor's case was closed as a true positive ends in `:after=<case number>` (ADR-039), and one about a service that is reported again in `:after=<its id>` (ADR-048) |
+| `dedup_key` | text UNIQUE | the rule, the entity and the time bucket; what keeps a second sweep from raising the same alert again. D-004 adds the destination and D-006 the kind of threat, and both use the UTC day as their bucket. An alert ends in `:after=<case number>` when its predecessor's case was closed as a true positive (ADR-039), or was closed in any way before a new signature matched (ADR-046). One about a service that is reported again ends in `:after=<its id>` (ADR-048) |
 | `severity` | smallint 1–5 | |
 | `confidence` | numeric(3,2), 0–1 | |
 | `severity_rationale` | jsonb | the arithmetic: `formula`, `base`, `asset_criticality`, `asset_criticality_source`, `signal_strength`, `raw`, `result` |

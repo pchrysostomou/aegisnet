@@ -4,15 +4,32 @@ All notable changes to AegisNet are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.2.0] — 2026-12-27
+## [2.2.0] — 2026-12-28
 
 The last release. The rules were judged on malware and on clean computers that nobody here had seen before, and
-corrected where that showed them wrong. A guide connects a network of your own. Cases open by themselves,
-accounts have two-step sign-in, a brief is read before anybody sees it, and every document was checked against
-the code. To update an installation, run `git pull`, `make up` and `make migrate`; everything it holds stays.
+corrected where that showed them wrong, and a sixth one opens a case for malware that is already known. A guide
+connects a network of your own. Cases open by themselves and say what happened in words, an alert says what the
+addresses are called, and the queue says when a sensor has gone quiet. Accounts have two-step sign-in, a brief is
+read before anybody sees it, and every document was checked against the code. To update an installation, run
+`git pull`, `make up` and `make migrate`; everything it holds stays.
 
 ### Added
 
+- **D-006, known malware** (ADR-046). A sensor with signatures knows a great deal of malware by name, and AegisNet used
+  to put what it said aside. One match in a class that speaks of malware opens a case now, unless the publisher of the
+  signature calls it harmless or unsure. The conditions for keeping the rule were written down and pushed before it was
+  tried on the recordings that judge it. Of 44 infected computers it names 16, eight of which no other rule names, and
+  of 18 clean ones none. Closing one of its cases as benign says nothing about a signature that matches later.
+- **Whoever closes a case can say that a service is expected** (ADR-048). A television that calls its maker every minute
+  opened a case every day, and the only answer was a line in `.env` and a restart. "Expected from now on" is a box
+  beside "Closed (benign)" now. Its alerts are kept, open no case and are listed on a page of their own, where the
+  service can be taken off again. On eight recorded days of a house that leaves 27 of 99 alerts to look at.
+- **An alert says what it is about** (ADR-049): in one sentence, with every number the rule measured beside the one it
+  asks for, what the addresses are called according to the device's own traffic, and when the device first called them.
+  Malware that a signature knows is called by its name, on the alert, on the case and in the exported report.
+- **The queue says how the sensors are doing** (ADR-050): when one has gone quiet, hears nothing, loses packets or has no
+  signatures, when its token is about to end, and when an hour could not be examined.
+- `make renew-service-token NAME=…` gives a sensor a new token under its old name.
 - D-004 version 2, designed on recorded malware traffic (ADR-039). Version 1 recognised 1 of 34
   labelled hours of command-and-control contact in three public captures, because a check-in to a
   dead server is retried and recorded as two connections, or goes through a mixture of timeouts.
@@ -22,26 +39,30 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   the logs that Zeek made of them. A version 3 was tried afterwards and not kept, because it failed
   a condition written down for it beforehand (ADR-043).
 - The rules were judged on 115 published recordings read by this project's own sensor, 67 of which
-  nobody had opened before. Of 54 infected computers the rules name 26, and of 18 clean ones 3.
+  nobody had opened before. Of 54 infected computers the six rules name 34, and of 18 clean ones 3.
   `docs/evaluation.md` §9 names each of them, `tools/recordings.csv` says where they come from, and
   `tools/measure_recordings.py` does the counting.
 - [`docs/live-sensor.md`](docs/live-sensor.md), for a network of your own: what to listen to, how to
   install Suricata, and how its log reaches AegisNet. `tools/send_events.py` hands over what the
   sensor writes, once a minute, and loses no line when AegisNet is away, when it is restarted itself
   or when the log is rotated. `infra/sensor/` has it as a service, with an SSH tunnel for a sensor on
-  another machine and signatures of failed logins for D-002, because Suricata's package brings none.
+  another machine, signatures of failed logins for D-002, and a timer that fetches the free signatures of
+  Emerging Threats every day. No signature can make the sensor do more than raise an alert. One of them is a
+  trial that harms nobody: looking up one name shows that everything between the network and the queue works.
 - A rehearsal of all of it: for seven hours a sensor that was set up with that guide listened to recorded
-  traffic at its own pace, while the parts of the system were stopped one after the other
-  (`docs/evaluation.md` §9).
+  traffic at its own pace, while the parts of the system were stopped one after the other. And on another one,
+  set up from nothing, two recordings of real ransomware were played on the wire (`docs/evaluation.md` §9).
+- `HOME_NETWORKS`: which public addresses are yours. A network with IPv6 has some, and so has a rented server, and the
+  rules took every one of them for a stranger. The sensor finds its own by itself every day (`tools/home_networks.py`).
 - `BEACON_ALLOWED_DESTINATIONS`: addresses and networks that machines contact on a timer for good
   reason, which D-004 passes over. A typo or a network wider than /8 (/16 for IPv6) stops the
   start-up.
 - Cases open by themselves. The worker correlates the interval after every sweep it runs; until now
   the incident queue stayed empty until somebody ran `make correlate`. Runs take turns under a
   PostgreSQL advisory lock, because four started together opened four cases for one host.
-- Nine labelled cases: three rhythms seen in real traffic and two look-alikes for D-004, a worm,
-  somebody who browses and a file-sharing client for D-001, and refusals that name the server for
-  D-002. There are now 43 in all.
+- Fifteen labelled cases: three rhythms seen in real traffic and two look-alikes for D-004, a worm,
+  somebody who browses and a file-sharing client for D-001, refusals that name the server for
+  D-002, and six for D-006. There are now 49 in all.
 - Two-step sign-in (ADR-040). Each user can turn it on from the new account page with any
   authenticator app, and gets ten recovery codes for a lost phone. The secret in the phone is derived
   from `SECRET_KEY` and a random salt and never stored, so a copy of the database does not yield a
@@ -75,6 +96,8 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 
 ### Changed
 
+- A case is called what happened and who did it, "Port scan and beaconing from ws-42.lab.example.test", and no longer
+  "D-001 and D-004 on ws-42.lab.example.test". One that is stored already gets its title when it next grows.
 - D-001 no longer takes somebody who browses for a scanner (version 2, ADR-043). Outside the network a
   server counts only when no attempt at it was answered, and a scan is one port on many hosts or many
   ports on one, not a pile of both. On 18 clean computers it raises nothing, where version 1 accused
@@ -117,7 +140,7 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 - The documentation reads from outside the project. `docs/STATUS.md` is a one-page summary of what
   was built, what was measured and what was not; the working log it used to be moved unchanged to
   `docs/history/status-log.md`, with a key to its vocabulary, because the ADRs and this changelog
-  cite its evidence rows. The README is a landing page of about 2,300 words instead of 7,700, with the
+  cite its evidence rows. The README is a landing page of about 2,700 words instead of 7,700, with the
   shortest way to a running dashboard near its top. `ARCHITECTURE.md` was written again for somebody who
   does not know the code, with seven diagrams. The living documents and the comments in
   the Compose file, Dockerfiles, Makefile and workflows no longer use internal work labels
@@ -143,9 +166,28 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 
 ### Fixed
 
+- D-001 saw no scan on a sensor with the signatures of Emerging Threats, because such a sensor writes an attempt that
+  nobody answered down in another way. The rule reads both.
+- D-003 blamed the name server for what somebody else had asked it, on a sensor with Suricata 7, which is what Ubuntu
+  installs. That one writes an answer down from the side of whoever asked. Version 2 reads both.
 - D-002 accused the machine that was being attacked. Most signatures of a failed login match the
   server's refusal, and Suricata then writes the server down as the source. Version 2 reads which way
   the alert points and names whoever tried to log in, for alerts imported earlier as well.
+- D-002 also took attacks on programs for logins, because the classes of both end in the words "privilege gain". It
+  asks for the class of a failed login in full now. Nor does a trojan that reports to its server count any more, though
+  it may be called Brute Ratel.
+- Closing a case also closed what had joined it after the page was opened, which nobody had looked at. The closure is
+  refused now, and the page shows what is new. In the API, whoever hands back the `revision` of a case gets the answer
+  `409 case_has_grown`.
+- A flood of packets with forged senders could keep every machine without a case for the rest of the day (ADR-051). One
+  window of a rule raises 200 alerts at most now, the clearest first, the queue says what was left out, and the correlation
+  takes what fits instead of refusing it all. An alert that was left without a case, because the power failed at the wrong
+  moment, gets one within a week, and the queue says so after an hour.
+- An alert about a DNS tunnel (D-003) named the domain with the most names. Behind the name server of an organisation
+  that is the organisation. It names the tunnel now.
+- An older day that arrived after today, out of a log that somebody sent by hand, had its alerts put into the case
+  of today. They get cases of their own now. A case also begins with its earliest alert, even when that one
+  is found later (ADR-023).
 - The dashboard signed people out after a quiet quarter of an hour. A browser sends several requests
   at once, every one of them renewed the session by itself, and the API takes the second use of a
   refresh token for theft. The first request renews it for all of them now. An API that is
@@ -156,6 +198,8 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   address as well (ADR-042).
 - After a case had been moved, its form still offered the button that moves it, and the reason for a move
   that was over. It starts afresh now.
+- Whoever had to sign in again on the page of an alert landed in the queue. They come back to the alert now, as they
+  did to a case.
 - With Redis stopped, every request of a signed-in user answered `500`, although the documents said
   that reads go on. They do now, and so do writing, renewing a session and signing out (ADR-042).
 - The first request after Redis was started again was refused, because it met a connection that the old
@@ -204,8 +248,7 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
 - The exported report said that a language model had written the brief when the brief was the sample
   that is committed in this repository. It now says what the dashboard says. It also called the
   accuracy of the rules unmeasured, and says now where it is: on a live network.
-- In the title of a case a line could end in the middle of a rule's number, at the hyphen of `D-004`,
-  and in the table of alerts a severity could take two lines. Both stay in one piece.
+- In the table of alerts a severity could take two lines.
 - `docs/STATUS.md` said that every positive case was synthetic or scripted in the lab. That was
   wrong: D-004 had been measured on three captures of real malware on 2026-11-29. The page now
   gives the results.
@@ -213,6 +256,12 @@ the code. To update an installation, run `git pull`, `make up` and `make migrate
   writes, with `via: cli` in it.
 - `make seed` could not seed a file again in which a machine had another name than before, or two had swapped
   their addresses. An address goes to whoever the file gives it to now (ADR-015).
+- The page of assets showed an error as soon as one of them was in the environment `prod_sim`, and the lists of assets
+  and of the audit log ended after their first page.
+- The sample brief could be written on a case of somebody's own network, where it said things that were true of the
+  demonstration only (ADR-047).
+- A page that could not load said the same whatever the reason was. It says now whether to wait, to sign in again or to
+  ask for a permission.
 - An asset that was activated again took its old address back from whoever had it by then, and both of them
   owned it. It is refused with a `409` now, until one of the two has another address.
 - Two sweeps at the same moment on a new installation both wrote the rules into the empty table, and one of the

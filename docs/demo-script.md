@@ -12,7 +12,7 @@ Quickstart says why, and [the transcript](fresh-clone-transcript.txt) what happe
 
 ## 0:00 — What this is, and what it is not
 
-> AegisNet reads Suricata EVE logs, with Zeek logs as a second view of the same traffic, runs five
+> AegisNet reads Suricata EVE logs, with Zeek logs as a second view of the same traffic, runs six
 > deterministic detectors over bounded windows, groups what they find into incidents, and writes the
 > case out as a document. Everything it concludes is explainable: every alert stores the arithmetic
 > that produced its severity.
@@ -34,11 +34,11 @@ hours that hold the attack and a later scan, and correlates.
 
 What to point at in the output, in order:
 
-- `alerts_created: 6, rules: 5` — five detectors ran; four of them fired.
+- `alerts_created: 6, rules: 6` — six detectors ran; four of them fired.
 - The per-rule rows: `D-001 success (3)`, `D-002 success (1)`, `D-003 success (0)`,
-  `D-004 success (1)`, `D-005 success (1)`. **`D-003` firing zero times is a result, not a
-  gap** — there is no DNS anomaly in this scenario and a rule that fires anyway is worse than
-  one that does not.
+  `D-004 success (1)`, `D-005 success (1)`, `D-006 success (0)`. **Firing zero times is a result, not a
+  gap** — there is no DNS anomaly in this scenario and no known malware, and a rule that fires anyway is
+  worse than one that does not.
 - `cases_opened: 3, escalated: 1`.
 
 ## 0:50 — Three cases, and why they are three
@@ -71,11 +71,13 @@ Read the escalation out of the case itself, not out of a slide:
 
 Open <http://127.0.0.1:3000> and sign in.
 
-- **The queue** — three cases, newest first, filterable by status and severity.
+- **The queue** — three cases, newest first, filterable by status and severity. Each says what happened
+  and who did it.
 - **The case** — `AEG-2026-0001`: its four alerts, the timeline in the order things happened, and
   the workflow control drawn from the API's own `allowed_transitions` rather than a hardcoded list.
-- **The evidence** — open the D-005 alert: the connection Suricata saw, and the Zeek record of the same
-  one beside it.
+- **The evidence** — open the D-004 alert: what the machine did in one sentence, the name of the address
+  that it calls, and each number beside the one that the rule asks for. Then the D-005 alert: the
+  connection Suricata saw, and the Zeek record of the same one beside it.
 - Move it `new → triaging` and add a note. Two things to say while doing it: the transition is a
   compare-and-set, so two analysts deciding at once cannot both win; and every change *and every
   refused change* is written to an append-only audit log the application cannot edit.
@@ -104,7 +106,7 @@ make export REF=AEG-2026-0001 > case.md
 > The exported report opens by saying that it is not redacted, and its limitations say that it is
 > evidence of what the detectors saw, not proof of what happened. The investigation-brief feature is off
 > by default and **no outbound API call has ever been made from this repository**. `THREAT_MODEL.md` §6
-> maps all thirty-eight threats to named passing tests, and a test parses that table so it cannot quietly
+> maps all forty-two threats to named passing tests, and a test parses that table so it cannot quietly
 > go stale.
 
 ---

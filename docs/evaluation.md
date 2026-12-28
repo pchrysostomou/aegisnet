@@ -4,14 +4,15 @@ How AegisNet is measured, what came out, and what the numbers do not say.
 
 | Section | What was measured | On what |
 |---|---|---|
-| [§8](#8-results) | whether the five rules and the correlation do what their specifications say | labelled cases and a scenario written in this repository |
+| [§8](#8-results) | whether the six rules and the correlation do what their specifications say | labelled cases and a scenario written in this repository |
 | [§9](#9-t3--what-the-isolated-lab-found-2026-09-05) | whether real sensor output moves through the system as generated output does | a capture of the isolated lab |
 | [§9](#the-rules-on-recordings-read-by-our-own-sensor-2026-12-27), last sections | how many infected computers the rules name, how many clean ones they accuse, and how many alerts a house costs | 115 published recordings, read by the project's own sensor |
-| [§9](#a-rehearsal-of-a-live-network-2026-12-27) | whether the whole system works by itself on traffic that arrives live | a sensor that listens to recorded traffic, played back at its own pace |
+| [§9](#the-rules-with-the-guides-sensor-and-its-signatures-2026-12-28) | the same with the sensor that the guide sets up, and what its signatures add | 99 of those recordings, read by Ubuntu's Suricata with the signatures of the day |
+| [§9](#a-rehearsal-of-a-live-network-2026-12-27) | whether the whole system works by itself on traffic that arrives live | a sensor that listens to recorded traffic, played back at its own pace: a house for a working day, and two computers with ransomware |
 | [§10](#10-rate-limits-under-concurrency-2026-09-06) | whether the rate limits hold when a whole budget is fired at once | a running stack |
 | [§11](#11-steered-and-honest-ai-answers-2026-12-26) | what the filter on AI answers lets through, and what honest text it costs | stand-in texts by language models |
 
-**What none of it says.** D-002 and D-005 have never met a real attack. Nobody has run AegisNet on a network of
+**What none of it says.** D-002 and D-005 have never met a real attacker. Nobody has run AegisNet on a network of
 their own and written down what came of it. No brief by the real model has been scored, because no request has
 been sent to it. AegisNet makes no claim about any of the three.
 
@@ -215,8 +216,8 @@ check; L-3 is an attestation, which no test can make on an operator's behalf.
 > (`tests/detectors/test_evaluation.py`) pins this block to what the harness produces, so a rule
 > change that moves a number must bring this document with it.
 >
-> **Read §9 before reading this table.** The lab ran real Suricata output through these same
-> detectors and found two of the five could not read it at all. Both defects are fixed
+> **Read §9 before reading this table.** The lab ran real Suricata output through the five
+> detectors there were then and found that two could not read it at all. Both defects are fixed
 > ([ADR-022](adr/ADR-022-event-time-and-dns-direction.md)) and four of the five now fire on the
 > committed real capture — which is more than this table can tell you, and still not an
 > accuracy claim. These numbers say the rules do what their specifications say on data this
@@ -821,6 +822,126 @@ The infected and the clean computers are from the
 [Stratosphere Laboratory](https://www.stratosphereips.org/datasets-overview), CTU-13 among them, and the household
 devices from the [UNSW IoT Analytics group](https://iotanalytics.unsw.edu.au/attack-data.html).
 
+### The rules with the guide's sensor and its signatures, 2026-12-28
+
+The section above judges the rules on what the lab's sensor writes. Whoever follows the [guide](live-sensor.md) gets
+another one: Suricata 7.0.3 from Ubuntu's package, with the configuration that comes with it and the free signatures
+of Emerging Threats, 53,434 on the day of this measurement. So the recordings were read once more, by that sensor. The
+sixteen that hold only what an infected device said to its servers were left as they are.
+
+This is also how the sixth rule was judged. [D-006](detection-rules.md#d-006-known-malware) listens to the signatures
+that speak of malware. Whether it would be kept was made to depend on three conditions, which were
+[written down and pushed](adr/ADR-046-a-signature-that-knows-malware-opens-a-case.md#conditions-written-before-the-second-group-was-read-with-signatures)
+before the held-out recordings were read with signatures. It was scored once.
+
+| Condition for D-006 | Asked for | Came out |
+|---|---:|---:|
+| Infected computers that it names, of the 44 with a recording of their own | at least 9 | **16** |
+| Clean computers that it names, of 18 | at most 1 | **0** |
+| Alerts on the household network in four days | at most 4 | **0** |
+
+**All six rules on the held-out recordings,** beside the numbers of the section above:
+
+| | Lab's sensor, five rules | Guide's sensor, six rules | The same, with the signatures of the recording's day |
+|---|---:|---:|---:|
+| **Infected computers named by any rule, of 54** | 26 | **34** | 33 |
+| by D-006 | – | 26 | 24 |
+| by D-004 | 23 | 23 | 23 |
+| by D-001 | 18 | 18 | 18 |
+| by D-003 | 2 | 2 | 2 |
+| by D-006 and no other rule | – | 8 | 7 |
+| Without the ten bots of one recording, named by any rule, of 44 | 16 | 24 | 23 |
+| **Clean computers named by any rule, of 18,** all by D-004 | 3 | **3** | 3 |
+| **Alerts on the household network in four days,** all of D-004 | 47 | **34** | 34 |
+
+**What D-006 recognised:**
+
+| Recording | What the signatures speak of | Named by other rules too |
+|---|---|---|
+| Botnet-15 | GMUnpacker, a downloader that fetches its orders | – |
+| Botnet-42 | Virut reporting to its server | D-001, D-004 |
+| Botnet-43 | Virut, Dirt Jumper, and a false antivirus | D-001, D-004 |
+| Botnet-49 | a script that fetches programs | D-001, D-004 |
+| Botnet-50, all ten computers | Virut reporting to its server | D-001, D-004 |
+| Botnet-111-1 | Htbot reporting to its server | – |
+| Botnet-116-2 | x0Proto, a program for remote control | D-004 |
+| Botnet-153-1 | the certificate of a Dridex server | – |
+| Botnet-183-1 | Locky, which is ransomware | – |
+| Botnet-244-1 | what looks like the certificate of a Dyre server | D-004 |
+| Botnet-247-1 | TheTrick, also called TrickBot | – |
+| Botnet-274-1 | the certificate of a Dridex server | – |
+| Botnet-296-1 | EternalBlue and DoublePulsar, by which WannaCry spreads | D-001 |
+| Botnet-343-1 | Ramnit reporting to its server | D-004 |
+| Botnet-373-1 | Htbot reporting to its server | – |
+| Botnet-403-1 | FluBot sending what it has collected | D-003, D-004 |
+| Botnet-404-1 | Emotet, and AZORult | – |
+
+- **Twenty infected computers still go unnoticed.** No signature that counts matched on them. Thirteen never called
+  one place ten times within an hour, which is the least that D-004 can judge. The other seven did, without a rhythm
+  that it accepts.
+- **The signatures of the day.** Today's know the malware of ten years ago, and some of these recordings are famous.
+  The last column leaves out every signature that its publisher dates after the recording. Botnet-15 and Botnet-403-1
+  then lose theirs, and nothing else changes. It cannot leave out what was improved later in an old signature.
+- **Fewer alerts for the same house.** This sensor waits a minute before it forgets a connection that it joined half-way,
+  and the lab's half of that. A device with a sign of life every 45 seconds is one connection to the first, and to the
+  second a new one every time.
+- **What was corrected on the way.** This sensor writes two things down differently, and two rules misread them. D-001
+  took an attempt that nobody answered for an answered one. That was found on the design recordings and corrected before
+  the held-out ones were read. D-003 took the name server for the computer that had asked it. That was found afterwards,
+  so as scored the first line said 33, and D-003 named none of the 54. The correction reads who asked, and no other
+  number moved ([ADR-046](adr/ADR-046-a-signature-that-knows-malware-opens-a-case.md#what-such-a-sensor-writes)).
+- **Corrected once more before the release.** Somebody who had not written the code read it, and three rules changed: whom
+  D-006 names when a machine outside calls one inside, what D-002 takes for a failed login, and which domain D-003 names. All
+  of this was measured again, and every recording gives the alerts that it gave before.
+- **What went over IPv6 was not heard.** The sensor had been told of the private IPv4 networks only, as Ubuntu's package
+  has it. The guide names the others as well now, and the IPv6 packets of all the recordings were read again with that.
+  One signature that counts matched, 150 times, and each time about the infected computer of Botnet-343-1, which is in the
+  table already.
+- **Two flaws of the list.** Normal-12, one of the three clean computers that D-004 names, is the same computer in the
+  same 21 minutes as Normal-7, with which the rules were designed. Without it, it is two of 17. And in Botnet-116-2 two
+  computers were infected, of which the list knows one. D-006 names both.
+
+**As a running system would have judged them,** minute by minute and with hours that are not over yet:
+
+| | Every hour once | As it goes on |
+|---|---:|---:|
+| Infected computers named by any rule, of 54 | 34 | 35 |
+| Clean computers named by any rule, of 18 | 3 | 3 |
+| Alerts on the clean computers | 13 | 15 |
+| Alerts of D-004 on the household network in four days | 34 | 51 |
+| Alerts of D-004 on the four other days of the same house, which are design recordings | 30 | 48 |
+
+**What a house costs now.** On its eight days those are 15, 11, 11, 11, 11, 13, 12 and 15 alerts. Whoever closes the case
+of a service that they know and ticks "Expected from now on"
+([ADR-048](adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)) sees it no more. Doing that every evening
+leaves 27 of the 99: 15 on the first day and 12 in the seven days after it. The page of the alert says what the service
+is called for 44 of the 51 alerts on the held-out days, according to what the devices themselves had asked or said
+([ADR-049](adr/ADR-049-an-alert-says-what-the-addresses-are-called.md)).
+
+**A machine that logs in 1,774 times.** On 9 June, a design day that the publisher counts as harmless, D-002 raised its
+first alerts on somebody else's traffic, six of them, all about one address. It belongs to the researchers' own
+university, and in an hour and a half it opened 1,774 SSH sessions with two of the devices. Some introduce themselves as
+`TenableRocks`, and Tenable makes a scanner that looks for weak spots. So the rule was right about what happened. It
+was no attack.
+
+**What this does not say.** The signatures change every day, and those of 28 December 2026 cannot be fetched again.
+Whoever repeats this will get other numbers for D-006. It is as good as the signatures of the day, and somebody has to
+meet new malware before there is one for it.
+
+**Reproduce it,** on Ubuntu 24.04 with the Suricata of its package and the signatures of
+[`infra/sensor/`](../infra/sensor/) in place, as in the guide:
+
+```sh
+sudo sed -i 's#^    HOME_NET: .*#    HOME_NET: "[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,147.32.84.0/24]"#' \
+  /etc/suricata/suricata.yaml                                                      # the last one is that of CTU-13
+tcpdump -r 18-06-13.pcap -w house.pcap 'net 192.168.1.0/24'                         # each day of the house
+suricata -c /etc/suricata/suricata.yaml -r <recording>.pcap -k none -l eve/<recording>
+ENV=test uv run --project backend --frozen python tools/measure_recordings.py <list> eve
+```
+
+`<list>` is `tools/recordings.csv` without its sixteen `check-ins` lines. `--signatures-of-the-day`, `--live` and
+`--split design` give the other columns.
+
 ### A rehearsal of a live network, 2026-12-27
 
 Every measurement above judged files. This one asked whether the whole system works by itself while the traffic
@@ -904,6 +1025,44 @@ devices, on a card that had nothing else to do. That card missed 132 of 589,210 
 529 of the 517,593 recorded ones were never played, because they are larger than it can carry. All of it ran on
 one computer. The code also changed on the way, because four of the five updates brought what the rehearsal itself
 and two reviews had asked for. Whoever runs AegisNet on a network of their own will find what this could not.
+
+### Ransomware on the wire, 2026-12-28
+
+After that rehearsal AegisNet got its sixth rule, and the sensor signatures that it fetches every day. So
+[the guide](live-sensor.md) was followed once more from its first line, on a container with a bare Ubuntu 24.04. A
+program took each command out of the guide and ran it as it stands there. Then two of the held-out recordings were
+played on the sensor's wire at their own pace, both from 12:05:44 UTC on: a computer with Locky (Botnet-183-1) and one
+with WannaCry (Botnet-296-1). Nobody clicked anything. What the rules say about these two was known from above. How long
+it takes was not.
+
+| | On the wire | In the queue |
+|---|---|---|
+| Locky calls its server for the first time | 12:08:07 | 12:09:59, D-006, severity 5: matched “ET MALWARE Ransomware Locky CnC Beacon 21 May” |
+| WannaCry begins to try port 445 on whatever address there is | 12:14:59 | 12:17:00, D-001, severity 4: 691 machines, and in the end 7,777 in five minutes |
+| Thirteen seconds later it finds a machine that answers, and tries the hole through which it spreads | 12:15:12 | 12:16:01, D-006, severity 5, one case with the line above: six signatures of EternalBlue and DoublePulsar, 1,297 times |
+| The [trial](live-sensor.md#3-send-what-it-writes) of the guide, looked up on the sensor's own machine | 12:28:44 | 12:29:01, D-006, severity 4: matched “AEGISNET trial of D-006, not malware” |
+
+Of the two cases Locky's took longer, because Suricata wrote the match down only when it gave the connection up, a
+minute after its end.
+
+**What else happened to that sensor.** It read the signatures of the day while it listened. Its machine was restarted,
+and everything came back by itself: the sender went on after six seconds, and Suricata listened again after 25. Its log
+was rotated twice, and the older file sent once more by hand. In the end it had written 12,829 records of traffic, and
+all of them are in the database, each of them once.
+
+**What it found.** Three things that no file had shown, all corrected since:
+
+- The page said how many signatures had matched and gave their numbers. What they recognise, which is the name of the
+  malware, stood further down among the records
+  ([ADR-049](adr/ADR-049-an-alert-says-what-the-addresses-are-called.md)).
+- A case that grew by an alert which had begun earlier went on naming the later beginning. The same line of code
+  put an alert of last week into the case of today ([ADR-023](adr/ADR-023-correlation-and-incidents.md)).
+- A sensor that had only just begun to listen was said to hear nothing
+  ([ADR-050](adr/ADR-050-a-sensor-says-how-it-is-doing.md)).
+
+**What it missed.** Suricata lost 441 of 28,078 packets, in two moments, on a computer that was running this project's
+tests as well. The queue showed it, as 2.2 % in the report of those ten minutes. One packet of each recording is larger
+than the card can carry and was never played.
 
 ---
 

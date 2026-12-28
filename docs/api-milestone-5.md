@@ -147,7 +147,7 @@ Markdown.
 
 **The same case gives the same bytes** — the same case *and the same permission*, precisely.
 Two exports can be compared, and a difference means that the case changed, or the inventory entry of
-one of its assets, rather than the renderer.
+one of its assets, or the records behind its names, rather than the renderer.
 Four things follow, and are worth knowing:
 
 - **The export writes nothing to the case.** No timeline entry — one would change the case the

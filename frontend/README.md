@@ -12,7 +12,8 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
   forgotten theirs and has a code from an administrator. The QR code is one SVG path drawn by
   React; nothing is fetched from elsewhere to make it.
 - **The incident queue**: every case correlation opened, newest first, filtered by status,
-  minimum severity and open-only, paginated by the API's keyset cursor.
+  minimum severity and open-only, paginated by the API's keyset cursor. Above it stands how the sensors
+  are doing ([ADR-050](../docs/adr/ADR-050-a-sensor-says-how-it-is-doing.md)), and what to do when one is not.
 - **The boundary**: `src/lib/api/schemas.ts` restates the API's DTOs as zod schemas and every
   response is parsed before a component sees it.
 - **The case view**: the linked alerts, the timeline, and the notes analysts wrote. Repeated D-004
@@ -20,9 +21,14 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
   An analyst also gets a status control — offering exactly the moves the API listed in
   `allowed_transitions`, never a list computed here — and a note form. A viewer gets neither,
   and is told why.
-- **The evidence behind one alert** (`/alerts/[id]`): the Suricata samples the rule kept, each with up
-  to five matching Zeek records, the volume against its baseline for D-005, and the destination and
-  interval for D-004 ([sensor evidence](../docs/sensor-evidence.md)).
+- **Known services** (`/known-services`,
+  [ADR-048](../docs/adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)): the regular
+  connections that somebody expected when they closed a case. They open no other, until an analyst takes them
+  off the list.
+- **The evidence behind one alert** (`/alerts/[id]`): what happened in one sentence, every number that the
+  rule measured beside the one it asks for, what the addresses are called
+  ([ADR-049](../docs/adr/ADR-049-an-alert-says-what-the-addresses-are-called.md)), and the Suricata samples
+  that the rule kept, each with up to five matching Zeek records ([sensor evidence](../docs/sensor-evidence.md)).
 - **`SafeMarkdown`** ([ADR-027](../docs/adr/ADR-027-markdown-is-parsed-into-elements-never-into-html.md)):
   a small markdown grammar parsed straight into React elements. No HTML string is produced
   anywhere, so hostile markdown cannot become markup. No links and no images, on purpose.
@@ -46,8 +52,9 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
   inert, a viewer offered no control and refused by the API when the request is forged, keyboard
   operation, the queue at phone width, an alert traced to the records of both sensors, a brief generated
   and shown as the offline sample it is, one case exported twice to the same bytes, a tab left open past
-  its token, a note that is still in its box after everything that can go wrong with saving it, and an
-  account taken from its first reset code through two-step sign-in and back.
+  its token, a note that is still in its box after everything that can go wrong with saving it, a case that
+  is closed as expected and undone again, a sensor that says how it is doing, and an account taken from its
+  first reset code through two-step sign-in and back.
 
 ## Layout
 
@@ -58,7 +65,8 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 | `src/app/incidents/` | The queue and its filters, server-rendered |
 | `src/app/incidents/[id]/` | The case view, its server actions, the three controls an analyst gets, and the `report.md` route handler |
 | `src/app/alerts/[id]/` | The evidence behind one alert |
-| `src/components/` | What the pages draw with: badges, timestamps, titles, the alert table of a case, what a rule measured, what the sensor saw, how the sensors are doing, why a page has nothing to show, `SafeMarkdown`, the brief panel, the citation list, the new-password fields, the section links. All display only except `masthead`, which asks the API who is signed in |
+| `src/app/known-services/` | The services that open no case, and the button that has one reported again |
+| `src/components/` | What the pages draw with: badges, timestamps, the alert table of a case, what a rule measured, what the sensor saw, how the sensors are doing, why a page has nothing to show, `SafeMarkdown`, the brief panel, the citation list, the new-password fields, the section links. All display only except `masthead`, which asks the API who is signed in |
 | `src/lib/api/` | The one module that talks to the API, and the schemas it parses with |
 | `src/lib/session.ts` | Cookie names, lifetimes, when a cookie needs https, and the role check the UI draws controls from |
 | `src/lib/` (the rest) | `session-ended.ts` (back to `/login` when the API has ended the session), `safe-path.ts` (where a sign-in may land), `visible.ts` (writes out characters that do not show), `form.ts`, `qr.ts`, `evidence.ts` (one reader per rule: what it measured, in a sentence and a table), `names.ts`, `service-text.ts`, `beacon-evidence.ts` |

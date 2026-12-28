@@ -2,12 +2,12 @@
 
 Two properties shape everything here, and they pull against each other.
 
-**The same case renders to the same bytes.** Not "looks the same" — identical, so two exports
-can be diffed and a difference means the case changed rather than the renderer did. That rules
-out more than it sounds like: no clock (a "generated at" line would make every export unique),
-no dictionary iteration order, no locale, no naive datetime read against the machine's zone, no
-collection whose order the database did not fix. Every sort here ends in a unique key for that
-reason, and the module takes no clock and does no I/O.
+**The same records render to the same bytes.** Not "looks the same" — identical, so two exports
+can be diffed and a difference means that what is stored changed rather than the renderer. That
+rules out more than it sounds like: no clock (a "generated at" line would make every export
+unique), no dictionary iteration order, no locale, no naive datetime read against the machine's
+zone, no collection whose order the database did not fix. Every sort here ends in a unique key for
+that reason, and the module takes no clock and does no I/O.
 
 **Everything in it is untrusted text going into a document somebody will open.** A rule id, an
 entity value, an alert's evidence, an analyst's note and a model's summary are all strings this
@@ -290,12 +290,7 @@ def _signatures(signatures: Sequence[SignatureName]) -> list[str]:
     lines = ["## What the signatures recognise", ""]
     lines += ["| Number | In the words of its publisher |", "| --- | --- |"]
     lines += [f"| {code_cell(str(each.id))} | {code_cell(each.text)} |" for each in signatures]
-    lines += [
-        "",
-        "_These come from the stored events, which are deleted when their time is over._",
-        "",
-    ]
-    return lines
+    return [*lines, ""]
 
 
 def _timeline(entries: Sequence[TimelineEntryRecord], *, complete: bool) -> list[str]:

@@ -440,7 +440,7 @@ retention: require-env ## Show what the retention policy would remove (APPLY=1 r
 	$(COMPOSE) run --rm api python -m aegisnet.cli retention $(if $(APPLY),--apply,)
 
 export: require-env ## Write one case out as Markdown (REF=AEG-2026-0001, > case.md)
-	@# Deterministic: the same case produces the same bytes, so two exports can be diffed.
+	@# Deterministic: the same records give the same bytes, so two exports can be diffed.
 	@# `@`-prefixed because the docs teach `make export REF=… > case.md`, and make echoes an
 	@# unprefixed recipe line to *stdout*, which would put the docker command in the Markdown.
 	@$(COMPOSE) run --rm --no-TTY api python -m aegisnet.cli export $(REF)

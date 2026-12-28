@@ -37,7 +37,8 @@ a day for each machine, and it begins in an hour that no later sweep looks at. S
 - Whoever sends the flood can hide in it. If 200 others look worse, a machine that is not in the inventory is left out. The
   page says that something was left out, and the records themselves are all there.
 - An ordinary network does not come near the limit. A house with about twenty devices has 11 to 15 alerts a day, of all
-  rules together.
+  rules together. On the [recordings](../evaluation.md#the-rules-with-the-guides-sensor-and-its-signatures-2026-12-28) the
+  most that one rule raised for one window is 46, about ten infected computers side by side.
 - An alert that was left out is not stored anywhere. The records behind it are, and so is the number of those left out.
 
 ## What was not done

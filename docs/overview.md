@@ -5,11 +5,12 @@ The short version, for somebody deciding whether the [README](../README.md) is w
 ## What it is
 
 A defensive network threat-detection lab that runs on one machine with `docker compose`. It
-reads Suricata EVE logs, with Zeek connection and DNS logs as further evidence, runs five deterministic
+reads Suricata EVE logs, with Zeek connection and DNS logs as further evidence, runs six deterministic
 detectors over bounded windows — port scan, authentication-failure burst, DNS anomaly, periodic
-beaconing, and outbound volume against a per-asset baseline — groups the alerts about one host into an
-incident, and gives an analyst a dashboard to work the case in. The case exports as a Markdown document
-that is byte-identical every time it is rendered.
+beaconing, outbound volume against a per-asset baseline, and malware that the sensor's signatures
+know — groups the alerts about one host into an incident, and gives an analyst a dashboard to work the
+case in. The case exports as a Markdown document that is byte-identical for as long as the case and the
+records behind it stay the same.
 
 It does not scan, probe, block or respond to anything, and it never will. Every published port
 binds to loopback.
@@ -27,7 +28,7 @@ timeline, the brief and the notes.</sub></p>
   stores the evidence it was derived from and the arithmetic behind its severity. There is no
   model in the detection path.
 - **The security model is tested rather than described.** `THREAT_MODEL.md` maps each of its
-  thirty-eight threats to the tests that hold the mitigation up, and a checker in the suite fails
+  forty-two threats to the tests that hold the mitigation up, and a checker in the suite fails
   when a test is renamed, a row is deleted or a status claims more than its evidence.
 - **Least privilege is in the grants.** The runtime database role cannot run DDL, cannot edit
   the audit log or a stored brief, and cannot delete what the retention policy deletes — that
@@ -38,15 +39,15 @@ timeline, the brief and the notes.</sub></p>
   change a severity or a status. It is off by default and **no call has ever been made from
   this repository** — the brief in [the screenshot](screenshots/incident-case.png) is a committed
   offline sample.
-- **More than thirty ADRs**, each written when the decision was made, several of them recording a
+- **More than forty ADRs**, each written when the decision was made, several of them recording a
   decision that was later found to be wrong and what replaced it.
 
 ## What it does not claim
 
-Accuracy on a real network. On recordings that nobody here had opened before, the rules name 26 of 54
-infected computers and 3 of 18 clean ones, and a house full of ordinary devices costs 14 to 19 alerts a
-day until its services are listed. The rules for failed logins and for unusual volume have never met a
-real attack. [Results and denominators](evaluation.md)
+Accuracy on a real network. On recordings that no rule had been designed with, the rules name 34 of 54
+infected computers and 3 of 18 clean ones, and a house full of ordinary devices costs 11 to 15 alerts a
+day about regular connections until somebody says which services are expected. The rules for failed logins
+and for unusual volume have never met a real attacker. [Results and denominators](evaluation.md)
 
 ## Try it
 
@@ -58,6 +59,6 @@ make create-user EMAIL=admin@example.test ROLE=admin     # prompts for a passwor
 ```
 
 Then sign in at <http://127.0.0.1:3000>. [`demo-script.md`](demo-script.md) walks through it in three
-minutes, and [`live-sensor.md`](live-sensor.md) connects a network of your own. [`STATUS.md`](STATUS.md) says what was verified and what was not,
-[`evaluation.md`](evaluation.md) holds the measurements, and the
+minutes, and [`live-sensor.md`](live-sensor.md) connects a network of your own. [`STATUS.md`](STATUS.md) says
+what was verified and what was not, [`evaluation.md`](evaluation.md) holds the measurements, and the
 [evidence log](history/status-log.md#evidence) the rest up to 2026-12-25.

@@ -47,9 +47,15 @@ D-004 about a service that an analyst called expected is stored and opens no cas
 ([ADR-048](adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)). Operators trigger a sweep with `make run-detectors FROM= TO=` (sync, in the api image) or
 `POST /api/v1/detections/sweeps` (queued to the worker; admins only).
 
-The worker follows every sweep it runs with correlation over the same interval, so alerts become
-cases without anybody asking ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)).
-A sweep run by hand with `make run-detectors` is followed by `make correlate FROM= TO=`.
+Each time it is examined, one bucket of one rule raises 200 alerts at most: those of the inventory's machines
+first, then the most severe, then those with the most events. A single forged packet can be enough for an alert, and thousands of them would
+bury the one that is true. How many were left out is on the row of the run, and above the queue
+([ADR-051](adr/ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md)).
+
+The worker follows every sweep it runs with correlation, so alerts become cases without anybody asking
+([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)). It looks back a week for alerts that
+have no case yet, in case the worker was stopped before it got to them. A sweep run by hand with
+`make run-detectors` is followed by `make correlate FROM= TO=`.
 
 An interval that holds more than 200,000 events is swept in halves, down to single hours, and finds the same
 as it would in one piece: the halves meet on an hour, where a window of every rule begins. An hour that is
@@ -110,6 +116,20 @@ bad and how sure it is, which D-006 asks. The sweep reads these five values out 
 imported by an earlier version answer too
 ([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
 
+## What is inside the network (ADR-046)
+
+D-001, D-004, D-005 and D-006 ask whether an address belongs to the network that is watched. Two kinds do:
+
+- what `domain/detectors/addresses.py` lists: private addresses (RFC 1918, and `fc00::/7` of IPv6), loopback, link-local,
+  carrier-grade NAT, unspecified, multicast and reserved space. The RFC 5737 documentation ranges that the synthetic
+  corpus uses are deliberately outside;
+- the public networks that the operator names in `HOME_NETWORKS`. A network with IPv6 has some, and so has a rented
+  server. While they are not named, D-004 and D-005 take a neighbour at such an address for a server on the internet,
+  D-001 counts it only when it does not answer, and D-006 names whoever knocks at it from outside.
+
+The sensor has a line of its own for the same question, `HOME_NET` in `suricata.yaml`, and
+[the guide](live-sensor.md#2-install-the-sensor) has it written.
+
 ## When a sweep runs without being asked (ADR-020)
 
 Three things make the worker run a sweep. All of them run the same code, correlation included, and the
@@ -129,7 +149,7 @@ swept by its own batch's post-ingest sweep, which covers the hours of the events
 a window off the wall clock, and only those: a connection that was open for a month brings back the hour
 in which it began, and not the month ([ADR-045](adr/ADR-045-what-was-accepted-is-imported.md)). Lines
 that were already stored count too: they can be what an import that was cut off left behind, before any
-rule had looked at them. Rules with a one-hour window (D-004, D-005) are re-evaluated on the current
+rule had looked at them. Rules with a one-hour window (D-004, D-005, D-006) are re-evaluated on the current
 partial hour bucket each tick; the first tick that finds the pattern creates the alert, later ticks hit
 the same dedup key. An hour that would have been quiet as a whole can therefore raise an alert while it
 goes on ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md#an-hour-that-is-not-over-yet)).
@@ -178,7 +198,7 @@ computers scanners whenever somebody browsed
 **Algorithm.** Group a source's flows by target, a target being one `(host, port)`. Which targets
 count depends on where they are:
 
-- **inside the network** ([internal addresses](#d-004-periodic-beaconing)) every target counts,
+- **[inside the network](#what-is-inside-the-network-adr-046)** every target counts,
   answered or not. Few machines have a reason to visit many of their neighbours;
 - **outside it** a target counts only when *every* attempt at it was
   [unanswered](#whether-anybody-answered-and-who-spoke-adr-043). Reaching servers that answer is what browsing is.
@@ -253,7 +273,7 @@ the machine that was being attacked
 | Base severity | 3 |
 | Window | 600 s |
 | Entity | `src_ip` (whoever tried to log in) |
-| Events considered | Suricata `alert` records whose signature or category contains one of the configured patterns, matched case-insensitively (`brute`, `login fail`, `authentication fail`, `auth fail`, `invalid user`, `failed password`, `password guess`, `privilege gain`). Suricata is the sensor of record for auth failures: AegisNet keeps no column for an HTTP status or an SSH outcome |
+| Events considered | Suricata `alert` records whose signature or category contains one of the configured patterns, matched case-insensitively (`brute`, `login fail`, `authentication fail`, `auth fail`, `invalid user`, `failed password`, `password guess`, `unsuccessful user privilege gain`). The last is the class of a failed login in full: those of attacks on programs end in the same two words, and an attack is not a login. Two things are left out: alerts of the classes that [D-006](#d-006-known-malware) reads, because a trojan that reports to its server is no login though it may be called Brute Ratel, and the word `user-agent`, because an invalid one is a browser and not a user. Suricata is the sensor of record for auth failures: AegisNet keeps no column for an HTTP status or an SSH outcome |
 | MITRE hint | T1110 Brute Force (informational only) |
 
 **Parameters** (`AuthBurstParams`):
@@ -265,11 +285,9 @@ the machine that was being attacked
 | `signature_patterns` | the eight above | lower-cased substrings, 1 to 32 entries of at most 64 characters |
 
 **Algorithm.** Tally matching alerts per source in time order. The source of an alert and its target
-are the record's own, except when the server's packet turned a login down: `"direction": "to_client"`, together
-with a category that says `unsuccessful` or a signature that matches one of the patterns. Then the two are
-[the other way round](#whether-anybody-answered-and-who-spoke-adr-043). A page that attacks a browser is the
-server's packet too, in the class "Attempted User Privilege Gain", and there the server is the source it seems to
-be. A source fires when it has at least
+are the record's own, except when the server's packet raised it (`"direction": "to_client"`). That packet turned a
+login down, and the two are [the other way round](#whether-anybody-answered-and-who-spoke-adr-043). A source fires
+when it has at least
 `failures` indicators **and** the densest `burst_seconds` span among them holds at least
 `failures` (a two-pointer sweep over the sorted times).
 
@@ -289,6 +307,7 @@ be. A source fires when it has at least
 | The densest `burst_seconds` span must hold the whole threshold, not just the window | `negative/monitoring-probe-steady`: a probe with an invalid credential once a minute reaches ten failures in ten minutes, the threshold count, but never more than three in any two-minute span. A rule that counts the window alone flags it |
 | The count is absolute | `negative/fat-finger-three-then-success`: three failures, then a normal session; `negative/eight-failures-under-threshold`: a real burst, under the count |
 | Only alerts whose text reads like an auth failure count | `negative/unrelated-alerts-volume`: 100 informational alerts from one source |
+| Malware that is known by name is not a failed login | a machine that reports to a Brute Ratel server (`tests/detectors/test_auth_burst.py`) |
 
 **Positive cases.** `ssh-brute-200-in-90s`, `http-login-failures-60`, `password-refused-by-a-camera`
 (30 refusals by a camera's web page, each of which names the camera as its source; version 1 blames
@@ -349,8 +368,8 @@ two labels), the count of query records, of answers and of NXDOMAIN answers. Sig
 
 `signal_strength = min(1, max(ratios) / 3)`; `confidence = 0.6, 0.8, 1.0` for one, two or three
 signals. Evidence: `signals`, `distinct_names`, `query_records`, `answers`, `nxdomain_answers`,
-`nxdomain_ratio`, `top_domain` (the non-allow-listed base domain with most names, 128 characters
-at most), `top_domain_names`, `top_domain_suspicious`, `long_names`, the three thresholds,
+`nxdomain_ratio`, `top_domain` (the non-allow-listed base domain that looks like a tunnel, or else the one with
+the most names, 128 characters at most), `top_domain_names`, `top_domain_suspicious`, `long_names`, the three thresholds,
 `window_start`, `window_end`. Query names are never copied into evidence.
 
 **Guards and the hard negatives behind them.**
@@ -390,7 +409,7 @@ written, judged on the same recordings and
 | Window | 3600 s |
 | Entity | `src_ip` (the beaconing host) |
 | One alert per | source, destination network (/24, or /48 for IPv6), port and UTC day |
-| Events considered | `flow` records with a source, a destination and a destination port, to destinations that are not internal (see below) |
+| Events considered | `flow` records with a source, a destination and a destination port, to destinations that are not [internal](#what-is-inside-the-network-adr-046) |
 | MITRE hint | T1071 Application Layer Protocol (informational only) |
 
 **Parameters** (`BeaconingParams`):
@@ -409,10 +428,6 @@ written, judged on the same recordings and
 | `allowed_app_protos` | dns, dhcp, ntp, mdns | the same, by Suricata's application protocol |
 | `allowed_destinations` | none | addresses or networks from `BEACON_ALLOWED_DESTINATIONS`: a push service, a vendor's update endpoint |
 | `include_internal` | false | count internal destinations too; off because beaconing is outbound |
-
-"Internal" is the rule's own list (`domain/detectors/addresses.py`): RFC 1918, loopback,
-link-local, carrier-grade NAT, unspecified, multicast and reserved space. The RFC 5737
-documentation ranges the synthetic corpus uses are deliberately external.
 
 **Algorithm.** Group flows by source and `address:port`, skipping excluded destinations. A group is
 a beacon when it passes one of three tests, tried in this order:
@@ -465,9 +480,9 @@ irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs
 
 - **Rhythm does not say who is on the other end.** A push service or a cloud keep-alive passes the
   same tests as a command-and-control server. On eight days of a network of household devices the
-  rule raises 14 to 19 alerts a day as a running system judges them, and 10 to 15 when every hour is
-  judged once and as a whole. All of them are benign. Saying once for each service that it is expected is the
-  operator's part.
+  rule raises 11 to 15 alerts a day with the sensor that the guide sets up, and 14 to 19 with the lab's, which
+  forgets a quiet connection sooner. All of them are benign. Saying once for each service that it is expected is
+  the operator's part.
 - **The severity says how clear the rhythm is, not who is at the other end.** Ordinary devices keep time
   very well, so most of those benign alerts are of severity 5, like that of an infected device.
 - **Ten connections in an hour are the least it can judge.** In the five unseen recordings that say which
@@ -495,7 +510,7 @@ is normal.
 | Base severity | 3 |
 | Window | 3600 s |
 | Entity | `src_ip` (the asset's address) |
-| Events considered | `flow` records with `bytes_toserver`, from an address that has a baseline on the window, to a destination that is not internal |
+| Events considered | `flow` records with `bytes_toserver`, from an address that has a baseline on the window, to a destination that is not [internal](#what-is-inside-the-network-adr-046) |
 | Baseline | `asset_baselines` rows with metric `outbound_bytes_per_hour`, written by the baseline job (ADR-019) and mapped to the addresses present in the window by the sweep |
 | MITRE hint | T1041 Exfiltration Over C2 Channel (informational only) |
 
@@ -543,16 +558,16 @@ address outside every asset never gets a baseline.
 
 ## D-006 Known malware
 
-**Behaviour detected.** A machine opened a connection, or asked for a name, that one of the sensor's signatures
-recognises as malware's. The other rules judge how a machine behaves. This one listens to somebody who has seen
-the malware before ([ADR-046](adr/ADR-046-a-signature-that-knows-malware-opens-a-case.md)).
+**Behaviour detected.** A machine opened a connection, asked for a name, or answered somebody outside, in a way that one
+of the sensor's signatures recognises as malware's. The other rules judge how a machine behaves. This one listens to
+somebody who has seen the malware before ([ADR-046](adr/ADR-046-a-signature-that-knows-malware-opens-a-case.md)).
 
 | | |
 |---|---|
 | Rule id / version | `D-006` / 1 |
 | Base severity | 4 |
 | Window | 3600 s, and one alert per machine and kind of threat a UTC day |
-| Entity | `src_ip`: the machine that opened the connection, [whichever side's packet matched](#whether-anybody-answered-and-who-spoke-adr-043) |
+| Entity | `src_ip`: the machine that opened the connection, [whichever side's packet matched](#whether-anybody-answered-and-who-spoke-adr-043). When that one is [outside](#what-is-inside-the-network-adr-046), the machine inside that answered it |
 | Events considered | Suricata `alert` records of a signature in one of the five classes below |
 | MITRE hint | T1071 Application Layer Protocol (command and control) (informational only) |
 
@@ -571,9 +586,14 @@ the malware before ([ADR-046](adr/ADR-046-a-signature-that-knows-malware-opens-a
 | `ignored_severities` | `informational`, `minor` | signatures whose publisher says that what they match may be harmless |
 | `ignored_confidences` | `low` | signatures whose publisher says that they are wrong more often than not |
 
-**Algorithm.** Tally the matches by machine and kind of threat. Two kinds of match are left out: what an outside
-machine sends to one inside, and a DNS question that somebody else has just asked this machine. Fire at
-`min_matches`.
+**Algorithm.** Tally the matches by machine and kind of threat, and fire at `min_matches`. Three kinds of match are left
+out:
+
+- what a machine outside sends to one inside;
+- the answer that it gets, when that only repeats the question. A name server's answer holds the name that was asked
+  for, and a ping comes back with what it carried;
+- a DNS question that another machine asks this one in the same window, for the same signature. Such questions are followed
+  from a machine that nobody asked, so a circle of them excuses nobody, and a question from outside does not either.
 
 - `signal_strength = min(1, matches / min_matches / 3)`: one match is severity 4 at the default criticality, and
   three are 5.
@@ -593,6 +613,7 @@ machine sends to one inside, and a DNS question that somebody else has just aske
 | Guard | Hard negative that motivates it (fixture) |
 |---|---|
 | Whoever knocks from outside accuses nobody inside | `negative/knocking-from-outside`: a worm on the internet tries a web server fifty times and is recognised each time. Counting every match would accuse the server |
+| An answer that only repeats the question accuses nobody | a ping from outside that carries what a worm's ping carries (`tests/detectors/test_known_malware.py`) |
 | The publisher of a signature is taken at their word | `negative/harmless-by-their-publishers-own-words`: 180 matches in a class that speaks of trojans, by signatures that their publisher calls informational, minor or of low confidence |
 | Only the classes that speak of malware count | `negative/signatures-about-other-things`: 200 matches about remote support and an installer with extras |
 
@@ -604,4 +625,6 @@ informational alerts and 30 ordinary connections). The last one labels `expected
 **Known limitations (version 1).** The rule knows what the authors of the signatures have seen. Malware that nobody
 has described yet goes past it, and so does most of what HTTPS hides. Without signatures on the sensor it stays
 silent. A wrong signature is a wrong alert, and it is switched off on the sensor, by its number. A name server is
-named when nobody else was seen to ask.
+named when nobody else was seen to ask. A back door that answers in the payload of a ping is not named, because every
+machine answers with what it was sent. Somebody inside the network who forges the address of another machine has that
+one named ([T-1.14](../THREAT_MODEL.md)).

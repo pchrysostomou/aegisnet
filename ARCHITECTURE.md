@@ -1,6 +1,6 @@
 # Architecture
 
-AegisNet reads what a network sensor wrote down, looks for five patterns in it, groups what it finds into
+AegisNet reads what a network sensor wrote down, looks for six patterns in it, groups what it finds into
 cases, and gives an analyst a place to work them. This page explains how it is built and why, as of
 v2.2.0. Everything in it was checked against the code.
 
@@ -50,7 +50,7 @@ Four things hold everywhere:
   watches. The one thing that makes hostile traffic is the lab's generator, which reaches only the lab's own
   container.
 - **Doing it twice changes nothing.** The same file from the same sensor stores no second copy, the same sweep
-  raises no second alert, and the same case exports to the same bytes.
+  raises no second alert, and a case whose records have not changed exports to the same bytes.
 
 ## 1. Style and layers
 
@@ -67,7 +67,7 @@ flowchart TB
     entry["<b>api · workers · cli</b><br/>how a request comes in: routes, permissions, limits, jobs, commands"]
     services["<b>services</b><br/>what happens: import, sweep, group, sign in, ask for a brief, export"]
     adapters["<b>adapters</b><br/>the outside world: PostgreSQL, Redis, files, Perplexity"]
-    domain["<b>domain</b><br/>the rules themselves: reading a log line, the five detectors, severity,<br/>grouping, the workflow, redaction, what a brief may say"]
+    domain["<b>domain</b><br/>the rules themselves: reading a log line, the six detectors, severity,<br/>grouping, the workflow, redaction, what a brief may say"]
     entry --> services --> adapters --> domain
 ```
 
@@ -86,7 +86,7 @@ test sets. [`backend/README.md`](backend/README.md) goes through the modules.
 | `api` | Python 3.12, FastAPI, Pydantic, SQLAlchemy | Signs people in, checks every request, takes uploads, answers reads, changes cases, asks for briefs, exports a case | `db`, `redis`, and Perplexity when briefs are on |
 | `worker` | Dramatiq | Imports files, runs the rules, files alerts into cases, recomputes baselines, deletes what is too old | `db`, `redis` |
 | `scheduler` | periodiq | Puts a job on the queue when its time comes; runs none itself | `redis` |
-| `db` | PostgreSQL 16 | Keeps everything that is kept: events, alerts, cases, briefs, accounts and the audit trail, in [23 tables](docs/data-model.md) | — |
+| `db` | PostgreSQL 16 | Keeps everything that is kept: events, alerts, cases, briefs, accounts and the audit trail, in [25 tables](docs/data-model.md) | — |
 | `redis` | Redis 7 | Holds the queue, the counters of the rate limits and of the daily brief budget, and the sign-in challenges that were already used. It writes nothing to disk | — |
 
 The **command line** (`python -m aegisnet.cli`, behind most `make` targets) runs in a container of its own
@@ -121,11 +121,11 @@ flowchart TB
     import -->|good lines| events[("events")]
     import -->|refused lines, and why| rejects[("ingest_rejects")]
     baselines[("asset_baselines")] -->|what is normal for an asset| sweep
-    events --> sweep["<b>Sweep</b><br/>five rules over one interval"]
+    events --> sweep["<b>Sweep</b><br/>six rules over one interval"]
     sweep -->|evidence and severity| alerts[("alerts")]
     alerts --> group["<b>Correlation</b><br/>the same address, close in time"]
     group --> cases[("incidents")]
-    cases --> analyst["<b>Analyst</b><br/>looks at the evidence, moves the case, writes notes,<br/>asks for a brief, exports a report"]
+    cases --> analyst["<b>Analyst</b><br/>looks at the evidence, moves the case, writes notes,<br/>says what is expected, exports a report"]
 ```
 
 1. **Import.** A line that is too long, too deep, malformed or impossible to store is written down as
@@ -133,21 +133,26 @@ flowchart TB
    columns for what the rules ask about and a hash of what identifies it. A line that is already stored is
    counted as a duplicate.
 2. **Sweep.** A sweep takes one interval of at most 24 hours, loads its events once, and hands each rule the
-   slices it wants: ten minutes for a scan, a login burst or a DNS anomaly, an hour for beaconing and
-   volume. An alert keeps its evidence, up to twenty of the events behind it, and its severity together with
+   slices it wants: ten minutes for a scan, a login burst or a DNS anomaly, an hour for beaconing, volume and
+   known malware. What counts as inside your network is every private address, and the public ones that `HOME_NETWORKS`
+   names. An alert keeps its evidence, some of the events behind it, and its severity together with
    the formula:
    `clamp(floor(base + 0.5 * (asset_criticality - 3) + 2 * (signal_strength - 0.5) + 0.5), 1, 5)`.
-   A key made of the rule, the address and the time slot, and for beaconing the destination too, makes the
-   same finding the same alert. When a later sweep finds more under that key, the alert grows and its case
-   becomes as severe. [`docs/detection-rules.md`](docs/detection-rules.md) specifies the rules.
-3. **Correlation.** An alert joins an open case about the same address if it began within an hour of the
-   case's last activity and the case stays within 24 hours; otherwise it opens a new one. A case is as
+   A key made of the rule, the address and the time slot makes the same finding the same alert. For beaconing
+   the destination is part of it, and for malware its kind. When a later sweep finds more under that key, the
+   alert grows and its case becomes as severe. One window of one rule raises 200 alerts at most, so that a flood of
+   forged packets does not bury the machine that is in trouble ([ADR-051](docs/adr/ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md)).
+   [`docs/detection-rules.md`](docs/detection-rules.md) specifies the rules.
+3. **Correlation.** An alert joins an open case about the same address if no more than an hour lies between
+   the two and the case stays within 24 hours; otherwise it opens a new one. A case is as
    severe as its worst alert, and one step more when three different rules agree. A closed case never
-   takes in a new alert.
+   takes in a new alert. An alert about a service that somebody called expected is kept, and opens no case.
+   Every run looks back a week for alerts without a case, so none is lost when the worker is stopped at a bad moment.
 4. **Analyst.** The workflow is data in `domain/incidents.py`: `new`, `triaging`, `investigating`,
    `contained_recommended`, and three ways to close. The API refuses a move the workflow does not list, and
-   two people who move one case at the same moment cannot both win. Every alert that joins a case, every
-   move, every note and every brief is a line in its timeline.
+   two people who move one case at the same moment cannot both win. Whoever closes one as benign can say that
+   the service behind it is expected ([ADR-048](docs/adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)).
+   Every alert that joins a case, every move, every note and every brief is a line in its timeline.
 
 ### An upload, step by step
 
@@ -175,7 +180,9 @@ sequenceDiagram
 
 On a live network the sensor's side is `tools/send_events.py`. It reads the log that Suricata is writing and hands
 over what is new once a minute. It moves on only after a `202`, and writes down how far it got, so neither a restart
-nor a rotated log costs a line ([guide](docs/live-sensor.md)).
+nor a rotated log costs a line ([guide](docs/live-sensor.md)). Every ten minutes it also reports how many packets the
+sensor heard and lost and how many signatures it knows. The queue of cases says so when a sensor goes quiet, hears
+nothing, loses packets or sends what cannot be used ([ADR-050](docs/adr/ADR-050-a-sensor-says-how-it-is-doing.md)).
 
 After the `202` the file in the spool is the only copy, so it stays there until the whole sequence is done, or
 until its own lines turn out to be at fault. An upload whose job was lost, or whose import lost the database, is
@@ -297,7 +304,7 @@ fails has only been simulated ([integration](docs/perplexity-integration.md)).
 
 `GET /api/v1/incidents/{id}/report.md`, the dashboard's download button and `make export` render the same
 Markdown. The renderer is a pure function of what is stored, sorts everything by a unique key and prints no
-clock, so one state of a case always gives the same bytes to everybody with the same permissions; a viewer's
+clock, so the same stored records give the same bytes to everybody with the same permissions; a viewer's
 copy leaves out the list of imports, which viewers may not read. Text that came from a log, an analyst or a
 model is escaped ([ADR-032](docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md)).
 
@@ -329,7 +336,8 @@ cases are easy to write and a measurement means something.
 
 **ADR-003: Two kinds of alert.** What Suricata's own signatures raise is an event like any other, and
 evidence. What an AegisNet rule finds is a row in `alerts`. Mixing them would make the evaluation
-meaningless.
+meaningless. D-006 keeps to that: it is a rule that reads those events, and decides which of them mean malware
+and which machine is meant ([ADR-046](docs/adr/ADR-046-a-signature-that-knows-malware-opens-a-case.md)).
 
 **ADR-004: Cases are grouped by address and time, not by a graph.** It can be explained in a sentence, it is
 cheap, and it is the same every time. An attack that moves from host to host makes one case for each.
@@ -350,12 +358,12 @@ what was given up:
 |---|---|
 | Reading logs | [013](docs/adr/ADR-013-event-hash-payload-and-event-type-triage.md) what identifies an event · [014](docs/adr/ADR-014-ingest-entrypoints-ports-and-worker-layer.md) the ways in and the worker · [022](docs/adr/ADR-022-event-time-and-dns-direction.md) when an event happened · [045](docs/adr/ADR-045-what-was-accepted-is-imported.md) what an accepted upload can count on |
 | Assets and events | [015](docs/adr/ADR-015-asset-inventory-and-event-reads.md) the inventory and bounded reads |
-| Detection | [017](docs/adr/ADR-017-detector-interface-and-labelled-fixtures.md) what a rule may see · [018](docs/adr/ADR-018-detection-sweep-alert-storage-and-failure-isolation.md) the sweep · [019](docs/adr/ADR-019-baselines-precomputed-and-address-keyed.md) baselines · [020](docs/adr/ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md) the schedule · [039](docs/adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) beaconing, rebuilt on real malware · [043](docs/adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) how the rules are judged · [044](docs/adr/ADR-044-an-alert-grows-with-what-it-describes.md) what a later sweep may add to an alert |
-| Cases | [023](docs/adr/ADR-023-correlation-and-incidents.md) what makes two alerts one case · [024](docs/adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md) the workflow · [025](docs/adr/ADR-025-the-scenario-is-data-and-correlation-is-scored-pairwise.md) how the grouping is scored · [032](docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md) the export |
+| Detection | [017](docs/adr/ADR-017-detector-interface-and-labelled-fixtures.md) what a rule may see · [018](docs/adr/ADR-018-detection-sweep-alert-storage-and-failure-isolation.md) the sweep · [019](docs/adr/ADR-019-baselines-precomputed-and-address-keyed.md) baselines · [020](docs/adr/ADR-020-schedule-post-ingest-sweep-and-evaluation-harness.md) the schedule · [039](docs/adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md) beaconing, rebuilt on real malware · [043](docs/adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md) how the rules are judged · [044](docs/adr/ADR-044-an-alert-grows-with-what-it-describes.md) what a later sweep may add to an alert · [046](docs/adr/ADR-046-a-signature-that-knows-malware-opens-a-case.md) known malware · [051](docs/adr/ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md) a flood of alerts |
+| Cases | [023](docs/adr/ADR-023-correlation-and-incidents.md) what makes two alerts one case · [024](docs/adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md) the workflow · [025](docs/adr/ADR-025-the-scenario-is-data-and-correlation-is-scored-pairwise.md) how the grouping is scored · [032](docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md) the export · [048](docs/adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md) services that are expected · [049](docs/adr/ADR-049-an-alert-says-what-the-addresses-are-called.md) what an address is called |
 | Sign-in and permissions | [016](docs/adr/ADR-016-authentication-rbac-audit-and-rate-limits.md) roles, audit and limits · [026](docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md) the dashboard holds the session · [040](docs/adr/ADR-040-a-second-step-the-database-cannot-give-away.md) the second step · [042](docs/adr/ADR-042-a-session-ends-where-it-is-stored.md) where a session ends |
 | The dashboard | [027](docs/adr/ADR-027-markdown-is-parsed-into-elements-never-into-html.md) Markdown without HTML · [028](docs/adr/ADR-028-a-browser-suite-for-what-the-other-tests-cannot-see.md) the browser suite |
-| Briefs | [029](docs/adr/ADR-029-nothing-leaves-that-was-not-named.md) what may leave · [030](docs/adr/ADR-030-the-model-is-a-witness-not-an-authority.md) what a model may say · [031](docs/adr/ADR-031-a-brief-is-append-only-and-a-failure-is-a-brief.md) how it is stored · [041](docs/adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) how it is read |
-| Running it | [009](docs/adr/ADR-009-defer-suricata-lab.md) and [021](docs/adr/ADR-021-isolated-suricata-lab.md) the lab · [010](docs/adr/ADR-010-defer-scheduler.md) the scheduler · [011](docs/adr/ADR-011-bootstrap-env-secrets.md) secrets · [012](docs/adr/ADR-012-migrations-in-package-and-role-grants.md) migrations · [033](docs/adr/ADR-033-deletion-is-a-different-principal.md) deletion · [037](docs/adr/ADR-037-the-last-three-rows-are-about-the-deployment.md) read-only containers |
+| Briefs | [029](docs/adr/ADR-029-nothing-leaves-that-was-not-named.md) what may leave · [030](docs/adr/ADR-030-the-model-is-a-witness-not-an-authority.md) what a model may say · [031](docs/adr/ADR-031-a-brief-is-append-only-and-a-failure-is-a-brief.md) how it is stored · [041](docs/adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) how it is read · [047](docs/adr/ADR-047-the-sample-brief-stands-on-sample-data-only.md) where the sample stands |
+| Running it | [009](docs/adr/ADR-009-defer-suricata-lab.md) and [021](docs/adr/ADR-021-isolated-suricata-lab.md) the lab · [010](docs/adr/ADR-010-defer-scheduler.md) the scheduler · [011](docs/adr/ADR-011-bootstrap-env-secrets.md) secrets · [012](docs/adr/ADR-012-migrations-in-package-and-role-grants.md) migrations · [033](docs/adr/ADR-033-deletion-is-a-different-principal.md) deletion · [037](docs/adr/ADR-037-the-last-three-rows-are-about-the-deployment.md) read-only containers · [050](docs/adr/ADR-050-a-sensor-says-how-it-is-doing.md) how a sensor is doing |
 | Keeping the claims true | [034](docs/adr/ADR-034-the-threat-model-is-checked-by-the-suite.md) the threat model is checked by the suite · [035](docs/adr/ADR-035-three-limits-the-model-claimed-and-the-code-did-not-have.md) and [036](docs/adr/ADR-036-two-bounds-that-live-inside-the-application.md) what that found · [038](docs/adr/ADR-038-the-security-tab-said-two-things-and-both-were-wrong.md) reading the scanners |
 
 ## 6. How it is deployed
@@ -393,8 +401,9 @@ because the second step of signing in is derived from the `SECRET_KEY` in it.
 `lab` profile, on a network of its own that has no way out. `docker compose up` never starts it, and it is
 the only place where a capability is added back: `NET_RAW`, on the sensor alone, because nothing can open a
 packet socket without it ([runbook](infra/lab/README.md)). A sensor for a real network belongs to neither stack.
-It is Suricata's own package on a machine that can hear the network, and `infra/sensor/` has the services and
-signatures that go with it.
+It is Suricata's own package on a machine that can hear the network. `infra/sensor/` has what goes with it: the
+services that send its records, a timer that fetches the signatures of the day from Emerging Threats, and the
+signatures for failed logins.
 
 ## 7. When a part fails
 
@@ -417,6 +426,7 @@ And inside a running system:
 |---|---|
 | Lines that cannot be read | Each is stored as refused with a reason, and the rest of the file is imported |
 | A disk is full, PostgreSQL's or the one that uploads wait on | Reading goes on. Whatever has to be stored there is refused with a `503`, and the log says `database_disk_full` or `upload_disk_full`. An upload that was accepted before keeps its file, and is imported about an hour after there is room again at the latest |
+| A sensor goes quiet, hears nothing, loses packets, has no signatures, or its token ends | The dashboard says so above the queue, and what to do about it. The records wait on the sensor |
 | A rule raises an error | That rule's run is stored as failed with the error, and the other rules go on |
 | An interval holds more than 200,000 events | It is swept in shorter ones, down to an hour. An hour that still holds more is skipped by every rule and the run says why, because half an answer would look like a whole one |
 | Perplexity does not answer, refuses, or answers badly | Up to two more tries where another can help, then a failed brief with the reason. The case is not touched |
@@ -444,8 +454,10 @@ And inside a running system:
 **A new rule** is a module in `backend/src/aegisnet/domain/detectors/` with a `spec` and a `run`, an entry in
 `registry.py`, labelled cases in `tools/gen_labelled_fixtures.py`, and a section in
 [`docs/detection-rules.md`](docs/detection-rules.md). `make gen-fixtures` renders the cases. Commit them, and
-`make eval` scores the rule. The sweep, the grouping, the API and the dashboard need no change. What a brief
-may be told of its evidence is decided one field at a time, in `domain/redaction/packet.py`.
+`make eval` scores the rule. The sweep, the grouping and the API need no change. Two places need its words, and a
+test asks for each: the title of a case in `domain/incidents.py`, and the sentence that says what the rule found in
+the dashboard's `src/lib/evidence.ts`. What a brief may be told of its evidence is decided one field at a time, in
+`domain/redaction/packet.py`.
 
 **A new log format** is a reader that turns one line into a `NormalizedEvent` or a `Reject`, a line in
 `services/ingest_service.py` that picks it, a new `SourceType` with its migration, and a way in for it in

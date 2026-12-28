@@ -10,7 +10,7 @@ system. In the event data every address is from an RFC 1918 or RFC 5737 range, a
 | `lab/` | yes | One sanitised capture of **real** Suricata output from the isolated lab (`infra/lab/`, ADR-021), produced by `tools/sanitize_eve.py`, with a manifest |
 | `assets/` | yes | Asset inventory seed files (`make seed`, `python -m aegisnet.cli seed-assets NAME`); upserted by hostname, confined to this directory like a dataset |
 | `scenarios/` | yes | The multi-stage correlation scenario and its manifest, which carries the ground truth `make eval` scores against. The generator itself is `tools/gen_demo_scenario.py` (`make gen-scenario`). Beside it, `multi-stage-conn.ndjson`: one Zeek connection that matches the scenario's upload, written by hand |
-| `briefs/` | yes | The offline investigation brief served when the feature is off or unconfigured, so a checkout with no key still sees it work (ADR-031) |
+| `briefs/` | yes | The sample brief. The cases of the demonstration get it while briefs are off, so a checkout with no key still shows how one looks (ADR-031, ADR-047) |
 | `external/` | **no** (gitignored) | Public datasets an operator fetches themselves, under their own licence terms |
 
 ## How a file gets imported

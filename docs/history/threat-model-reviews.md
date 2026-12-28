@@ -233,3 +233,10 @@ review and nowhere else. The current answer is §6 of the threat model, which th
 - **2026-12-28, how a sensor is doing** (ADR-050). A sensor may report on itself and on no other, which is all that its
   role gained (T-1.11). Everybody who may read the queue may read the reports. A sensor that lies about itself is
   believed (R-6). A token can be renewed under its name, on the command line only, and the old one ends at that moment.
+- **2026-12-28, the code read by somebody who had not written it.** **T-1.13** and **T-1.14** are new, and both are about
+  packets with forged senders. A burst of them kept every machine without a case for the rest of the day, and one forged
+  question in each direction excused two machines that both had malware. The first is bounded now, and the queue says what
+  was left out (ADR-051). Of the second, what somebody inside the network can still do is written down (R-6). A case that
+  had grown since its page was opened could be closed with what nobody had read, and the closure is held to the page now
+  (T-2.3). The daily job on the sensor may write to one directory more, the one with Suricata's configuration, because the
+  sensor did not listen to the network's own public addresses (T-1.12).

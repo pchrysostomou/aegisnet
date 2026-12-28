@@ -43,6 +43,7 @@ from aegisnet.domain.ports import (
     NewTimelineEntry,
 )
 from aegisnet.services.correlation_service import CorrelationService
+from aegisnet.services.incident_service import IncidentService, StatusRefusedError
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from aegisnet.workers import actors
 from tests.conftest import make_settings
@@ -660,13 +661,51 @@ async def test_whoever_closes_a_case_has_judged_the_signatures_that_had_matched_
     assert second.id != first.id
     assert await found(trial, trojan) == await found(trojan) == await found(trial) == 0
 
+    # Whatever part of them the next hours hold, and in whatever order.
+    assert await found(*others[:2]) == 1
+    await close_the_open_case()
+    for some in ((trial, trojan), (trojan, others[0]), (others[1], trial), (trojan,)):
+        assert await found(*some) == 0, "each of them was judged in one of the three cases"
     # Evidence has room for the numbers of ten. The samples know the others.
     assert await found(*others[:10], trojan) == 1
     await close_the_open_case()
     assert await found(*others[:10], trojan) == 0
     assert await found(*others, trojan) == 1
     keys = [alert.dedup_key for alert in await _stored(sessions)]
-    assert sorted(key.count(":after=") for key in keys) == [0, 1, 2, 3]
+    assert sorted(key.count(":after=") for key in keys) == [0, 1, 2, 3, 4]
+
+
+async def test_a_trojan_that_joins_the_alert_behind_the_page_is_not_judged_with_it(
+    sessions,
+) -> None:  # type: ignore[no-untyped-def]
+    """It is the same alert, and so the same number of them. Closing the case would have kept the
+    trojan quiet until midnight (ADR-046)."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    cases = IncidentService(incidents, clock=lambda: NOW)
+    trial, trojan = [
+        await _event(sessions, _matched(m, n)) for m, n in enumerate((9200008, 2024216))
+    ]
+
+    async def found(*matches: UUID) -> int:
+        numbers = {trial: 9200008, trojan: 2024216}
+        evidence = {"signature_ids": sorted(numbers[match] for match in matches)}
+        samples = tuple((match, SampleRole.sample) for match in matches)
+        seen = replace(_alert("D-002", 0), evidence=evidence, samples=samples)
+        return await alerts.create_many([replace(seen, event_count=len(matches))], NOW)
+
+    assert await found(trial) == 1
+    await CorrelationService(incidents, alerts).correlate(T0, T0 + timedelta(hours=1))
+    [case] = await _cases(sessions)
+    page = await cases.get(case.id)
+    assert await found(trial, trojan) == 0, "the alert that is there grows"
+
+    with pytest.raises(StatusRefusedError, match="look at it again"):
+        await cases.change_status(case.id, IncidentStatus.closed_benign, revision=page.revision)
+
+    now = await cases.get(case.id)
+    assert (page.revision, now.revision) == (2, 3)
+    await cases.change_status(case.id, IncidentStatus.closed_benign, revision=now.revision)
+    assert await found(trial, trojan) == 0
 
 
 async def test_what_was_judged_stays_judged_when_its_records_are_gone(

@@ -49,7 +49,7 @@ the `X-Correlation-ID` header of the response.
 | `403` | `forbidden` |
 | `404` | `not_found` |
 | `408` | `request_timeout`: the body did not arrive in time |
-| `409` | `conflict`, `network_overlap`, `dataset_unavailable` |
+| `409` | `conflict`, `network_overlap`, `case_has_grown`, `dataset_unavailable` |
 | `413` | `payload_too_large` |
 | `422` | `validation_failed`, `reauthentication_failed` |
 | `429` | `rate_limited`, with `Retry-After` |

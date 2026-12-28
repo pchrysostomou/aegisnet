@@ -188,6 +188,8 @@ export const incidentDetail = incident.extend({
   alerts: z.array(alert),
   timeline: z.array(timelineEntry),
   timeline_truncated: z.boolean(),
+  /** Grows with everything that joins the case. Whoever closes it hands back what they saw. */
+  revision: z.number().int().nonnegative(),
   allowed_transitions: z.array(incidentStatus),
   /** Where a brief would come from if somebody asked now; null when nobody can be asked. */
   brief_offer: briefSource.nullable(),

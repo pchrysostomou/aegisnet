@@ -12,7 +12,9 @@ Two properties are the point:
   analyst who tries something the workflow forbids leaves a record of having tried.
 * **A status change is one write.** The status moves, the closure fields move with it and the
   timeline line is written in the same transaction, guarded by the status the caller believed
-  the case was in. Two analysts deciding at once is ordinary; both succeeding is not.
+  the case was in. Two analysts deciding at once is ordinary; both succeeding is not. A closure
+  is guarded by what they have seen as well: nobody judges an alert that joined the case while
+  they were reading.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Final
 from uuid import UUID
 
 from aegisnet.domain.enums import IncidentStatus, TimelineEntryType
@@ -28,6 +31,7 @@ from aegisnet.domain.incidents import (
     check_transition,
     clean_closure_reason,
     clean_note_body,
+    is_closed,
 )
 from aegisnet.domain.pagination import DEFAULT_LIMIT, check_limit
 from aegisnet.domain.ports import (
@@ -44,6 +48,9 @@ from aegisnet.domain.ports import (
 from aegisnet.logging import get_logger
 
 logger = get_logger(__name__)
+
+CASE_HAS_GROWN: Final = "case_has_grown"
+"""The one refusal that is over when the case has been read again."""
 
 
 class IncidentNotFoundError(LookupError):
@@ -124,12 +131,14 @@ class IncidentService:
         *,
         closure_reason: str | None = None,
         remember_services: bool = False,
+        revision: int | None = None,
         actor_user_id: UUID | None = None,
     ) -> StatusChange:
         """Move a case, or refuse and say why.
 
-        The refusal is a ``StatusRefusedError`` in all three cases: a move the table does not
-        allow, services to remember in a case that is about none, and a move whose starting point
+        The refusal is a ``StatusRefusedError`` in all four cases: a move the table does not
+        allow, a closure of a case that holds more than the ``revision`` that was looked at,
+        services to remember in a case that is about none, and a move whose starting point
         somebody else changed first. They are told apart by ``reason``, because "you cannot do
         that" and "you are looking at a stale case" need different things from the analyst.
         """
@@ -144,6 +153,15 @@ class IncidentService:
                 reason="illegal_transition",
                 message=str(error),
             ) from error
+
+        if is_closed(target) and revision is not None and revision != detail.revision:
+            raise StatusRefusedError(
+                current=current.status,
+                target=target,
+                reason=CASE_HAS_GROWN,
+                message="something has joined this case since you opened it: look at it again "
+                "before you close it",
+            )
 
         if remember_services and not detail.services:
             raise StatusRefusedError(
@@ -176,6 +194,7 @@ class IncidentService:
             ),
             now=now,
             remember_services=remember_services,
+            revision=revision,
         )
         if moved is None:
             raise StatusRefusedError(
@@ -234,6 +253,7 @@ class IncidentService:
 
 
 __all__ = [
+    "CASE_HAS_GROWN",
     "IncidentNotFoundError",
     "IncidentService",
     "StatusChange",

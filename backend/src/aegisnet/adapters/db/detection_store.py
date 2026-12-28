@@ -11,7 +11,7 @@ service that somebody knows is stored like any other, and nobody is told of it (
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from itertools import batched
@@ -267,6 +267,7 @@ async def _insert(
     """The new row's id, or ``None`` when an alert already stored covers this result."""
     service = service_of(alert.rule_id, alert.entity_value, alert.evidence)
     known = await known_id(session, service)
+    judged: list[UUID] = []
     key: str | None = alert.dedup_key
     while key is not None:
         statement = (
@@ -289,7 +290,7 @@ async def _insert(
         alert_id = (await session.execute(statement)).scalar_one_or_none()
         if alert_id is not None:
             return alert_id
-        key = await _seen_again(session, key, alert, known)
+        key = await _seen_again(session, key, alert, known, judged)
     return None
 
 
@@ -333,12 +334,12 @@ async def _grow(session: AsyncSession, alert_id: UUID, alert: NewAlert) -> None:
         await _sample_new_signatures(session, alert_id, [event_id for event_id, _ in alert.samples])
 
 
-def _of_new_signatures(alert_id: UUID, matches: Sequence[UUID]) -> ColumnElement[bool]:
-    """Which of these records are of a signature that the alert has no sample of."""
+def _of_new_signatures(alert_ids: Sequence[UUID], matches: Sequence[UUID]) -> ColumnElement[bool]:
+    """Which of these records are of a signature that none of the alerts has a sample of."""
     sampled = (
         select(Event.sig_signature_id)
         .join(AlertEvent, AlertEvent.event_id == Event.id)
-        .where(AlertEvent.alert_id == alert_id, Event.sig_signature_id.is_not(None))
+        .where(AlertEvent.alert_id.in_(alert_ids), Event.sig_signature_id.is_not(None))
     )
     return and_(Event.id.in_(matches), Event.sig_signature_id.not_in(sampled))
 
@@ -357,7 +358,7 @@ async def _sample_new_signatures(
     unnamed = (
         select(literal(alert_id), Event.id, literal(SampleRole.sample, SAMPLE_ROLE))
         .distinct(Event.sig_signature_id)
-        .where(_of_new_signatures(alert_id, matches))
+        .where(_of_new_signatures([alert_id], matches))
         .order_by(Event.sig_signature_id, Event.event_time, Event.id)
         .limit(room)
     )
@@ -369,27 +370,31 @@ async def _sample_new_signatures(
 
 
 async def _shows_a_new_signature(
-    session: AsyncSession, alert_id: UUID, evidence: Mapping[str, Any], again: NewAlert
+    session: AsyncSession, judged: Sequence[UUID], again: NewAlert
 ) -> bool:
-    """Whether a signature matched that the stored alert knows nothing of. Its evidence has the
-    numbers of ten at most, and its samples those of every other, for as long as the sensor's
-    records are kept."""
+    """Whether a signature matched that none of the judged alerts knows anything of. The evidence
+    of one has the numbers of ten at most, and its samples those of every other, for as long as the
+    sensor's records are kept."""
     if not again.evidence.get("signature_ids"):
         return False
-    new = _of_new_signatures(alert_id, [event_id for event_id, _ in again.samples])
-    numbered = evidence.get("signature_ids", [])
+    evidence = await session.execute(select(Alert.evidence).where(Alert.id.in_(judged)))
+    numbered = {number for each in evidence.scalars() for number in each.get("signature_ids", [])}
+    new = _of_new_signatures(judged, [event_id for event_id, _ in again.samples])
     found = select(Event.id).where(new, Event.sig_signature_id.not_in(numbered)).limit(1)
     return (await session.execute(found)).scalar_one_or_none() is not None
 
 
 async def _seen_again(
-    session: AsyncSession, key: str, alert: NewAlert, known: UUID | None
+    session: AsyncSession, key: str, alert: NewAlert, known: UUID | None, judged: list[UUID]
 ) -> str | None:
     """An alert under ``key`` is stored already. While its case is open, or it has none yet,
     the activity goes on and the stored alert grows with it. Once the case is closed, the answer
     is the key that raises it again, if there is news: activity after somebody had confirmed the
     threat, or a signature that had not matched when the case was judged. Everything else in a
-    case that was closed as a false positive or as benign has been judged and stays quiet."""
+    case that was closed as a false positive or as benign has been judged and stays quiet.
+
+    An alert that was raised again has an alert before it. ``judged`` collects them on the way, so
+    that what the first case has judged is no news to the second."""
     # A statement reads the case as it was when the statement began. So whoever has the alert is
     # waited for first: another sweep, or an analyst who is closing its case.
     await hold_alerts(session, Alert.dedup_key == key)
@@ -398,9 +403,7 @@ async def _seen_again(
         return news
     stored = (
         await session.execute(
-            select(
-                Alert.id, Alert.evidence, Incident.case_number, Incident.status, Incident.closed_at
-            )
+            select(Alert.id, Incident.case_number, Incident.status, Incident.closed_at)
             .outerjoin(IncidentAlert, IncidentAlert.alert_id == Alert.id)
             .outerjoin(Incident, Incident.id == IncidentAlert.incident_id)
             .where(Alert.dedup_key == key)
@@ -409,9 +412,10 @@ async def _seen_again(
     if stored.closed_at is None:
         await _grow(session, stored.id, alert)
         return None
+    judged.append(stored.id)
     confirmed = stored.status is IncidentStatus.closed_true_positive
     if (confirmed and stored.closed_at < alert.last_seen) or await _shows_a_new_signature(
-        session, stored.id, stored.evidence, alert
+        session, judged, alert
     ):
         return f"{key}:after={stored.case_number}"
     return None

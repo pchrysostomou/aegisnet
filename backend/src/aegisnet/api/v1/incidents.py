@@ -151,6 +151,7 @@ async def change_status(
             body.status,
             closure_reason=body.closure_reason,
             remember_services=body.remember_services,
+            revision=body.revision,
             actor_user_id=_actor(principal),
         )
     except StatusRefusedError as refusal:

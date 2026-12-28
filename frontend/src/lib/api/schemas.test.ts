@@ -52,6 +52,7 @@ describe("the incident contract", () => {
       alerts: [],
       timeline: [],
       timeline_truncated: false,
+      revision: 3,
       allowed_transitions: ["triaging", "investigating"],
       brief_offer: null,
       services: [

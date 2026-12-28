@@ -874,6 +874,9 @@ class IncidentDetailOut(IncidentOut):
     alerts: list[AlertOut]
     timeline: list[TimelineEntryOut]
     timeline_truncated: bool
+    revision: int
+    """Grows when an alert joins the case or another signature matches. A closure that hands it
+    back judges what this answer shows, and is refused when the case holds more by then."""
     allowed_transitions: list[IncidentStatus]
     """Where this case may go next, read from the same table the server enforces. It crosses
     the wire so a client never has to keep its own copy of the workflow and drift from it."""
@@ -905,6 +908,7 @@ class IncidentDetailOut(IncidentOut):
             alerts=[AlertOut.from_record(a) for a in detail.alerts],
             timeline=[TimelineEntryOut.from_record(e) for e in detail.timeline],
             timeline_truncated=detail.timeline_truncated,
+            revision=detail.revision,
             allowed_transitions=sorted(allowed_from(detail.incident.status)),
         )
 
@@ -1029,6 +1033,8 @@ class StatusChangeRequest(Inbound):
     closure_reason: str | None = Field(default=None, max_length=MAX_CLOSURE_REASON_CHARS)
     remember_services: bool = False
     """Open no case again for the regular connections that this one is about (ADR-048)."""
+    revision: int | None = Field(default=None, ge=0)
+    """The ``revision`` of the case that was looked at. Only a closure asks for it."""
 
     @model_validator(mode="after")
     def reason_belongs_to_a_closure(self) -> StatusChangeRequest:
@@ -1044,6 +1050,8 @@ class StatusChangeRequest(Inbound):
         # "it is what it should be" says something about the service.
         if self.remember_services and self.status is not IncidentStatus.closed_benign:
             raise ValueError("remember_services is only for closed_benign")
+        if self.remember_services and self.revision is None:
+            raise ValueError("remember_services needs the revision of the case that was looked at")
         return self
 
 

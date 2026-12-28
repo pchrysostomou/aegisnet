@@ -134,19 +134,54 @@ async def test_a_second_analyst_working_from_a_stale_read_loses_the_race() -> No
     assert store.rows[incident_id].status is IncidentStatus.investigating
 
 
+async def test_a_closure_judges_what_was_on_the_page_and_nothing_else() -> None:
+    """Somebody opens a case, reads it over a coffee and closes it. What joined it in the meantime
+    would be closed with it, and nobody has ever looked at that."""
+    service, store, incident_id = await service_with_case(alerts=2)
+    seen = (await service.get(incident_id)).revision
+    store.alerts[uuid4()] = incident_id
+
+    for target in (IncidentStatus.closed_benign, IncidentStatus.closed_true_positive):
+        with pytest.raises(StatusRefusedError, match="look at it again") as refusal:
+            await service.change_status(incident_id, target, revision=seen)
+        assert refusal.value.reason == "case_has_grown"
+    assert store.rows[incident_id].status is IncidentStatus.new
+
+    # To begin the work on a case judges nothing, so an old view of it is good enough for that.
+    await service.change_status(incident_id, IncidentStatus.triaging, revision=seen)
+    seen = (await service.get(incident_id)).revision
+    closed = await service.change_status(incident_id, IncidentStatus.closed_benign, revision=seen)
+    assert closed.incident.status is IncidentStatus.closed_benign
+
+
+async def test_what_joins_at_the_very_moment_of_the_closure_is_not_judged_either() -> None:
+    service, store, incident_id = await service_with_case()
+    seen = await service.get(incident_id)
+    store.alerts[uuid4()] = incident_id
+    slow = IncidentService(_StaleStore(store, believed=IncidentStatus.new, revision=seen.revision))
+    with pytest.raises(StatusRefusedError) as refusal:
+        await slow.change_status(incident_id, IncidentStatus.closed_benign, revision=seen.revision)
+    assert refusal.value.reason == "status_changed_concurrently"
+    assert store.rows[incident_id].status is IncidentStatus.new
+
+
 class _StaleStore:
     """A store whose reads are one step behind its writes, which is what a race looks like
     from inside a request that read before somebody else committed."""
 
-    def __init__(self, real: FakeIncidentStore, *, believed: IncidentStatus) -> None:
+    def __init__(
+        self, real: FakeIncidentStore, *, believed: IncidentStatus, revision: int = 1
+    ) -> None:
         self._real = real
         self._believed = believed
+        self._revision = revision
 
     async def get(self, incident_id, *, timeline_limit=DETAIL_TIMELINE_LIMIT):  # type: ignore[no-untyped-def]
         detail = await self._real.get(incident_id, timeline_limit=timeline_limit)
         if detail is None:
             return None
-        return replace(detail, incident=replace(detail.incident, status=self._believed))
+        believed = replace(detail.incident, status=self._believed)
+        return replace(detail, incident=believed, revision=self._revision)
 
     def __getattr__(self, name: str) -> object:
         return getattr(self._real, name)

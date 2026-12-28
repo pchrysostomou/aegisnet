@@ -136,6 +136,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
         <StatusControl
           key={incident.status}
           id={incident.id}
+          revision={incident.revision}
           allowed={incident.allowed_transitions}
           services={incident.services}
         />

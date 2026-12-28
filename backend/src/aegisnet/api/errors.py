@@ -63,7 +63,11 @@ from aegisnet.logging import correlation_id_var, get_logger
 from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefsOffError
 from aegisnet.services.detection_service import AlertNotFoundError, SweepError
 from aegisnet.services.event_read_service import EventNotFoundError, EventQueryError
-from aegisnet.services.incident_service import IncidentNotFoundError
+from aegisnet.services.incident_service import (
+    CASE_HAS_GROWN,
+    IncidentNotFoundError,
+    StatusRefusedError,
+)
 from aegisnet.services.ingest_service import BatchNotFoundError, IngestLimitExceededError
 from aegisnet.services.known_services import KnownServiceNotFoundError
 from aegisnet.services.report_service import ReportIncidentNotFoundError
@@ -357,7 +361,11 @@ async def not_found_handler(request: Request, exc: Exception) -> JSONResponse:
 
 
 async def conflict_handler(request: Request, exc: Exception) -> JSONResponse:
-    code = "network_overlap" if isinstance(exc, NetworkOverlapError) else "conflict"
+    code = "conflict"
+    if isinstance(exc, NetworkOverlapError):
+        code = "network_overlap"
+    elif isinstance(exc, StatusRefusedError) and exc.reason == CASE_HAS_GROWN:
+        code = CASE_HAS_GROWN
     return _respond(status.HTTP_409_CONFLICT, code, str(exc))
 
 

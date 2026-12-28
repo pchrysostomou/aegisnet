@@ -14,10 +14,12 @@ import { useCaseForm } from "./use-case-form";
  * that will one day disagree with the server about what a case may do (ADR-024). */
 export function StatusControl({
   id,
+  revision,
   allowed,
   services,
 }: {
   id: string;
+  revision: number;
   allowed: readonly IncidentStatus[];
   services: readonly CaseService[];
 }) {
@@ -42,6 +44,7 @@ export function StatusControl({
         </p>
       ) : null}
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="revision" value={revision} />
       <div className="field">
         <label htmlFor="status">New status</label>
         <select
@@ -77,7 +80,10 @@ export function StatusControl({
           />
         </div>
       ) : null}
-      {target === "closed_benign" ? <RememberServices services={services} /> : null}
+      {/* The key takes the tick out again when the list beside it has changed. */}
+      {target === "closed_benign" ? (
+        <RememberServices key={revision} services={services} />
+      ) : null}
       <button type="submit" disabled={pending || target === ""}>
         {pending ? "Moving…" : "Move"}
       </button>

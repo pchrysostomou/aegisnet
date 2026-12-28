@@ -1056,12 +1056,15 @@ class FakeIncidentStore:
         entry: NewTimelineEntry,
         now: datetime,
         remember_services: bool = False,
+        revision: int | None = None,
     ) -> StatusMoved | None:
         current = self.rows.get(incident_id)
         # The compare half of the compare-and-set: a caller working from a stale read loses.
         if current is None or current.status is not expected:
             return None
         closing = is_closed(target)
+        if closing and revision is not None and revision != self._revision(incident_id):
+            return None
         updated = replace(
             current,
             status=target,
@@ -1208,7 +1211,12 @@ class FakeIncidentStore:
             timeline=tuple(ordered[-timeline_limit:]),
             alerts=records,
             timeline_truncated=len(ordered) > timeline_limit,
+            revision=self._revision(row.id),
         )
+
+    def _revision(self, incident_id: UUID) -> int:
+        """The alerts alone: there is no record of a sensor here that a signature could be on."""
+        return list(self.alerts.values()).count(incident_id)
 
     def _members(self, incident_id: UUID) -> tuple[AlertRecord, ...]:
         if self._alert_store is None:

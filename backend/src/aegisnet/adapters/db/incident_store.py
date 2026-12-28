@@ -331,19 +331,43 @@ class SqlIncidentStore:
         return len(changed)
 
     async def _settle(
-        self, session: AsyncSession, incident_id: UUID, expected: IncidentStatus, now: datetime
-    ) -> None:
+        self,
+        session: AsyncSession,
+        incident_id: UUID,
+        expected: IncidentStatus,
+        revision: int | None,
+        now: datetime,
+    ) -> bool:
         """What a case that is about to be closed gets judged for. A sweep that is writing to one
         of its alerts is waited for, and the case takes over what it wrote, because nobody comes
         back to a closed case. A sweep that begins later finds the case closed (ADR-044).
 
-        The case is locked before its alerts, as `extend` does it."""
+        False when somebody judges ``revision`` and the case holds more than that. The case is
+        locked before its alerts, as `extend` does it, so nothing joins it after that answer."""
         case = and_(Incident.id == incident_id, Incident.status == expected)
         await session.execute(select(Incident.id).where(case).with_for_update(key_share=True))
         members = select(IncidentAlert.alert_id).where(IncidentAlert.incident_id == incident_id)
         await hold_alerts(session, Alert.id.in_(members))
+        if revision is not None and await self._revision(session, incident_id) != revision:
+            return False
         # A moment earlier than the closure, so that the timeline tells it before.
         await self._follow(session, case, now=now - timedelta.resolution)
+        return True
+
+    async def _revision(self, session: AsyncSession, incident_id: UUID) -> int:
+        mine = IncidentAlert.incident_id == incident_id
+        signatures = (
+            select(IncidentAlert.alert_id, Event.sig_signature_id)
+            .join(AlertEvent, AlertEvent.alert_id == IncidentAlert.alert_id)
+            .join(Event, Event.id == AlertEvent.event_id)
+            .where(mine, Event.sig_signature_id.is_not(None))
+            .distinct()
+        )
+        alerts = select(func.count()).select_from(IncidentAlert).where(mine)
+        matched = select(func.count()).select_from(signatures.subquery())
+        both = select(alerts.scalar_subquery() + matched.scalar_subquery())
+        revision: int = (await session.execute(both)).scalar_one()
+        return revision
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:
         if not alert_ids:
@@ -362,11 +386,12 @@ class SqlIncidentStore:
         entry: NewTimelineEntry,
         now: datetime,
         remember_services: bool = False,
+        revision: int | None = None,
     ) -> StatusMoved | None:
         closing = is_closed(target)
         async with self._sessions() as session, session.begin():
-            if closing:
-                await self._settle(session, incident_id, expected, now)
+            if closing and not await self._settle(session, incident_id, expected, revision, now):
+                return None
             # The expected status is in the WHERE, not in a SELECT the caller made first: two
             # analysts deciding at the same moment is ordinary, and the loser has to be told.
             changed = (
@@ -576,6 +601,9 @@ class SqlIncidentStore:
     async def _detail(
         self, session: AsyncSession, row: Incident, timeline_limit: int
     ) -> IncidentDetail:
+        # Before the alerts are read. What joins in between is shown and not counted, and whoever
+        # closes the case then is asked to look again, rather than not told.
+        revision = await self._revision(session, row.id)
         alerts = (
             await session.execute(
                 select(Alert, DetectionRule.rule_id)
@@ -613,6 +641,7 @@ class SqlIncidentStore:
             timeline=tuple(_entry(entry) for entry in reversed(newest[:timeline_limit])),
             alerts=records,
             timeline_truncated=len(newest) > timeline_limit,
+            revision=revision,
         )
 
     async def _link(

@@ -31,7 +31,11 @@ from aegisnet.domain.ports import (
     Service,
 )
 from aegisnet.services.correlation_service import CorrelationService
-from aegisnet.services.incident_service import IncidentService
+from aegisnet.services.incident_service import (
+    IncidentService,
+    StatusChange,
+    StatusRefusedError,
+)
 from aegisnet.services.known_services import KnownServices
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
@@ -194,6 +198,37 @@ async def test_the_case_and_the_service_change_together(home: Installation) -> N
     change = await home.cases.change_status(closed.incident.id, IncidentStatus.investigating)
     assert change.taken_back == (SERVICE,)
     assert (await home.known.list()).items == ()
+
+
+async def test_nothing_is_made_known_that_was_not_on_the_page(home: Installation) -> None:
+    await home.hour(home.beacon())
+    [page] = await home.open_cases()
+    await home.hour(home.beacon(to="198.51.100.7:443"))
+    [now] = await home.open_cases()
+    assert (page.revision, now.revision) == (1, 2)
+
+    async def close(seen: IncidentDetail) -> StatusChange:
+        return await home.cases.change_status(
+            page.incident.id, BENIGN, remember_services=True, revision=seen.revision
+        )
+
+    with pytest.raises(StatusRefusedError, match="look at it again"):
+        await close(page)
+    # The same when the second one arrives between the question and the write.
+    late = await home.incidents.set_status(
+        page.incident.id,
+        expected=IncidentStatus.new,
+        target=BENIGN,
+        closure_reason=None,
+        entry=page.timeline[0],  # type: ignore[arg-type]
+        now=home.now,
+        remember_services=True,
+        revision=page.revision,
+    )
+    assert late is None and await home.open_cases() == [now], "and nothing was written"
+    assert (await home.known.list()).items == ()
+
+    assert len((await close(now)).remembered) == 2
 
 
 async def test_a_service_that_is_reported_again_is_told_with_the_next_sweep(

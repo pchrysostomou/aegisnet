@@ -23,6 +23,9 @@ nobody opens it any more. An alert that nobody reads finds nothing.
 2. **It is said where it is known, with the closure of the case.** "Closed (benign)" offers a box that writes out what
    will be hidden and is never ticked for anybody. The other two closures do not offer it: "false positive" is about
    the rule, and "true positive" is about an attack. The closure and the service are one transaction.
+   **Whoever closes a case judges what the page showed.** When an alert has joined the case since then, or another
+   signature has matched, nothing is closed and nothing becomes known. The page shows what is new beside the words that were
+   typed, and the box is empty again.
 3. **The rule goes on, and its alert is kept.** It is stored as `suppressed`, together with the service that it is quiet
    for, and opens no case. The database takes no suppressed alert without that reason. The list of known services
    says when each one was last at work and leads to that alert.

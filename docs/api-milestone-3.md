@@ -43,7 +43,8 @@ page size ≤ 200. Filters: `status`, `open` (`true` hides closed cases), `sever
 
 **`GET /api/v1/incidents/{id}`** — `incidents.read` · the case, plus `alerts` (the linked
 alerts in full, oldest first, in the shape `GET /alerts` returns), `timeline` (the newest 200
-entries, in the order they happened), `timeline_truncated`, `allowed_transitions`, `brief_offer`: where
+entries, in the order they happened), `timeline_truncated`, `allowed_transitions`, `revision`: a number that grows when
+an alert joins the case or another signature matches, `brief_offer`: where
 [a brief](api-milestone-5.md) would come from if somebody asked now, or null, `names` and `signatures`: what the
 addresses of its alerts are called and what the signatures behind them recognise, as in
 [`GET /alerts/{id}`](api-milestone-2.md#alerts-read-only), and `services`: the regular connections that the case is
@@ -65,8 +66,13 @@ oldest first, keyset-paginated. This is how a case longer than the detail's 200 
 **`POST /api/v1/incidents/{id}/status`** — `incidents.write` · body
 `{ "status": "triaging" }`, or `{ "status": "closed_benign", "closure_reason": "known backup job" }`
 (≤ 500 characters, and only on a closing status — otherwise `422`). Answers `200` with the same
-body as the detail route. `"remember_services": true` makes every service of the case a [known one](#known-services).
-It is only for `closed_benign`, and answers `409` when the case is about none.
+body as the detail route.
+
+- **`"revision"`** is the one that came with the case. With it a closure judges what you have read: when something has
+  joined the case since, the answer is `409 case_has_grown`, nothing is written, and the case has to be read again.
+  Without it a closure judges whatever the case holds by then. The other moves close nothing and do not look at it.
+- **`"remember_services": true`** makes every service of the case a [known one](#known-services). It is only for
+  `closed_benign`, needs the `revision`, and answers `409` when the case is about none.
 
 Writes an `incident_timeline` entry of type `status_change` carrying `from`, `to` and, when
 closing, the reason; and an audit entry `incident.status_changed`. A move the workflow forbids —
@@ -98,7 +104,7 @@ keyset-paginated, bodies in full.
 | Action | Result | Written when |
 | --- | --- | --- |
 | `incident.status_changed` | `success` | a case moved; detail carries `case_number`, `from`, `to`, `closure_reason_chars` |
-| `incident.status_change_refused` | `denied` | a move was refused; detail carries `from`, `to`, `reason` (`illegal_transition` or `status_changed_concurrently`) |
+| `incident.status_change_refused` | `denied` | a move was refused; detail carries `from`, `to`, `reason` (`illegal_transition`, `status_changed_concurrently`, `case_has_grown` or `nothing_to_remember`) |
 | `incident.note_added` | `success` | a note was written; detail carries `note_id` and `length`, never the text |
 | `rbac.denied` | `denied` | a viewer tried one of the two write routes |
 

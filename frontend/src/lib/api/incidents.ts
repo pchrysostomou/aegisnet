@@ -100,7 +100,7 @@ export async function listTimeline(
 export async function changeStatus(
   id: string,
   status: IncidentStatus,
-  closing: { reason?: string; rememberServices?: boolean } = {},
+  closing: { reason?: string; rememberServices?: boolean; revision?: number } = {},
 ): Promise<IncidentDetail> {
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/status`, {
     schema: incidentDetail,
@@ -110,6 +110,7 @@ export async function changeStatus(
       status,
       ...(closing.reason ? { closure_reason: closing.reason } : {}),
       ...(closing.rememberServices ? { remember_services: true } : {}),
+      ...(closing.revision === undefined ? {} : { revision: closing.revision }),
     },
   });
   return data;

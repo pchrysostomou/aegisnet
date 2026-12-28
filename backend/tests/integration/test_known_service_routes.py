@@ -60,7 +60,11 @@ async def case(wiring: FakeWiring) -> UUID:
 
 
 def move(client: TestClient, case: UUID, headers: dict[str, str], body: dict[str, Any]) -> Any:
-    return client.post(f"{INCIDENTS}/{case}/status", json=body, headers=headers)
+    """Read the case, and then move it, as the page does."""
+    seen = client.get(f"{INCIDENTS}/{case}", headers=headers).json()["revision"]
+    return client.post(
+        f"{INCIDENTS}/{case}/status", json={"revision": seen, **body}, headers=headers
+    )
 
 
 async def test_a_case_closed_as_known_does_not_come_back_the_next_day(
@@ -181,6 +185,25 @@ def test_only_what_is_benign_can_be_known(
     refused = move(client, case, analyst_headers, body)
     assert refused.status_code == 422, refused.text
     assert client.get(KNOWN, headers=analyst_headers).json()["items"] == []
+
+
+async def test_a_service_that_joined_after_the_case_was_read_is_not_made_known(
+    client: TestClient, wiring: FakeWiring, analyst_headers: dict[str, str], case: UUID
+) -> None:
+    """The page writes out what will be hidden. A second service that joins the case behind it is
+    not on that list, and "expected from now on" would have hidden it all the same (T-2.9)."""
+    seen = client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json()["revision"]
+    await sweep(wiring, beacon(to="198.51.100.7:443"))
+
+    refused = move(client, case, analyst_headers, BENIGN | {"revision": seen})
+
+    assert refused.status_code == 409, refused.text
+    assert client.get(KNOWN, headers=analyst_headers).json()["items"] == []
+    blind = client.post(f"{INCIDENTS}/{case}/status", json=BENIGN, headers=analyst_headers)
+    assert blind.status_code == 422, "whoever has not looked cannot say what to expect"
+    assert move(client, case, analyst_headers, BENIGN).status_code == 200
+    known = client.get(KNOWN, headers=analyst_headers).json()["items"]
+    assert sorted(item["network"] for item in known) == ["198.51.100.0/24", "203.0.113.0/24"]
 
 
 async def test_a_case_about_no_connection_has_none_to_know(

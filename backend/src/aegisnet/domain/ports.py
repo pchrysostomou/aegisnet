@@ -711,6 +711,9 @@ class IncidentDetail:
     case has more of a story than the detail carries, and the timeline endpoint has the rest."""
     services: tuple[CaseService, ...] = ()
     """The regular connections that this case is about, which its closure can make known."""
+    revision: int = 0
+    """How much there is to judge: its alerts, and the signatures that each of them has a match
+    of. Neither ever leaves a case, so the same number means that nothing has joined it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -807,6 +810,7 @@ class IncidentStore(Protocol):
         entry: NewTimelineEntry,
         now: datetime,
         remember_services: bool = False,
+        revision: int | None = None,
     ) -> StatusMoved | None:
         """Move a case from ``expected`` to ``target`` and write ``entry`` in the same
         transaction, or return ``None`` because the case was no longer in ``expected``.
@@ -814,6 +818,9 @@ class IncidentStore(Protocol):
         The expected status is part of the write rather than something the caller checked
         first: two analysts deciding at the same moment is the ordinary case in a shift
         handover, and the one who loses must be told, not silently overwritten (T-2.3).
+
+        A closure judges the case. With a ``revision`` it is refused in the same way when the
+        case holds more by now than whoever closes it has seen.
 
         ``remember_services`` makes every regular connection of the case known as it closes.
         A case that is opened again takes back what it had made known (ADR-048).

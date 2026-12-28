@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aegisnet.domain.enums import AlertStatus, AuditResult, EntityType, TimelineEntryType
+from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import AlertRecord, NewIncident, NewTimelineEntry
 from tests.fakes import FakeWiring
 
@@ -228,6 +229,31 @@ def test_an_illegal_transition_is_409_and_is_audited_as_denied(
         e.entry_type is not TimelineEntryType.status_change
         for e in wiring.incident_store.timeline[case]
     )
+
+
+async def test_a_closure_of_a_case_that_has_grown_is_409_and_is_audited_as_denied(
+    client: TestClient, wiring: FakeWiring, analyst_headers: dict[str, str], case: UUID
+) -> None:
+    seen = client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json()["revision"]
+    current = wiring.incident_store.rows[case]
+    window = Window(current.window_start, current.window_end)
+    await wiring.incident_store.extend(case, [uuid4()], [], window=window, now=wiring.clock.now)
+    body = {"status": "closed_benign", "revision": seen}
+
+    refused = client.post(f"{INCIDENTS}/{case}/status", json=body, headers=analyst_headers)
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "case_has_grown"
+    assert "look at it again" in refused.json()["error"]["message"]
+    [denied] = [
+        e for e in wiring.audit_store.entries if e.action == "incident.status_change_refused"
+    ]
+    assert denied.detail == {"from": "new", "to": "closed_benign", "reason": "case_has_grown"}
+    now = client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json()
+    assert (now["status"], now["revision"]) == ("new", seen + 1)
+    body["revision"] = now["revision"]
+    closed = client.post(f"{INCIDENTS}/{case}/status", json=body, headers=analyst_headers)
+    assert closed.status_code == 200, closed.text
 
 
 def test_repeating_a_status_a_case_already_holds_is_refused_rather_than_ignored(

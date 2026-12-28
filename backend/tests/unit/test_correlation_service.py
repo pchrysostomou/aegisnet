@@ -406,7 +406,7 @@ async def test_a_case_closed_between_the_read_and_the_write_absorbs_nothing() ->
     opened = await incidents.open_case(
         NewIncident(
             correlation_key=f"src_ip={HOST}",
-            title="D-001 on the host",
+            title="Port scan from the host",
             severity=3,
             severity_rationale={"result": 3},
             window_start=T0,
@@ -429,6 +429,6 @@ async def test_a_case_closed_between_the_read_and_the_write_absorbs_nothing() ->
     )
     assert linked == 0
     frozen = incidents.rows[opened.id]
-    assert frozen.title == "D-001 on the host"
+    assert frozen.title == "Port scan from the host"
     assert frozen.window_end == opened.window_end
     assert frozen.severity == 3

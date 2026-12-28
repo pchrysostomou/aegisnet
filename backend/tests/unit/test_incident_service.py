@@ -51,7 +51,7 @@ async def open_case(store: FakeIncidentStore, *, alerts: int = 1) -> tuple[Incid
     record = await store.open_case(
         NewIncident(
             correlation_key="src_ip=10.10.0.42",
-            title="D-001 on 10.10.0.42",
+            title="Port scan from 10.10.0.42",
             severity=3,
             severity_rationale={"result": 3},
             window_start=T0,

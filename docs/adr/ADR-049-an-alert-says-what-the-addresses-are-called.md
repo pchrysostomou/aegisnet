@@ -27,7 +27,8 @@ so the reader of a port scan could not see how many ports, or how many the rule 
    malware chose, so it is never sent anywhere, and the page says that it does not prove who answered.
 4. **The first contact is shown beside it:** when this device first called this network and port, and since when the
    device is on record at all. The second date is needed to read the first.
-5. **A case is named after the machine**, `D-004 on ws-42.lab.example.test (10.10.0.42)`, when the inventory knows it.
+5. **A case is called what happened and who did it**, `Port scan and beaconing from ws-42.lab.example.test
+   (10.10.0.42)`. The name of the machine comes from the inventory, when the inventory knows it.
 6. **Every rule says what it found in one sentence**, and every number behind it stands next to the number that the rule
    asks for. A test compares the names that the page reads with the ones that each rule writes, in both directions.
 7. **An alert opens without its names rather than not at all.** Each of the two lookups is given up after two seconds.

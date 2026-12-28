@@ -234,7 +234,7 @@ What is normal for an asset, used by D-005. A nightly job writes it, never a det
 |---|---|---|
 | `id` | uuid PK | |
 | `case_number` | text UNIQUE | `AEG-2026-0001`, from the sequence `incident_case_seq` |
-| `title` | text | the rules that fired and the machine the case is about, over every alert in it: its name in the inventory, when it has one, and its address |
+| `title` | text | what happened, in the words of every rule that has an alert in it, and the machine the case is about: its name in the inventory, when it has one, and its address |
 | `severity` | smallint 1–5 | the highest of its alerts, one more when three different rules or more fired |
 | `severity_rationale` | jsonb | the arithmetic that produced it, so that it can be worked out again rather than believed (ADR-023) |
 | `status` | enum(`new`,`triaging`,`investigating`,`contained_recommended`,`closed_true_positive`,`closed_false_positive`,`closed_benign`) | |

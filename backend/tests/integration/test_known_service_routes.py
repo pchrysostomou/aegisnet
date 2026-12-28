@@ -103,7 +103,7 @@ async def test_a_known_service_is_judged_by_every_other_rule(
     move(client, case, analyst_headers, BENIGN)
     await sweep(wiring, beacon(1), beacon(1, rule="D-006"))
     [opened] = client.get(INCIDENTS, params={"open": True}, headers=analyst_headers).json()["items"]
-    assert opened["title"] == f"D-006 on {PLUG}"
+    assert opened["title"] == f"Malware traffic from {PLUG}"
 
 
 async def test_a_viewer_reads_the_list_and_an_analyst_takes_a_service_off_it(

@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 
 import { SeverityBadge, StatusBadge } from "@/components/badges";
 import { CaseAlerts } from "@/components/case-alerts";
-import { CaseTitle } from "@/components/case-title";
 import { BriefPanel } from "@/components/brief-panel";
 import { LoadError } from "@/components/load-error";
 import { SafeMarkdown } from "@/components/safe-markdown";
@@ -78,7 +77,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
       <header className="case-head">
         <h2>
           <span className="case-ref mono">{incident.case_number}</span>{" "}
-          <CaseTitle title={incident.title} />
+          {visible(incident.title)}
         </h2>
         <p className="badges">
           <SeverityBadge value={incident.severity} />

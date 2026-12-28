@@ -55,7 +55,7 @@ async def case(wiring: FakeWiring) -> UUID:
     incident = await wiring.incident_store.open_case(
         NewIncident(
             correlation_key=f"src_ip={HOST}",
-            title=f"D-001 and D-002 on {HOST}",
+            title=f"Port scan and failed logins from {HOST}",
             severity=4,
             severity_rationale={"formula": "…", "result": 4, "escalated": False},
             window_start=T0,

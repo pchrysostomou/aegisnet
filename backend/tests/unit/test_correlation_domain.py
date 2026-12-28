@@ -306,10 +306,12 @@ def test_a_case_number_is_the_year_and_a_sequence_ordinal() -> None:
 
 
 def test_a_title_is_derived_from_the_rules_and_the_subject() -> None:
-    assert title_for(["D-001"], HOST) == f"D-001 on {HOST}"
-    assert title_for(["D-002", "D-001"], HOST) == f"D-001 and D-002 on {HOST}"
-    named = title_for(["D-001", "D-002", "D-004"], HOST, "ws-10.lab.example.test")
-    assert named.startswith(f"3 rules on ws-10.lab.example.test ({HOST})")
+    assert title_for(["D-001"], HOST) == f"Port scan from {HOST}"
+    assert title_for(["D-001", "D-006"], HOST) == f"Malware traffic and port scan from {HOST}"
+    named = title_for(["D-004", "D-002", "D-001"], HOST, "ws-10.lab.example.test")
+    who = f"ws-10.lab.example.test ({HOST})"
+    assert named == f"Port scan, failed logins and beaconing from {who}"
+    assert title_for(["D-042", "D-003"], HOST) == f"DNS anomaly and D-042 from {HOST}"
     with pytest.raises(IncidentError):
         title_for([], HOST)
 
@@ -320,9 +322,9 @@ def test_a_case_is_described_from_every_alert_it_holds() -> None:
     )
     assert described.title == title_for(["D-001", "D-002", "D-004"], HOST)
     assert (described.severity.value, described.severity.distinct_rules) == (5, 3)
-    assert describe_case("domain=example.test", [("D-003", 3)]).title == "D-003 on example.test"
+    assert describe_case("domain=d.test", [("D-003", 3)]).title == "DNS anomaly from d.test"
     named = describe_case(f"src_ip={HOST}", [("D-004", 4)], "kitchen-plug")
-    assert named.title == f"D-004 on kitchen-plug ({HOST})"
+    assert named.title == f"Beaconing from kitchen-plug ({HOST})"
     with pytest.raises(IncidentError):
         describe_case(f"src_ip={HOST}", [])
 

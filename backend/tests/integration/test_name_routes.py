@@ -103,7 +103,7 @@ def test_a_case_is_named_after_the_machine_and_says_what_each_service_is_called(
 ) -> None:
     [plug] = wiring.asset_store.rows
     body = client.get(f"{INCIDENTS}/{case}", headers=viewer_headers).json()
-    assert body["title"] == f"D-001 and D-004 on kitchen-plug ({PLUG})"
+    assert body["title"] == f"Port scan and beaconing from kitchen-plug ({PLUG})"
     assert body["primary_asset_id"] == str(plug)
     assert body["correlation_key"] == f"src_ip={PLUG}", "a new name does not split a case"
     assert {n["name"] for n in body["names"]} >= {"kitchen-plug", "cloud.example"}

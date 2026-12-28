@@ -127,7 +127,7 @@ async def test_a_case_that_grows_in_a_later_run_keeps_everything_it_already_knew
     assert grown.distinct_rule_count == 4
     assert grown.severity == 5
     assert grown.severity_rationale["escalated"] is True
-    assert grown.title == f"4 rules on {HOST}: D-001, D-002, D-004, D-005"
+    assert grown.title == f"Port scan, failed logins, beaconing and unusual upload from {HOST}"
 
 
 async def test_runs_that_start_together_take_turns_and_open_one_case(sessions) -> None:  # type: ignore[no-untyped-def]
@@ -154,7 +154,7 @@ async def test_a_sweep_in_the_worker_files_what_it_raised(
     await actors.run_sweep(T0, T0 + timedelta(hours=1))
 
     [case] = (await SqlIncidentStore(sessions).list(IncidentFilter(limit=10))).items
-    assert case.title == f"D-001 on {HOST}"
+    assert case.title == f"Port scan from {HOST}"
 
 
 # ---------------------------------------------------------------- an alert that goes on (ADR-039)
@@ -397,8 +397,8 @@ async def test_an_alert_whose_case_is_closed_before_it_gets_there_opens_another(
     outcome = await filing
     assert (outcome.cases_opened, outcome.cases_extended, outcome.alerts_correlated) == (1, 0, 1)
     closed, opened = await _cases(sessions)
-    assert (closed.status, closed.title) == (IncidentStatus.closed_benign, f"D-001 on {HOST}")
-    assert (opened.status, opened.title) == (IncidentStatus.new, f"D-002 on {HOST}")
+    assert (closed.status, closed.title) == (IncidentStatus.closed_benign, f"Port scan from {HOST}")
+    assert (opened.status, opened.title) == (IncidentStatus.new, f"Failed logins from {HOST}")
 
 
 async def test_a_case_that_is_closed_while_it_waits_to_be_described_again_stays_as_it_was_judged(
@@ -436,7 +436,7 @@ async def test_the_open_case_follows_its_alert_and_takes_what_happens_next(sessi
     assert (outcome.cases_opened, outcome.cases_extended) == (0, 1)
     [case] = await _cases(sessions)
     assert case.window_end == T0 + timedelta(minutes=301)
-    assert case.title == f"D-001 and D-004 on {HOST}"
+    assert case.title == f"Port scan and beaconing from {HOST}"
 
 
 async def test_a_case_follows_its_alert_only_as_far_as_a_case_may_reach(sessions) -> None:  # type: ignore[no-untyped-def]

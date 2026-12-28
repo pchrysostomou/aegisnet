@@ -119,7 +119,7 @@ async def _alerts(sessions, count: int, *, rule: str = "D-001", worst: int = 3) 
 def _new_case(alert_ids: tuple, **overrides) -> NewIncident:  # type: ignore[no-untyped-def]
     values = {
         "correlation_key": KEY,
-        "title": f"D-001 on {HOST}",
+        "title": f"Port scan from {HOST}",
         "severity": 3,
         "severity_rationale": {"result": 3},
         "window_start": T0,
@@ -224,14 +224,14 @@ async def test_a_case_is_named_after_the_machine_of_its_latest_alert_that_has_on
                 AlertAsset(alert_id=alert.id, asset_id=asset.id, role=AlertAssetRole.source)
             )
     record = await store.open_case(_new_case((first.id,)), [], now=NOW)
-    assert (record.title, record.primary_asset_id) == (f"D-001 on guest ({HOST})", before.id)
+    assert (record.title, record.primary_asset_id) == (f"Port scan from guest ({HOST})", before.id)
     assert record.correlation_key == KEY
 
     for alert, machine in ((second, before), (third, after)):
         await store.extend(record.id, (alert.id,), [], window_end=T0 + timedelta(hours=1), now=NOW)
         detail = await store.get(record.id)
         assert detail is not None
-        assert detail.incident.title == f"D-001 on {machine.hostname} ({HOST})"
+        assert detail.incident.title == f"Port scan from {machine.hostname} ({HOST})"
         assert detail.incident.primary_asset_id == machine.id
     told = await SqlAlertStore(sessions).get(second.id)
     assert told is not None and told.case == CaseRef(record.id, record.case_number)

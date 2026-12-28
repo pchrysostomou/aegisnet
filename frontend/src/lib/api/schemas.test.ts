@@ -5,7 +5,7 @@ import { incidentDetail, incidentPage, isClosed, errorEnvelope } from "./schemas
 const incident = {
   id: "5a4419f6-af88-4b2b-bdab-672f20331af7",
   case_number: "AEG-2026-0001",
-  title: "4 rules on 10.10.0.42: D-001, D-002, D-004, D-005",
+  title: "Port scan, failed logins, beaconing and unusual upload from 10.10.0.42",
   severity: 5,
   severity_rationale: { escalated: true, result: 5 },
   status: "new",

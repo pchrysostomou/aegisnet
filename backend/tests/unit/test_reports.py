@@ -51,7 +51,7 @@ def incident(**overrides: object) -> IncidentRecord:
     values: dict[str, object] = {
         "id": CASE_ID,
         "case_number": "AEG-2026-0001",
-        "title": "4 rules on 10.10.0.42: D-001, D-002, D-004, D-005",
+        "title": "Port scan, failed logins, beaconing and unusual upload from 10.10.0.42",
         "severity": 5,
         "severity_rationale": {"result": 5, "member_max": 4, "escalated": True, "distinct": 4},
         "status": IncidentStatus.new,

@@ -72,7 +72,7 @@ async def _case(wiring: FakeWiring, host: str) -> UUID:
     incident = await wiring.incident_store.open_case(
         NewIncident(
             correlation_key=f"src_ip={host}",
-            title=f"D-004 on {host}",
+            title=f"Beaconing from {host}",
             severity=4,
             severity_rationale={"result": 4},
             window_start=T0,

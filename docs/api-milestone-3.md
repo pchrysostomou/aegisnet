@@ -32,7 +32,7 @@ page size ≤ 200. Filters: `status`, `open` (`true` hides closed cases), `sever
 `correlation_key` (`src_ip=10.10.0.42`).
 ```json
 { "items": [ { "id": "…", "case_number": "AEG-2026-0001",
-  "title": "3 rules on ws-42.lab.example.test (10.10.0.42): D-001, D-003, D-004", "severity": 4,
+  "title": "Port scan, DNS anomaly and beaconing from ws-42.lab.example.test (10.10.0.42)", "severity": 4,
   "severity_rationale": { "formula": "min(5, max(member severities) + (1 if distinct rules >= 3 else 0))",
   "member_max": 3, "distinct_rules": 3, "escalated": true, "result": 4 },
   "status": "new", "primary_asset_id": "…", "correlation_key": "src_ip=10.10.0.42",

@@ -29,6 +29,16 @@ ESCALATION_BUMP: Final = 1
 
 CASE_NUMBER: Final = re.compile(r"^AEG-\d{4}-\d{4,}$")
 TITLE_CHARS: Final = 200
+# What each rule found, in the words of a case's title and in the order that they have there. What
+# the sensor knows by name comes first.
+FINDINGS: Final[Mapping[str, str]] = {
+    "D-006": "malware traffic",
+    "D-001": "port scan",
+    "D-002": "failed logins",
+    "D-003": "DNS anomaly",
+    "D-004": "beaconing",
+    "D-005": "unusual upload",
+}
 # The database says the same thing (`ck_incident_notes_body_length`); saying it here too means
 # an over-long note is refused with the field named rather than as an integrity error.
 MAX_NOTE_CHARS: Final = 8000
@@ -166,20 +176,17 @@ def case_number(year: int, ordinal: int) -> str:
 
 
 def title_for(rule_ids: Iterable[str], entity: str, asset_hostname: str | None = None) -> str:
-    """What the case is called in a list. Derived, never free text: a title an operator can
-    scan is worth more than one an operator has to write, and a derived title cannot drift
-    from the alerts underneath it."""
-    rules = sorted(set(rule_ids))
-    if not rules:
+    """What the case is called in a list, ``Port scan and beaconing from ws-42 (10.10.0.42)``.
+    Derived, never free text: a title an operator can scan is worth more than one an operator
+    has to write, and a derived title cannot drift from the alerts underneath it."""
+    found = set(rule_ids)
+    if not found:
         raise IncidentError("an incident names at least one rule")
+    known = [words for rule, words in FINDINGS.items() if rule in found]
+    *others, last = [*known, *sorted(found - FINDINGS.keys())]
+    findings = f"{', '.join(others)} and {last}" if others else last
     subject = f"{asset_hostname} ({entity})" if asset_hostname else entity
-    if len(rules) == 1:
-        body = f"{rules[0]} on {subject}"
-    elif len(rules) == 2:
-        body = f"{rules[0]} and {rules[1]} on {subject}"
-    else:
-        body = f"{len(rules)} rules on {subject}: {', '.join(rules)}"
-    return body[:TITLE_CHARS]
+    return f"{findings[0].upper()}{findings[1:]} from {subject}"[:TITLE_CHARS]
 
 
 @dataclass(frozen=True, slots=True)

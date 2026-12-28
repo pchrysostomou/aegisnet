@@ -67,7 +67,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
       <header className="queue-head">
         <div>
           <h2>Incidents</h2>
-          <p className="lede">Alerts join the same case when they concern one entity within an hour of its last activity.</p>
+          <p className="lede">Alerts about one entity that lie within an hour of each other are one case.</p>
         </div>
         {page.items.length > 0 && <SeverityProfile values={page.items.map((item) => item.severity)} />}
       </header>

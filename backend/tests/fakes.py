@@ -1427,6 +1427,8 @@ class FakeAlertStore:
         """alert id -> the case that holds it, which the incident store writes down"""
         self.quiet: dict[UUID, UUID] = {}
         """alert id -> the known service that it was kept quiet for"""
+        self.judged: set[str] = set()
+        """the keys of those whose case was closed as benign, which stay as they are"""
         self.handed_over = 0
         self.rows: dict[UUID, AlertRecord] = {}
         self.links: dict[
@@ -1439,6 +1441,8 @@ class FakeAlertStore:
         created = 0
         self.handed_over += len(alerts)
         for alert in alerts:
+            if alert.dedup_key in self.judged:
+                continue
             if alert.dedup_key in existing:
                 stored = self.rows[existing[alert.dedup_key]]
                 if stored.last_seen < alert.last_seen:

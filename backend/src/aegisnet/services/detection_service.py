@@ -20,6 +20,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from ipaddress import ip_address
 from typing import Any, Final
 from uuid import UUID
@@ -328,16 +329,19 @@ class DetectionService:
             if not window.events:
                 continue
             found = await self._to_alerts(detector.run(window), spec.base_severity)
-            told, others = await self._those_to_tell(found)
+            told, others = await self._those_to_tell(found, now)
             created += await self._alerts.create_many(told, now)
             left_out += others
         return created, left_out
 
-    async def _those_to_tell(self, found: Sequence[NewAlert]) -> tuple[Sequence[NewAlert], int]:
+    async def _those_to_tell(
+        self, found: Sequence[NewAlert], now: datetime
+    ) -> tuple[Sequence[NewAlert], int]:
         """All of them, or the clearest when there are too many, and how many are left out then.
         Those about a service that somebody expects do not count, because they never reach anybody.
         One that is stored already is not left out, and goes on growing if there is more of it.
-        Those that nobody has touched for longest come first, so each has its turn."""
+        Those come in an order that changes from run to run, so that each has its turn. The ones
+        that somebody has judged stay as they are, and would always be first in any other."""
         if len(found) <= MOST_ALERTS:
             return found, 0
         expected = await self._alerts.expected(found)
@@ -352,7 +356,7 @@ class DetectionService:
             if alert.dedup_key in stored
             and stored[alert.dedup_key] < (alert.last_seen, alert.event_count)
         ]
-        growing.sort(key=lambda alert: (stored[alert.dedup_key], alert.dedup_key))
+        growing.sort(key=lambda alert: sha256(f"{now} {alert.dedup_key}".encode()).digest())
         return [*quiet, *clearest, *growing[:MOST_GROWING]], len(rest) - len(stored)
 
     async def _baselines_for(self, events: Sequence[EventRow]) -> dict[str, Baseline]:

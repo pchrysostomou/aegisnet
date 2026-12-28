@@ -23,7 +23,8 @@ a day for each machine, and it begins in an hour that no later sweep looks at. S
    then the most severe alerts, then those with the most events. An alert about a service that somebody expects
    ([ADR-048](ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)) takes nobody's place. One that an
    earlier run has raised is not left out. It goes on growing, whoever looks worse by now. Up to a thousand of these grow in
-   one run, those that nobody has touched for longest first, because each is written on its own and the next run is near.
+   one run, because each is written on its own and the next run is near. Their order changes from run to run, so that each
+   has its turn. One whose case is closed never changes again, and a thousand of those would block any fixed order.
 2. **What was left out is said.** The number is on the row of the run. The queue names the rule and the newest hours in which
    that happened, for a day or until a later run leaves out none.
 3. **The correlation takes what fits.** One run files 5,000 alerts, the newest first, and the next run goes on with the rest. A

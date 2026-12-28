@@ -447,18 +447,46 @@ async def test_a_flood_that_lasts_is_not_written_down_in_one_run(
         matches(h, sender, 2)
     await h.service.sweep(*HOUR)
     for number in range(50, 50 + MOST_ALERTS):
-        matches(h, forged(number), 10)
+        matches(h, forged(number), 30)
 
     grown = []
-    for minute in range(2, 6):
+    for minute in range(2, 18):
         for sender in early:
             matches(h, sender, 1, after=minute)
         before = h.alerts.handed_over
+        h.clock.advance(timedelta(minutes=10))
         [run] = (await h.service.sweep(*HOUR)).runs
         assert run.error_detail is None and h.alerts.handed_over == before + MOST_ALERTS + 20
         counts = {alert.entity_value: alert.event_count for alert in h.alerts.rows.values()}
         grown.append(sum(counts[sender] > 2 for sender in early))
-    assert grown == [20, 40, 50, 50]
+    assert grown[0] == 20 and grown[-1] == 50
+
+
+async def test_what_somebody_has_judged_does_not_hold_the_others_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An alert whose case is closed never changes again. So of those that changed longest ago it
+    is always one, and a thousand of them would take every turn."""
+    monkeypatch.setattr(detection_service, "MOST_GROWING", 20)
+    h = Harness([KnownMalwareDetector()])
+    early = [forged(number) for number in range(50)]
+    for sender in early:
+        matches(h, sender, 2)
+    await h.service.sweep(*HOUR)
+    closed, still_open = early[:30], early[30:]
+    h.alerts.judged = {a.dedup_key for a in h.alerts.rows.values() if a.entity_value in closed}
+    for number in range(50, 50 + MOST_ALERTS):
+        matches(h, forged(number), 10)
+    for sender in early:
+        matches(h, sender, 1, after=2)
+
+    for _ in range(12):
+        h.clock.advance(timedelta(minutes=10))
+        await h.service.sweep(*HOUR)
+
+    counts = {alert.entity_value: alert.event_count for alert in h.alerts.rows.values()}
+    assert {counts[sender] for sender in still_open} == {3}
+    assert {counts[sender] for sender in closed} == {2}
 
 
 async def test_what_a_server_is_made_to_say_does_not_hide_that_it_calls_by_itself() -> None:

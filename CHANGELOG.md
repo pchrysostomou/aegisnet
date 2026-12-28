@@ -55,8 +55,8 @@ read before anybody sees it, and every document was checked against the code. To
 - `HOME_NETWORKS`: which public addresses are yours. A network with IPv6 has some, and so has a rented server, and the
   rules took every one of them for a stranger. The sensor finds its own by itself every day (`tools/home_networks.py`).
 - `BEACON_ALLOWED_DESTINATIONS`: addresses and networks that machines contact on a timer for good
-  reason, which D-004 passes over. A typo or a network wider than /8 (/16 for IPv6) stops the
-  start-up.
+  reason, which D-004 passes over. A typo, a network wider than /8 (/16 for IPv6), or an address
+  written with the size of its network stops the start-up.
 - Cases open by themselves. After every sweep the worker opens them for the alerts of the last week that
   have none; until now the incident queue stayed empty until somebody ran `make correlate`. Runs take turns under a
   PostgreSQL advisory lock, because four started together opened four cases for one host.

@@ -112,7 +112,7 @@ def test_beacon_destinations_are_split_trimmed_and_empty_by_default() -> None:
 
 def test_the_operators_own_networks_are_split_and_empty_by_default() -> None:
     assert make_settings().own_networks == ()
-    settings = make_settings(home_networks=" 203.0.113.5 ,2001:db8:1::50/64, ,")
+    settings = make_settings(home_networks=" 203.0.113.5 ,2001:db8:1::/64, ,")
     assert settings.own_networks == (ip_network("203.0.113.5/32"), ip_network("2001:db8:1::/64"))
 
 
@@ -125,6 +125,10 @@ def test_the_operators_own_networks_are_split_and_empty_by_default() -> None:
         ("198.0.0.0/7", "198.0.0.0/7 is too wide"),
         ("::/0", "::/0 is too wide"),
         ("2000::/15", "2000::/15 is too wide"),
+        # As `ip address` prints them. The neighbours at a provider are strangers.
+        ("203.0.113.5/24", "203.0.113.5/24 .+ write 203.0.113.5 or 203.0.113.0/24"),
+        ("2001:db8:1::50/64", "2001:db8:1::50/64 .+ write 2001:db8:1::50 or 2001:db8:1::/64"),
+        ("::ffff:203.0.113.5", "::ffff:203.0.113.5 .+ write 203.0.113.5"),
     ],
 )
 def test_a_network_that_cannot_be_meant_is_refused_by_name(

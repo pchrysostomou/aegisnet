@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
-from ipaddress import IPv4Network, IPv6Network, ip_network
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -234,7 +234,9 @@ class Settings(BaseSettings):
     def _lists_of_networks(cls, value: str, info: ValidationInfo) -> str:
         """Refused at startup rather than ignored: an entry with a typo would leave the alerts
         the operator meant to settle, and one as wide as 0.0.0.0/0 would switch rules off
-        without saying so, which is what a rule's own ``enabled`` flag is for."""
+        without saying so, which is what a rule's own ``enabled`` flag is for. A machine prints
+        its own address with the size of its network, 203.0.113.5/24, and at a provider the other
+        255 belong to strangers."""
         name = str(info.field_name).upper()
         for entry in _listed(value):
             try:
@@ -243,6 +245,14 @@ class Settings(BaseSettings):
                 raise ValueError(f"{name}: {entry!r} is not an address or a network") from error
             if network.prefixlen < (8 if network.version == 4 else 16):
                 raise ValueError(f"{name}: {entry} is too wide")
+            address = ip_address(entry.partition("/")[0])
+            if address.version == 6 and address.ipv4_mapped:
+                raise ValueError(f"{name}: {entry} belongs to IPv4: write {address.ipv4_mapped}")
+            if address != network.network_address:
+                raise ValueError(
+                    f"{name}: {entry} may mean one address or a whole network: "
+                    f"write {address} or {network}"
+                )
         return value
 
     @field_validator("brief_source_domains")

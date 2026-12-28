@@ -12,7 +12,8 @@ Run it on the machine that has the sensor (docs/live-sensor.md):
 
 It puts the private ranges into that line, and beside them the public networks in which this
 machine itself has an address. The sensor does it again every day, because a provider may give a
-house another prefix at any time. A line that somebody wrote by hand stays as it is.
+house another prefix at any time. While the machine has no public address over IPv6, or none over
+IPv4, what the line said about that kind stays. A line that somebody wrote by hand stays as it is.
 
     python3 tools/home_networks.py             # says what it would write, and writes nothing
     python3 tools/home_networks.py --public    # only the public ones, for HOME_NETWORKS in .env
@@ -23,6 +24,7 @@ Standard library only, so it runs on a sensor that has nothing but Python 3.9 or
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -30,30 +32,38 @@ import stat
 import subprocess
 import sys
 import tempfile
-from ipaddress import ip_address, ip_network
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # Python 3.9 cannot read this line
+    Networks = set[IPv4Network | IPv6Network]
 
 PRIVATE = ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "fc00::/7", "fe80::/10")
 AS_SHIPPED = '"[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12]"'
 REMARK = "# kept up to date by aegisnet-home-networks, unless you delete this remark"
 LINE = re.compile(
     r"""^(?P<begin>[ \t]+HOME_NET:[ \t]*)(?P<value>"[^"\n]*"|'[^'\n]*'|[^\s#]+)"""
-    r"""[ \t]*(?P<remark>#.*)?$""",
+    r"""[ \t]*(?P<remark>#[^\r\n]*)?(?=\r?$)""",
     re.M,
 )
-"""The commented examples below that line begin with a ``#`` and do not match."""
+"""The commented examples below that line begin with a ``#`` and do not match. The end of the line
+may be that of Windows, and Suricata reads such a file too."""
 
 
 class HomeNetworksError(Exception):
     """Something that only whoever runs this can put right."""
 
 
-def public_networks(interfaces: list[dict[str, Any]]) -> list[str]:
+def in_order(networks: Networks) -> list[str]:
+    return [str(n) for n in sorted(networks, key=lambda n: (n.version, int(n[0])))]
+
+
+def public_networks(interfaces: list[dict[str, Any]]) -> Networks:
     """From what ``ip -json address`` says. Of IPv6 the whole /64, because the devices beside this
     one have their addresses in it too. Of IPv4 the address alone: whoever has the next one may be
     a stranger."""
-    found = set()
+    found: Networks = set()
     for interface in interfaces:
         for entry in interface.get("addr_info", []):
             if entry.get("scope") != "global":
@@ -62,7 +72,7 @@ def public_networks(interfaces: list[dict[str, Any]]) -> list[str]:
             if not any(address in ip_network(network) for network in PRIVATE):
                 size = 64 if address.version == 6 else 32
                 found.add(ip_network(f"{address}/{size}", strict=False))
-    return [str(network) for network in sorted(found, key=lambda n: (n.version, int(n[0])))]
+    return found
 
 
 def this_machine() -> list[dict[str, Any]]:
@@ -80,16 +90,36 @@ def this_machine() -> list[dict[str, Any]]:
     return interfaces
 
 
-def rewritten(configuration: str, networks: str) -> str | None:
-    """The configuration with these networks as its HOME_NET, or nothing when somebody has written
-    that line by hand."""
-    line = LINE.search(configuration)
-    if line is None:
+def home_net(public: Networks) -> str:
+    return f"[{','.join((*PRIVATE, *in_order(public)))}]"
+
+
+def public_ones_of(value: str) -> Networks:
+    """The public networks that a line of this program names."""
+    found: Networks = set()
+    for name in value.strip("\"'[]").split(","):
+        if name not in PRIVATE:
+            with contextlib.suppress(ValueError):
+                found.add(ip_network(name))
+    return found
+
+
+def rewritten(configuration: str, public: Networks) -> tuple[str, str] | None:
+    """The configuration with these networks in its HOME_NET, and what that says now. Nothing when
+    somebody has written that line by hand."""
+    lines = list(LINE.finditer(configuration))
+    if not lines:
         raise HomeNetworksError("the file has no line HOME_NET")
+    line = lines[-1]  # of two with one name Suricata reads the last
     if line["value"] != AS_SHIPPED and line["remark"] != REMARK:
         return None
+    # Right after a start a machine may not have its address over IPv6 yet. The house still has
+    # the network that the line says.
+    kinds = {network.version for network in public}
+    said = {network for network in public_ones_of(line["value"]) if network.version not in kinds}
+    networks = home_net(public | said)
     new = f'{line["begin"]}"{networks}"    {REMARK}'
-    return configuration[: line.start()] + new + configuration[line.end() :]
+    return configuration[: line.start()] + new + configuration[line.end() :], networks
 
 
 def replace(path: Path, text: str) -> None:
@@ -108,13 +138,14 @@ def replace(path: Path, text: str) -> None:
         raise
 
 
-def write(path: Path, networks: str) -> str:
+def write(path: Path, public: Networks) -> str:
     """Puts the networks into the file, and returns what there is to say about it."""
     with path.open(encoding="utf-8", errors="surrogateescape", newline="") as file:
         before = file.read()
-    after = rewritten(before, networks)
-    if after is None:
-        return f"HOME_NET was written by hand and stays. This would be: {networks}"
+    done = rewritten(before, public)
+    if done is None:
+        return f"HOME_NET was written by hand and stays. This would be: {home_net(public)}"
+    after, networks = done
     if after != before:
         replace(path.resolve(), after)
     return f"HOME_NET: {networks}"
@@ -128,13 +159,12 @@ def main(arguments: list[str] | None = None) -> int:
     options = parser.parse_args(arguments)
     try:
         public = public_networks(this_machine())
-        networks = f"[{','.join((*PRIVATE, *public))}]"
         if options.public:
-            said = ",".join(public)
+            said = ",".join(in_order(public))
         elif options.write:
-            said = write(options.write, networks)
+            said = write(options.write, public)
         else:
-            said = f"HOME_NET: {networks}"
+            said = f"HOME_NET: {home_net(public)}"
     except (HomeNetworksError, OSError) as error:
         sys.stderr.write(f"home_networks: {error}\n")
         return 1

@@ -95,9 +95,12 @@ def yaml_file(tmp_path: Path) -> Path:
 
 
 def test_the_public_networks_are_those_in_which_the_machine_has_an_address() -> None:
-    assert tool.public_networks(HOUSE) == ["2001:db8:1:1::/64"], "both of its addresses are in it"
-    assert tool.public_networks(RENTED) == ["203.0.113.5/32", "2001:db8:9:9::/64"]
-    assert tool.public_networks([card("192.168.1.20/24")]) == []
+    def networks(cards: list[dict[str, Any]]) -> list[str]:
+        return tool.in_order(tool.public_networks(cards))  # type: ignore[no-any-return]
+
+    assert networks(HOUSE) == ["2001:db8:1:1::/64"], "both of its addresses are in it"
+    assert networks(RENTED) == ["203.0.113.5/32", "2001:db8:9:9::/64"]
+    assert networks([card("192.168.1.20/24")]) == []
 
 
 def test_they_go_beside_the_private_ranges_and_nothing_else_changes(
@@ -129,6 +132,52 @@ def test_another_day_brings_another_prefix(machine: Any, yaml_file: Path) -> Non
     written = yaml_file.read_text(encoding="utf-8")
     assert "2001:db8:2:2::/64" in written and "2001:db8:1:1::" not in written
     assert written.count(tool.REMARK) == 1
+
+
+def test_a_network_stays_while_the_machine_has_no_address_of_its_kind(
+    machine: Any, yaml_file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The daily job may run right after a start, when IPv6 is not there yet. The line would lose
+    the prefix of the house, and the signatures would say nothing about it until the next day."""
+    write = ["--write", str(yaml_file)]
+    machine(RENTED)
+    tool.main(write)
+    before = yaml_file.read_text(encoding="utf-8")
+    for cards in ([card("203.0.113.5/24")], [card("2001:db8:9:9::1/128")], [card("10.0.0.7/8")]):
+        machine(cards)
+        capsys.readouterr()
+        assert tool.main(write) == 0
+        assert yaml_file.read_text(encoding="utf-8") == before, cards
+        assert "203.0.113.5/32,2001:db8:9:9::/64]" in capsys.readouterr().out
+    machine([card("192.0.2.9/24")])
+    tool.main(write)
+    now = yaml_file.read_text(encoding="utf-8")
+    assert f'"[{PRIVATE},192.0.2.9/32,2001:db8:9:9::/64]"' in now, "another address of its kind"
+    yaml_file.write_text(before.replace("203.0.113.5/32", "nonsense"), encoding="utf-8")
+    assert tool.main(write) == 0 and "nonsense" not in yaml_file.read_text(encoding="utf-8")
+
+
+def test_the_line_that_counts_is_the_last_one(machine: Any, yaml_file: Path) -> None:
+    """Of two lines with one name Suricata reads the last."""
+    shipped, own = UBUNTU.splitlines()[3], '    HOME_NET: "[192.168.7.0/24]"'
+    machine(HOUSE)
+    for first, last in ((shipped, own), (own, shipped)):
+        before = UBUNTU.replace(shipped, f"{first}\n{last}")
+        yaml_file.write_text(before, encoding="utf-8")
+        assert tool.main(["--write", str(yaml_file)]) == 0
+        lines = yaml_file.read_text(encoding="utf-8").splitlines()
+        assert lines[3] == first and (lines[4] == own) == (last == own)
+        assert (tool.REMARK in lines[4]) == (last == shipped)
+
+
+def test_a_file_with_the_line_ends_of_windows_keeps_them(machine: Any, yaml_file: Path) -> None:
+    yaml_file.write_bytes(UBUNTU.replace("\n", "\r\n").encode())
+    machine(HOUSE)
+    for _ in range(2):
+        assert tool.main(["--write", str(yaml_file)]) == 0
+        written = yaml_file.read_bytes()
+        assert written.count(b"\r\n") == written.count(b"\n") == UBUNTU.count("\n")
+        assert b"2001:db8:1:1::/64" in written and written.count(tool.REMARK.encode()) == 1
 
 
 @pytest.mark.parametrize(

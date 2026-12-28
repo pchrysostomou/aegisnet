@@ -187,7 +187,8 @@ def test_the_sensor_learns_every_day_which_addresses_are_the_network_s_own() -> 
     assert (SENSOR.parents[1] / "tools" / "home_networks.py").is_file()
     assert f"ExecStartPre=-{installed} {written}" in unit
     assert "--no-reload" in fetch.split(), "once a day is enough: it takes a minute of a core"
-    assert "ExecStartPost=/usr/bin/systemctl try-reload-or-restart suricata" in unit
+    reload = "/usr/bin/systemctl try-reload-or-restart suricata"
+    assert f"ExecStopPost={reload}" in unit, "which runs on a day without a connection too"
 
 
 def test_a_newer_version_leaves_alone_what_the_owner_of_the_sensor_wrote() -> None:

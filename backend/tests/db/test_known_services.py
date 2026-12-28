@@ -205,7 +205,7 @@ async def test_nothing_is_made_known_that_was_not_on_the_page(home: Installation
     [page] = await home.open_cases()
     await home.hour(home.beacon(to="198.51.100.7:443"))
     [now] = await home.open_cases()
-    assert (page.revision, now.revision) == (1, 2)
+    assert page.revision < now.revision
 
     async def close(seen: IncidentDetail) -> StatusChange:
         return await home.cases.change_status(

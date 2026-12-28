@@ -69,7 +69,8 @@ oldest first, keyset-paginated. This is how a case longer than the detail's 200 
 body as the detail route.
 
 - **`"revision"`** is the one that came with the case. With it a closure judges what you have read: when something has
-  joined the case since, the answer is `409 case_has_grown`, nothing is written, and the case has to be read again.
+  joined the case since, or one of its alerts has become more severe, the answer is `409 case_has_grown`, nothing is
+  written, and the case has to be read again.
   Without it a closure judges whatever the case holds by then. The other moves close nothing and do not look at it.
 - **`"remember_services": true`** makes every service of the case a [known one](#known-services). It is only for
   `closed_benign`, needs the `revision`, and answers `409` when the case is about none.

@@ -43,7 +43,7 @@ from aegisnet.domain.ports import (
     NewTimelineEntry,
 )
 from aegisnet.services.correlation_service import CorrelationService
-from aegisnet.services.incident_service import IncidentService, StatusRefusedError
+from aegisnet.services.incident_service import IncidentService, StatusChange, StatusRefusedError
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 from aegisnet.workers import actors
 from tests.conftest import make_settings
@@ -356,6 +356,33 @@ async def test_a_case_that_is_closed_while_a_sweep_writes_is_judged_with_what_it
         TimelineEntryType.observation,
         TimelineEntryType.status_change,
     ]
+
+
+async def test_a_case_that_became_worse_is_not_closed_by_whoever_read_it_before(
+    sessions,
+) -> None:  # type: ignore[no-untyped-def]
+    """An alert that goes on is no news. One that has become more severe is."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    cases = IncidentService(incidents, clock=lambda: NOW)
+    await alerts.create_many([_grown(20, 3)], NOW)
+    await CorrelationService(incidents, alerts, clock=lambda: NOW).correlate(
+        T0, T0 + timedelta(hours=1)
+    )
+    [case] = await _cases(sessions)
+    read = await cases.get(case.id)
+
+    async def close(seen: int) -> StatusChange:
+        return await cases.change_status(case.id, IncidentStatus.closed_benign, revision=seen)
+
+    await alerts.create_many([_grown(30, 3)], NOW)
+    assert (await cases.get(case.id)).revision == read.revision
+    await alerts.create_many([_grown(900, 4)], NOW)
+    with pytest.raises(StatusRefusedError, match="look at it again"):
+        await close(read.revision)
+    assert (await _cases(sessions))[0].status is IncidentStatus.new
+
+    await close((await cases.get(case.id)).revision)
+    assert (await _cases(sessions))[0].status is IncidentStatus.closed_benign
 
 
 async def test_a_note_that_is_written_while_its_case_is_being_closed_is_kept(
@@ -703,7 +730,7 @@ async def test_a_trojan_that_joins_the_alert_behind_the_page_is_not_judged_with_
         await cases.change_status(case.id, IncidentStatus.closed_benign, revision=page.revision)
 
     now = await cases.get(case.id)
-    assert (page.revision, now.revision) == (2, 3)
+    assert now.revision == page.revision + 1
     await cases.change_status(case.id, IncidentStatus.closed_benign, revision=now.revision)
     assert await found(trial, trojan) == 0
 

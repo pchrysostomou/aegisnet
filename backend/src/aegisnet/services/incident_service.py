@@ -159,8 +159,8 @@ class IncidentService:
                 current=current.status,
                 target=target,
                 reason=CASE_HAS_GROWN,
-                message="something has joined this case since you opened it: look at it again "
-                "before you close it",
+                message="this case has grown since you opened it: look at it again before you "
+                "close it",
             )
 
         if remember_services and not detail.services:

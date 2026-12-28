@@ -1221,7 +1221,9 @@ class FakeIncidentStore:
 
     def _revision(self, incident_id: UUID) -> int:
         """The alerts alone: there is no record of a sensor here that a signature could be on."""
-        return list(self.alerts.values()).count(incident_id)
+        known = self._alert_store.rows if self._alert_store is not None else {}
+        mine = [alert for alert, case in self.alerts.items() if case == incident_id]
+        return sum(known[alert].severity if alert in known else 1 for alert in mine)
 
     def _members(self, incident_id: UUID) -> tuple[AlertRecord, ...]:
         if self._alert_store is None:

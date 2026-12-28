@@ -712,8 +712,9 @@ class IncidentDetail:
     services: tuple[CaseService, ...] = ()
     """The regular connections that this case is about, which its closure can make known."""
     revision: int = 0
-    """How much there is to judge: its alerts, and the signatures that each of them has a match
-    of. Neither ever leaves a case, so the same number means that nothing has joined it."""
+    """How much there is to judge: how severe its alerts are, and the signatures that each of
+    them has a match of. Neither ever becomes less (ADR-044), so the same number means that
+    nothing has joined the case and that nothing in it has become worse."""
 
 
 @dataclass(frozen=True, slots=True)

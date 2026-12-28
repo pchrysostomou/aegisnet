@@ -176,7 +176,7 @@ read before anybody sees it, and every document was checked against the code. To
 - D-002 also took attacks on programs for logins, because the classes of both end in the words "privilege gain". It
   asks for the class of a failed login in full now. Nor does a trojan that reports to its server count any more, though
   it may be called Brute Ratel.
-- Closing a case also closed what had joined it after the page was opened, which nobody had looked at. The closure is
+- Closing a case also closed what had joined it, or become worse, after the page was opened. The closure is
   refused now, and the page shows what is new. In the API, whoever hands back the `revision` of a case gets the answer
   `409 case_has_grown`.
 - A flood of packets with forged senders could keep every machine without a case for the rest of the day (ADR-051). One

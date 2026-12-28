@@ -363,9 +363,13 @@ class SqlIncidentStore:
             .where(mine, Event.sig_signature_id.is_not(None))
             .distinct()
         )
-        alerts = select(func.count()).select_from(IncidentAlert).where(mine)
+        severities = (
+            select(func.coalesce(func.sum(Alert.severity), 0))
+            .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+            .where(mine)
+        )
         matched = select(func.count()).select_from(signatures.subquery())
-        both = select(alerts.scalar_subquery() + matched.scalar_subquery())
+        both = select(severities.scalar_subquery() + matched.scalar_subquery())
         revision: int = (await session.execute(both)).scalar_one()
         return revision
 

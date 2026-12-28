@@ -38,7 +38,8 @@ hour, at severity 5. A scan of a whole network would have been told as a scan of
 5. **What an analyst has judged stays as it was judged.** Neither the alerts of a closed case nor the case
    change. When a sweep is writing to one of its alerts at the moment in which somebody closes the case, the closure
    waits for it, and the case is first made as severe as its alerts have become. A sweep that comes second waits
-   for the closure, and then leaves the alert alone.
+   for the closure, and then leaves the alert alone. A signature that had not matched by then was not judged, and
+   raises a new alert ([ADR-046](ADR-046-a-signature-that-knows-malware-opens-a-case.md)).
 6. **Whoever writes to several alerts takes them in the order of their keys.** Two that each held an alert that
    the other one was waiting for would never finish, and PostgreSQL would cancel one of them. If that was the
    correlation of an old recording, its alerts would never get a case, because nobody looks at those hours again.

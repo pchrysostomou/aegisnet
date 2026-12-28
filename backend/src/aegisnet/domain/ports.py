@@ -584,7 +584,8 @@ class AlertStore(Protocol):
         included, when that covers more events and is no milder (ADR-044). What an analyst
         decided about its case is respected: after a closure as a false positive or as benign
         the alert stays as it was, and after a closure as a true positive activity seen since
-        then is raised as a new alert.
+        then is raised as a new alert. A signature that had not matched when the case was closed
+        was not judged, and is raised as a new alert either way (ADR-046).
 
         An alert about a service that somebody knows is stored as ``suppressed``, so that no
         case is opened for it. Once that is taken back, activity seen since then is raised as a

@@ -585,6 +585,8 @@ machine sends to one inside, and a DNS question that somebody else has just aske
 - Samples: the first and the last match, then the first one of every other signature, up to 20 in all. A signature
   that shows up after the alert was raised adds its first match
   ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)).
+- Once its case is closed as benign or as a false positive, the signatures that had matched stay quiet on that machine
+  for the rest of the UTC day. Any other one raises a new alert.
 
 **Guards and the hard negatives behind them.**
 

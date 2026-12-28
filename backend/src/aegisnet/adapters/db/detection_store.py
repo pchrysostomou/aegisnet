@@ -11,14 +11,14 @@ service that somebody knows is stored like any other, and nobody is told of it (
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
 from itertools import batched
 from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, func, literal, select, update
+from sqlalchemy import ColumnElement, and_, func, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -333,24 +333,31 @@ async def _grow(session: AsyncSession, alert_id: UUID, alert: NewAlert) -> None:
         await _sample_new_signatures(session, alert_id, [event_id for event_id, _ in alert.samples])
 
 
+def _of_new_signatures(alert_id: UUID, matches: Sequence[UUID]) -> ColumnElement[bool]:
+    """Which of these records are of a signature that the alert has no sample of."""
+    sampled = (
+        select(Event.sig_signature_id)
+        .join(AlertEvent, AlertEvent.event_id == Event.id)
+        .where(AlertEvent.alert_id == alert_id, Event.sig_signature_id.is_not(None))
+    )
+    return and_(Event.id.in_(matches), Event.sig_signature_id.not_in(sampled))
+
+
 async def _sample_new_signatures(
     session: AsyncSession, alert_id: UUID, matches: Sequence[UUID]
 ) -> None:
     """The first match of every signature that the alert has no sample of. Evidence has a signature
     by its number alone, and only a record of the sensor says what the number means (ADR-046)."""
-    samples = (
-        select(Event.sig_signature_id)
-        .join(AlertEvent, AlertEvent.event_id == Event.id)
+    room = (
+        select(MAX_SAMPLES - func.count())
+        .select_from(AlertEvent)
         .where(AlertEvent.alert_id == alert_id)
+        .scalar_subquery()
     )
-    room = select(MAX_SAMPLES - func.count()).select_from(samples.subquery()).scalar_subquery()
     unnamed = (
         select(literal(alert_id), Event.id, literal(SampleRole.sample, SAMPLE_ROLE))
         .distinct(Event.sig_signature_id)
-        .where(
-            Event.id.in_(matches),
-            Event.sig_signature_id.not_in(samples.where(Event.sig_signature_id.is_not(None))),
-        )
+        .where(_of_new_signatures(alert_id, matches))
         .order_by(Event.sig_signature_id, Event.event_time, Event.id)
         .limit(room)
     )
@@ -361,42 +368,53 @@ async def _sample_new_signatures(
     )
 
 
+async def _shows_a_new_signature(
+    session: AsyncSession, alert_id: UUID, evidence: Mapping[str, Any], again: NewAlert
+) -> bool:
+    """Whether a signature matched that the stored alert knows nothing of. Its evidence has the
+    numbers of ten at most, and its samples those of every other, for as long as the sensor's
+    records are kept."""
+    if not again.evidence.get("signature_ids"):
+        return False
+    new = _of_new_signatures(alert_id, [event_id for event_id, _ in again.samples])
+    numbered = evidence.get("signature_ids", [])
+    found = select(Event.id).where(new, Event.sig_signature_id.not_in(numbered)).limit(1)
+    return (await session.execute(found)).scalar_one_or_none() is not None
+
+
 async def _seen_again(
     session: AsyncSession, key: str, alert: NewAlert, known: UUID | None
 ) -> str | None:
     """An alert under ``key`` is stored already. While its case is open, or it has none yet,
-    the activity goes on and the stored alert grows with it. Once an analyst has confirmed the
-    threat and closed the case, the same activity after that moment is news: the answer is the
-    key that raises it again. A case closed as a false positive or as benign has been judged and
-    stays quiet."""
+    the activity goes on and the stored alert grows with it. Once the case is closed, the answer
+    is the key that raises it again, if there is news: activity after somebody had confirmed the
+    threat, or a signature that had not matched when the case was judged. Everything else in a
+    case that was closed as a false positive or as benign has been judged and stays quiet."""
     # A statement reads the case as it was when the statement began. So whoever has the alert is
     # waited for first: another sweep, or an analyst who is closing its case.
     await hold_alerts(session, Alert.dedup_key == key)
     heard_again, news = await _heard_again(session, key, alert, known)
     if heard_again:
         return news
-    judged = (
-        select(IncidentAlert.alert_id)
-        .join(Incident, Incident.id == IncidentAlert.incident_id)
-        .where(IncidentAlert.alert_id == Alert.id, Incident.closed_at.is_not(None))
-        .exists()
-    )
-    going_on = select(Alert.id).where(Alert.dedup_key == key, ~judged)
-    if (alert_id := (await session.execute(going_on)).scalar_one_or_none()) is not None:
-        await _grow(session, alert_id, alert)
-    confirmed: str | None = (
+    stored = (
         await session.execute(
-            select(Incident.case_number)
-            .join(IncidentAlert, IncidentAlert.incident_id == Incident.id)
-            .join(Alert, Alert.id == IncidentAlert.alert_id)
-            .where(
-                Alert.dedup_key == key,
-                Incident.status == IncidentStatus.closed_true_positive,
-                Incident.closed_at < alert.last_seen,
+            select(
+                Alert.id, Alert.evidence, Incident.case_number, Incident.status, Incident.closed_at
             )
+            .outerjoin(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+            .outerjoin(Incident, Incident.id == IncidentAlert.incident_id)
+            .where(Alert.dedup_key == key)
         )
-    ).scalar_one_or_none()
-    return None if confirmed is None else f"{key}:after={confirmed}"
+    ).one()
+    if stored.closed_at is None:
+        await _grow(session, stored.id, alert)
+        return None
+    confirmed = stored.status is IncidentStatus.closed_true_positive
+    if (confirmed and stored.closed_at < alert.last_seen) or await _shows_a_new_signature(
+        session, stored.id, stored.evidence, alert
+    ):
+        return f"{key}:after={stored.case_number}"
+    return None
 
 
 async def _raise(session: AsyncSession, rule_id: UUID, alert: NewAlert, now: datetime) -> bool:

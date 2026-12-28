@@ -598,10 +598,82 @@ async def test_an_alert_seen_again_brings_a_match_of_each_signature_that_is_new_
     await correlation.correlate(T0, T0 + timedelta(hours=1))
     [case] = await _cases(sessions)
     await _close(sessions, case, IncidentStatus.closed_benign, T0 + timedelta(hours=1))
-    late = await _event(sessions, _matched(6, 2025650))
-    more = replace(again, samples=((late, SampleRole.sample),), event_count=6)
-    assert await alerts.create_many([more], NOW) == 0
+    assert await alerts.create_many([replace(again, event_count=6)], NOW) == 0
     assert await samples() == expected, "what was judged stays as it was judged"
+
+
+@pytest.mark.parametrize(
+    "status", [IncidentStatus.closed_false_positive, IncidentStatus.closed_benign]
+)
+async def test_whoever_closes_a_case_has_judged_the_signatures_that_had_matched_and_no_other(
+    sessions, status: IncidentStatus
+) -> None:  # type: ignore[no-untyped-def]
+    """Somebody tries D-006 with the name from the guide and closes the case as benign. A trojan
+    on the same machine an hour later is no part of what was judged (ADR-046)."""
+    alerts, incidents = SqlAlertStore(sessions), SqlIncidentStore(sessions)
+    correlation = CorrelationService(incidents, alerts, clock=lambda: NOW)
+    numbers = (9200008, 2024216, *range(2_100_000, 2_100_011))
+    matches = {n: await _event(sessions, _matched(m, n)) for m, n in enumerate(numbers)}
+
+    async def found(*signatures: int) -> int:
+        """How many alerts a sweep raises that finds these, as D-006 writes them down."""
+        return await alerts.create_many(
+            [
+                replace(
+                    _alert("D-002", 0),
+                    evidence={"signature_ids": sorted(signatures)[:10]},
+                    samples=tuple((matches[n], SampleRole.sample) for n in signatures),
+                    event_count=len(signatures),
+                )
+            ],
+            NOW,
+        )
+
+    async def close_the_open_case() -> IncidentRecord:
+        await correlation.correlate(T0, T0 + timedelta(hours=1))
+        *_, case = await _cases(sessions)
+        await _close(sessions, case, status, NOW)
+        return case
+
+    trial, trojan, *others = numbers
+    assert await found(trial) == 1
+    first = await close_the_open_case()
+    assert await found(trial) == 0, "judged"
+    assert await found(trial, trojan) == 1
+    assert await found(trojan) == await found(trial, trojan) == 0, "told once"
+    second = await close_the_open_case()
+    assert second.id != first.id
+    assert await found(trial, trojan) == await found(trojan) == await found(trial) == 0
+
+    # Evidence has room for the numbers of ten. The samples know the others.
+    assert await found(*others[:10], trojan) == 1
+    await close_the_open_case()
+    assert await found(*others[:10], trojan) == 0
+    assert await found(*others, trojan) == 1
+    keys = [alert.dedup_key for alert in await _stored(sessions)]
+    assert sorted(key.count(":after=") for key in keys) == [0, 1, 2, 3]
+
+
+async def test_what_was_judged_stays_judged_when_its_records_are_gone(
+    sessions, migrator_engine: AsyncEngine
+) -> None:  # type: ignore[no-untyped-def]
+    """Retention deletes old records and keeps the alerts. Somebody may send the same day again."""
+    alerts = SqlAlertStore(sessions)
+    correlation = CorrelationService(SqlIncidentStore(sessions), alerts, clock=lambda: NOW)
+
+    async def sent() -> int:
+        match = await _event(sessions, _matched(0, 2024216))
+        evidence, samples = {"signature_ids": [2024216]}, ((match, SampleRole.first),)
+        found = replace(_alert("D-002", 0), evidence=evidence, samples=samples)
+        return await alerts.create_many([found], NOW)
+
+    assert await sent() == 1
+    await correlation.correlate(T0, T0 + timedelta(hours=1))
+    [case] = await _cases(sessions)
+    await _close(sessions, case, IncidentStatus.closed_benign, NOW)
+    async with migrator_engine.begin() as connection:
+        await connection.execute(text("DELETE FROM events"))
+    assert await sent() == 0
 
 
 async def test_an_alert_never_has_more_samples_than_an_alert_may_have(

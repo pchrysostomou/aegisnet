@@ -212,7 +212,7 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | Two computers with ransomware, played back on the wire of a sensor that was set up from nothing | Each was a case by itself within two minutes: one of its first call to its server, the other of its first attempt to spread |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
-More than 2,700 tests need nothing but Python, 175 run against a real PostgreSQL, and a browser suite uses the
+More than 2,800 tests need nothing but Python, 189 run against a real PostgreSQL, and a browser suite uses the
 dashboard as an analyst would. On every change CI also starts the whole stack, uploads a port scan over HTTP and
 waits for the case that has to open by itself.
 

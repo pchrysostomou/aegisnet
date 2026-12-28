@@ -10,7 +10,7 @@ BACKEND := backend
 
 .PHONY: correlate incidents incident test-correlation \
         lab-preflight lab-up lab-traffic lab-capture lab-export lab-sanitize lab-down lab-clean eval-lab test-security \
-        test-detectors gen-fixtures eval gen-scenario demo-scenario run-detectors alerts recompute-baselines baselines brief export retention create-user users create-service-token revoke-service-token service-tokens \
+        test-detectors gen-fixtures eval gen-scenario demo-scenario run-detectors alerts recompute-baselines baselines brief export retention create-user users create-service-token renew-service-token revoke-service-token service-tokens \
         help bootstrap bootstrap-force verify-ignore require-env compose-config \
         build up down compose-ps compose-logs compose-down compose-test pin-digests clean \
         backend-install lint format format-check typecheck test test-cov check \
@@ -75,7 +75,7 @@ verify-ignore: ## Prove that secrets, captures, and local artefacts cannot be co
 	            infra/lab/out/eve.json infra/lab/out/suricata.log infra/lab/out/stats.log \
 	            app.log logs/suricata.log pgdata/base coverage.xml .coverage \
 	            node_modules/x .next/build backend/.pytest_cache/x samples/external/set.zip \
-	            docker-compose.override.yml; do \
+	            samples/assets/home.yml docker-compose.override.yml; do \
 		if git check-ignore -q "$$path"; then \
 			printf '  ignored      %s\n' "$$path"; \
 		else \
@@ -83,7 +83,7 @@ verify-ignore: ## Prove that secrets, captures, and local artefacts cannot be co
 		fi; \
 	done; \
 	for path in .env.example README.md Makefile docker-compose.yml \
-	            docker-compose.override.yml.example; do \
+	            samples/assets/lab-assets.yml docker-compose.override.yml.example; do \
 		if git check-ignore -q "$$path"; then \
 			printf '  WRONGLY IGNORED  %s\n' "$$path"; fail=1; \
 		else \
@@ -123,7 +123,10 @@ up: require-env ## Build if needed, start the stack and wait until every service
 		echo "      \"aegisnet_migrator\"', that is why: run 'make down' to discard the volume,"; \
 		echo "      then 'make up' again. 'make down' deletes the ingested data with it."; \
 	fi
-	$(COMPOSE) up --build --detach --wait --wait-timeout 240
+	@$(COMPOSE) up --build --detach --wait --wait-timeout 240 || { \
+		echo "error: not every service came up. 'make compose-ps' says which one did not, and" >&2; \
+		echo "       '$(COMPOSE) logs --tail 20 <its name>' why. A mistake in .env is named there." >&2; \
+		exit 1; }
 	@echo "api:  http://127.0.0.1:8000/healthz  /readyz  /docs"
 	@echo "web:  http://127.0.0.1:3000/"
 	@$(COMPOSE) exec -T api alembic current 2>/dev/null | grep -q '(head)' || \
@@ -351,6 +354,10 @@ create-service-token: require-env ## Mint an ingest service token (NAME=, TTL_DA
 	@test -n "$(NAME)" || { echo "NAME=<label> is required"; exit 2; }
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli create-service-token $(NAME) --ttl-days $(TTL_DAYS)
 
+renew-service-token: require-env ## A new secret for a token, the old one ends (NAME=, TTL_DAYS=90)
+	@test -n "$(NAME)" || { echo "NAME=<label> is required"; exit 2; }
+	$(COMPOSE) run --rm -T api python -m aegisnet.cli renew-service-token $(NAME) --ttl-days $(TTL_DAYS)
+
 revoke-service-token: require-env ## Revoke a service token (ID=<uuid>)
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli revoke-service-token $(ID)
 
@@ -404,8 +411,8 @@ incidents: require-env ## List incidents, newest first (OPEN=1 hides closed case
 	$(COMPOSE) run --rm api python -m aegisnet.cli incidents $(if $(OPEN),--open,)
 
 brief: require-env ## Ask for an investigation brief on one case (REF=AEG-2026-0001)
-	@# Off unless BRIEF_ENABLED and a key are set. Without them this serves the committed
-	@# offline brief, clearly labelled, so the feature can be seen without sending anything.
+	@# Off unless BRIEF_ENABLED and a key are set. Without them a case of the demonstration gets
+	@# the committed sample, clearly labelled, and a case of your own network gets nothing.
 	$(COMPOSE) run --rm api python -m aegisnet.cli brief $(REF)
 
 incident: require-env ## Show one incident by case number or id (REF=AEG-2026-0001)
@@ -436,7 +443,7 @@ retention: require-env ## Show what the retention policy would remove (APPLY=1 r
 	$(COMPOSE) run --rm api python -m aegisnet.cli retention $(if $(APPLY),--apply,)
 
 export: require-env ## Write one case out as Markdown (REF=AEG-2026-0001, > case.md)
-	@# Deterministic: the same case produces the same bytes, so two exports can be diffed.
+	@# Deterministic: the same records give the same bytes, so two exports can be diffed.
 	@# `@`-prefixed because the docs teach `make export REF=… > case.md`, and make echoes an
 	@# unprefixed recipe line to *stdout*, which would put the docker command in the Markdown.
 	@$(COMPOSE) run --rm --no-TTY api python -m aegisnet.cli export $(REF)

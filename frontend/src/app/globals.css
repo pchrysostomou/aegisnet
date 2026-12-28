@@ -135,6 +135,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, var(--surface)
 .case-cell a:hover .case-title { color: var(--accent); text-decoration: underline; }
 .case-title { display: block; color: var(--text); line-height: 1.35; margin-top: 0.3rem; overflow-wrap: anywhere; }
 .whole { white-space: nowrap; }
+.one-piece { display: inline-block; max-width: 100%; }
 .badge { display: inline-block; padding: 0.12rem 0.45rem; border-radius: 2px; font-size: 0.78rem; border: 1px solid var(--border); }
 .badge[class*="sev-"] { background: color-mix(in srgb, currentColor 8%, var(--surface)); border: 0; border-left: 3px solid currentColor; font-weight: 650; white-space: nowrap; }
 .sev-1 { color: var(--sev-1); }
@@ -176,9 +177,26 @@ main h3[id] { scroll-margin-top: 1rem; }
 .control-heading { width: 100%; margin: 0 0 0.25rem; font-size: 0.95rem; }
 .field.grow { flex: 1 1 18rem; }
 .field.grow input { width: 100%; }
+.remember { width: 100%; }
+.remember label { font-weight: 550; }
+.remember ul { list-style: none; margin: 0.35rem 0; padding: 0 0 0 1.5rem; }
+.remember .control-note { padding-left: 1.5rem; }
+.first-contact { display: block; font-size: 0.82rem; color: var(--muted-text); }
+.rule-name { display: block; }
+.finding { overflow-wrap: anywhere; }
+.address { min-width: 15ch; }  /* four numbers of an IPv4 address stay on one line, and IPv6 may wrap */
+.case-head > .finding { max-width: 65ch; margin: 0 0 1rem; font-size: 1.05rem; }
+.evidence th[scope="row"], .sensors th[scope="row"] { font: inherit; text-transform: none; letter-spacing: 0; color: inherit; background: none; border-top: 0; }
+.table-scroll + .control-note { margin-top: 0.65rem; }
 section { margin-top: 1.75rem; }
 section h3, main > h3 { font: 500 1.75rem/1.2 var(--display); margin: 0 0 0.9rem; }
 
+.warnings { list-style: none; margin: 0 0 0.65rem; padding: 0; display: grid; gap: 0.5rem; }
+.warnings li { padding: 0.85rem 1rem; border-inline-start: 3px solid var(--danger); background: var(--surface); overflow-wrap: anywhere; }
+.warnings code { display: inline-block; max-width: 100%; }
+.sensors { margin-block: 1rem; }
+.sensors summary { cursor: pointer; padding: 0.25rem 0; color: var(--muted-text); font-size: 0.9rem; }
+.sensors summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .beacon-repeat summary { cursor: pointer; padding: 0.25rem 0; }
 .beacon-repeat summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .beacon-repeat .repeat-range { display: block; margin: 0.35rem 0 0 1rem; color: var(--muted-text); }
@@ -339,13 +357,15 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
   .severity-profile { width: min(100%, 22rem); }
   .filters { gap: 0.65rem; }
   .filters .field { flex: 1 1 8rem; }
-  .filters select, .filters input { width: 100%; min-width: 0; }
-  .queue-table, .queue-table tbody, .queue-table caption { display: block; }
-  .queue-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .queue-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; padding: 1rem 0.8rem; border-top: 1px solid var(--rule); }
-  .queue-table td { padding: 0; border: 0; }
-  .queue-table .case-cell, .queue-table td:last-child { width: auto; grid-column: 1 / -1; }
-  .queue-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }
+  .filters select, .filters input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+  /* Each row of these tables becomes a block of its own, with the headings beside the values. */
+  .stacks, .stacks tbody, .stacks caption { display: block; }
+  .stacks thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .stacks tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; padding: 1rem 0.8rem; border-top: 1px solid var(--rule); }
+  .stacks td, .stacks tbody th { padding: 0; border: 0; }
+  .stacks .wide { width: auto; grid-column: 1 / -1; }
+  .stacks td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }
+  th, td { padding-inline: 0.6rem; }
   .recovery-codes { columns: 1; }
   .login-spread { grid-template-columns: 1fr; }
   .login-picture { order: -1; min-height: 7.5rem; background-position: 50% 38%; }

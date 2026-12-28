@@ -25,6 +25,7 @@ from aegisnet.domain.ports import EventRow
 Signal = Literal["tunnel", "nxdomain", "long_labels"]
 """What made a client stand out, as the evidence says it."""
 
+DNS_PORT: Final = 53
 SIGNAL_SATURATION: Final = 3.0
 SUSPICIOUS_LABEL_CHARS: Final = 16
 """A label shorter than this is never called high-entropy, whatever its characters."""
@@ -125,7 +126,7 @@ class _Tally:
 class DnsAnomalyDetector:
     rule_id: Final = "D-003"
     name: Final = "DNS anomaly / possible tunnelling"
-    version: Final = 1
+    version: Final = 2
     base_severity: Final = 3
     window_seconds: Final = 600
     description: Final = (
@@ -152,20 +153,28 @@ class DnsAnomalyDetector:
         )
 
     def _client_of(self, event: EventRow) -> str | None:
-        """Queries travel client → resolver, answers (the records carrying an rcode) travel
-        resolver → client; both are attributed to the client."""
-        if event.dns_rcode is not None:
-            return None if event.dest_ip is None else str(event.dest_ip)
-        return None if event.src_ip is None else str(event.src_ip)
+        """Whoever asked: the source of a question. An answer, a record with an rcode, is written
+        from the server's side by Suricata 8 and from the client's by Suricata 7. The server is
+        the side at port 53, or else the one with the lower port."""
+        source, target = event.src_port or 0, event.dest_port or 0
+        from_the_server = event.dns_rcode is not None and (
+            source == DNS_PORT or (target != DNS_PORT and source <= target)
+        )
+        client = event.dest_ip if from_the_server else event.src_ip
+        return None if client is None else str(client)
 
     def run(self, window: EventWindow) -> list[DetectionResult]:
+        records = [
+            (client, (event.dns_query or "").rstrip(".").lower(), event)
+            for event in window.events
+            if event.event_type is EventType.dns and (client := self._client_of(event)) is not None
+        ]
+        asked = {(client, name) for client, name, event in records if event.dns_rcode is None}
+
         per_client: dict[str, _Tally] = {}
-        for event in window.events:
-            if event.event_type is not EventType.dns:
-                continue
-            client = self._client_of(event)
-            if client is None:
-                continue
+        for client, name, event in records:
+            if (client, name) not in asked:
+                continue  # an answer to nobody's question, which anybody can send
             tally = per_client.setdefault(client, _Tally())
             tally.events.append(event)
             if event.dns_rcode is not None:
@@ -174,8 +183,7 @@ class DnsAnomalyDetector:
                     tally.nxdomain += 1
                 continue
             tally.query_records += 1
-            if event.dns_query:
-                name = event.dns_query.rstrip(".").lower()
+            if name:
                 tally.names.add(name)
                 tally.per_domain.setdefault(base_domain(name), set()).add(name)
 
@@ -188,21 +196,20 @@ class DnsAnomalyDetector:
                 results.append(result)
         return results
 
-    def _busiest_domain(self, tally: _Tally) -> tuple[float, str, int, int]:
-        """The tunnelling signal (zero when no domain qualifies), then the domain outside the
-        allow-list with the most distinct names, how many, and how many of those look random."""
+    def _domain_to_name(self, tally: _Tally) -> tuple[float, str, int, int]:
+        """The tunnelling signal (zero when no domain qualifies), then the domain that an alert
+        names, how many distinct names it has, and how many of those look random. That is the
+        busiest tunnel, or else the busiest domain, and never one on the allow-list."""
         params = self.params
-        tunnel = 0.0
-        top_domain, top_names, top_suspicious = "", 0, 0
+        domains: list[tuple[bool, int, int, str]] = []
         for domain, names in tally.per_domain.items():
             if is_allowed(domain, params.allowed_suffixes):
                 continue
-            suspicious = sum(1 for n in names if looks_random(n, params.entropy_threshold))
-            if len(names) > top_names:
-                top_domain, top_names, top_suspicious = domain, len(names), suspicious
-            if len(names) >= params.unique_subdomains and suspicious * 2 >= len(names):
-                tunnel = max(tunnel, len(names) / params.unique_subdomains)
-        return tunnel, top_domain, top_names, top_suspicious
+            random = sum(1 for n in names if looks_random(n, params.entropy_threshold))
+            tunnels = len(names) >= params.unique_subdomains and random * 2 >= len(names)
+            domains.append((tunnels, len(names), random, domain))
+        tunnels, count, random, domain = max(domains, default=(False, 0, 0, ""))
+        return count / params.unique_subdomains if tunnels else 0.0, domain, count, random
 
     def _evaluate(
         self, client: str, tally: _Tally, window: EventWindow, bucket: object
@@ -210,7 +217,7 @@ class DnsAnomalyDetector:
         params = self.params
         signals: dict[Signal, float] = {}
 
-        tunnel, top_domain, top_names, top_suspicious = self._busiest_domain(tally)
+        tunnel, top_domain, top_names, top_suspicious = self._domain_to_name(tally)
         if tunnel > 0.0:
             signals["tunnel"] = tunnel
 

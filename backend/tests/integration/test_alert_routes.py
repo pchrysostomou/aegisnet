@@ -16,6 +16,7 @@ pytestmark = pytest.mark.integration
 
 ALERTS = "/api/v1/alerts"
 DETECTIONS = "/api/v1/detections"
+RULES = [f"D-00{number}" for number in range(1, 7)]
 SCANNER = "10.10.0.99"
 SWEEP = {"from": WINDOW_START.isoformat(), "to": (WINDOW_START + timedelta(minutes=20)).isoformat()}
 
@@ -36,7 +37,7 @@ async def swept(wiring: FakeWiring) -> None:
         )
     )
     outcome = await wiring.detection.sweep(WINDOW_START, WINDOW_START + timedelta(minutes=20))
-    assert outcome.alerts_created == 1 and len(outcome.runs) == 5
+    assert outcome.alerts_created == 1 and len(outcome.runs) == 6
 
 
 @pytest.mark.usefixtures("swept")
@@ -97,14 +98,14 @@ def test_rules_and_runs(
 ) -> None:
     rules = client.get(f"{DETECTIONS}/rules", headers=viewer_headers)
     assert rules.status_code == 200, rules.text
-    assert [r["rule_id"] for r in rules.json()] == ["D-001", "D-002", "D-003", "D-004", "D-005"]
+    assert [r["rule_id"] for r in rules.json()] == RULES
     rule = rules.json()[0]
     assert rule["version"] == 2 and rule["enabled"] is True
     assert rule["params"]["distinct_ports"] == 20
     assert client.get(f"{DETECTIONS}/runs", headers=viewer_headers).status_code == 403
-    runs = client.get(f"{DETECTIONS}/runs", params={"limit": 5}, headers=analyst_headers)
+    runs = client.get(f"{DETECTIONS}/runs", params={"limit": len(RULES)}, headers=analyst_headers)
     assert runs.status_code == 200, runs.text
-    assert {r["rule_id"] for r in runs.json()} == {"D-001", "D-002", "D-003", "D-004", "D-005"}
+    assert {r["rule_id"] for r in runs.json()} == set(RULES)
     [run] = [r for r in runs.json() if r["rule_id"] == "D-001"]
     assert run["status"] == "success" and run["alerts_created"] == 1
     assert (
@@ -116,7 +117,7 @@ def test_rules_and_runs(
 def test_rules_are_seeded_on_first_read(client: TestClient, viewer_headers: dict[str, str]) -> None:
     rules = client.get(f"{DETECTIONS}/rules", headers=viewer_headers)
     assert rules.status_code == 200
-    assert [r["rule_id"] for r in rules.json()] == ["D-001", "D-002", "D-003", "D-004", "D-005"]
+    assert [r["rule_id"] for r in rules.json()] == RULES
 
 
 def test_sweeps_are_queued_by_admins_only_and_audited(

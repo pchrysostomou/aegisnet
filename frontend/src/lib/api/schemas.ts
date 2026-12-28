@@ -7,6 +7,9 @@
  * drifted from the contract should fail here — loudly, in one place — rather than as an
  * undefined halfway down a component tree.
  *
+ * `backend/tests/unit/test_dashboard_contract.py` holds every list of names in this file
+ * against the one the API uses. A name that only one of the two knows would take a page down.
+ *
  * Deliberately not exhaustive. A field this dashboard does not render is a field it does not
  * validate; `.loose()` would be the opposite trade and would let a rename pass silently.
  */
@@ -44,6 +47,11 @@ export const timelineEntryType = z.enum([
 export type TimelineEntryType = z.infer<typeof timelineEntryType>;
 
 export const entityType = z.enum(["asset", "src_ip", "dest_ip", "domain"]);
+export const alertStatus = z.enum(["open", "correlated", "suppressed"]);
+export const sourceType = z.enum(["suricata_eve", "zeek_conn", "zeek_dns"]);
+
+/** Where an address has its name from, the most telling first (ADR-049). */
+export const nameSource = z.enum(["inventory", "tls", "http", "dns"]);
 
 /** 1..5, the only severities the backend will emit. */
 export const severity = z.number().int().min(1).max(5);
@@ -80,21 +88,77 @@ export const alert = z.object({
   first_seen: isoDateTime,
   last_seen: isoDateTime,
   event_count: z.number().int(),
-  status: z.enum(["open", "correlated", "suppressed"]),
+  status: alertStatus,
   evidence: z.record(z.string(), z.unknown()),
 });
 export type Alert = z.infer<typeof alert>;
 
-export const alertDetail = alert.extend({
-  observations: z.array(z.object({
-    sample_id: z.uuid(), event_id: z.uuid(), batch_id: z.uuid(),
-    source_type: z.enum(["suricata_eve", "zeek_conn", "zeek_dns"]), source_label: z.string(),
-    sensor_uid: z.string().nullable(), event_time: isoDateTime, event_type: z.string(),
-    src_ip: z.string().nullable(), dest_ip: z.string().nullable(),
-    src_port: z.number().int().nullable(), dest_port: z.number().int().nullable(), proto: z.string().nullable(),
-    bytes_toserver: z.number().nonnegative().nullable(), dns_query: z.string().nullable(),
-  })),
+/** A device, the network it calls at the rhythm of a machine, and the port (ADR-048). */
+const service = z.object({ device: z.string(), network: z.string(), port: z.number().int() });
+
+/** What an address is called: by the inventory, or by the machine that asked for it. */
+export const addressName = z.object({ address: z.string(), name: z.string(), source: nameSource });
+export type AddressName = z.infer<typeof addressName>;
+
+/** What a signature of the sensor recognises, in the words of its publisher. */
+export const signatureName = z.object({ id: z.number().int(), text: z.string() });
+export type SignatureName = z.infer<typeof signatureName>;
+
+/** The first call that is on record, and the first record of the device itself. */
+export const firstContact = z.object({ at: isoDateTime, device_since: isoDateTime });
+export type FirstContact = z.infer<typeof firstContact>;
+
+/** The regular connections a case is about. `known_since` is null while they are reported. */
+export const caseService = service.extend({
+  known_since: isoDateTime.nullable(),
+  first_contact: firstContact.nullable(),
+  names: z.array(z.string()),
 });
+export type CaseService = z.infer<typeof caseService>;
+
+export const knownService = service.extend({
+  id: z.uuid(),
+  incident_id: z.uuid(),
+  case_number: z.string(),
+  closure_reason: z.string().nullable(),
+  created_at: isoDateTime,
+  removed_at: isoDateTime.nullable(),
+  last_seen: isoDateTime.nullable(),
+  last_alert_id: z.uuid().nullable(),
+});
+export type KnownService = z.infer<typeof knownService>;
+
+/** One record behind an alert, as the sensor wrote it. */
+export const sensorObservation = z.object({
+  sample_id: z.uuid(), event_id: z.uuid(), batch_id: z.uuid(),
+  source_type: sourceType, source_label: z.string(),
+  sensor_uid: z.string().nullable(), event_time: isoDateTime, event_type: z.string(),
+  src_ip: z.string().nullable(), dest_ip: z.string().nullable(),
+  src_port: z.number().int().nullable(), dest_port: z.number().int().nullable(), proto: z.string().nullable(),
+  bytes_toserver: z.number().nonnegative().nullable(), dns_query: z.string().nullable(),
+  sig_signature: z.string().nullable(), sig_signature_id: z.number().int().nullable(),
+});
+export type SensorObservation = z.infer<typeof sensorObservation>;
+
+export const alertDetail = alert.extend({
+  incident_id: z.uuid().nullable(),
+  case_number: z.string().nullable(),
+  names: z.array(addressName),
+  signatures: z.array(signatureName),
+  first_contact: firstContact.nullable(),
+  known_service: knownService.nullable(),
+  observations: z.array(sensorObservation),
+});
+
+/** A rule in its own words, from the registry. */
+export const rule = z.object({
+  rule_id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  mitre_hint: z.string().nullable(),
+});
+export const ruleList = z.array(rule);
+export type Rule = z.infer<typeof rule>;
 
 export const timelineEntry = z.object({
   id: z.uuid(),
@@ -108,11 +172,27 @@ export const timelineEntry = z.object({
 });
 export type TimelineEntry = z.infer<typeof timelineEntry>;
 
+export const briefStatus = z.enum(["complete", "failed"]);
+export type BriefStatus = z.infer<typeof briefStatus>;
+
+/** `offline_fixture` is the sample committed to the repository, stored on a case of the demonstration
+ * while the feature is off. It must never be shown as something a model said (ADR-031), which is why it is
+ * a field rather than an inference from `model` being null. */
+export const briefSource = z.enum(["perplexity", "offline_fixture"]);
+export type BriefSource = z.infer<typeof briefSource>;
+
 export const incidentDetail = incident.extend({
+  services: z.array(caseService),
+  names: z.array(addressName),
+  signatures: z.array(signatureName),
   alerts: z.array(alert),
   timeline: z.array(timelineEntry),
   timeline_truncated: z.boolean(),
+  /** Grows with everything that joins the case. Whoever closes it hands back what they saw. */
+  revision: z.number().int().nonnegative(),
   allowed_transitions: z.array(incidentStatus),
+  /** Where a brief would come from if somebody asked now; null when nobody can be asked. */
+  brief_offer: briefSource.nullable(),
 });
 export type IncidentDetail = z.infer<typeof incidentDetail>;
 
@@ -137,15 +217,6 @@ export type NotePage = z.infer<typeof notePage>;
 
 export const timelinePage = page(timelineEntry);
 export type TimelinePage = z.infer<typeof timelinePage>;
-
-export const briefStatus = z.enum(["complete", "failed"]);
-export type BriefStatus = z.infer<typeof briefStatus>;
-
-/** `offline_fixture` is the sample committed to the repository, served when the feature is off.
- * It must never be shown as something a model said (ADR-031), which is why it is a field rather
- * than an inference from `model` being null. */
-export const briefSource = z.enum(["perplexity", "offline_fixture"]);
-export type BriefSource = z.infer<typeof briefSource>;
 
 export const briefCitation = z.object({
   id: z.number().int(),
@@ -198,7 +269,11 @@ export type Brief = z.infer<typeof brief>;
 export const briefList = z.array(brief);
 export type BriefList = z.infer<typeof briefList>;
 
-export const assetEnvironment = z.enum(["prod", "staging", "dev", "lab", "unknown"]);
+export const knownServicePage = page(knownService);
+export type KnownServicePage = z.infer<typeof knownServicePage>;
+
+export const assetEnvironments = ["lab", "dev", "staging", "prod_sim"] as const;
+export const assetEnvironment = z.enum(assetEnvironments);
 
 export const assetNetwork = z.object({
   id: z.uuid(),
@@ -224,7 +299,8 @@ export type Asset = z.infer<typeof asset>;
 export const assetPage = page(asset);
 export type AssetPage = z.infer<typeof assetPage>;
 
-export const auditResult = z.enum(["success", "denied", "error"]);
+export const auditResults = ["success", "denied", "error"] as const;
+export const auditResult = z.enum(auditResults);
 
 export const auditRow = z.object({
   id: z.number().int(),
@@ -243,6 +319,53 @@ export type AuditRow = z.infer<typeof auditRow>;
 
 export const auditPage = page(auditRow);
 export type AuditPage = z.infer<typeof auditPage>;
+
+/** What can be wrong with a sensor, or with the rules that read its records (ADR-050). */
+export const sensorProblem = z.enum([
+  "access_ended", "silent", "refused", "hears_nothing", "loses_packets", "no_signatures",
+  "access_ends_soon",
+]);
+export type SensorProblem = z.infer<typeof sensorProblem>;
+
+/** Why a rule has not done all of its work for some hours (ADR-051). */
+export const unfinished = z.enum(["failed", "too_many_records", "too_many_alerts"]);
+export type Unfinished = z.infer<typeof unfinished>;
+
+const howMany = z.number().int().nonnegative();
+export const sensor = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  heard_at: isoDateTime,
+  token_expires_at: isoDateTime,
+  report: z.object({
+    received_at: isoDateTime,
+    seconds: howMany,
+    packets: howMany,
+    lost: howMany,
+    signatures: howMany,
+    signatures_failed: howMany,
+  }),
+  problems: z.array(sensorProblem),
+});
+export type Sensor = z.infer<typeof sensor>;
+
+export const sensorHealth = z.object({
+  sensors: z.array(sensor),
+  rules: z.object({
+    ran_at: isoDateTime.nullable(),
+    stopped: z.boolean(),
+    unfinished: z
+      .object({
+        rule_id: z.string(),
+        window_start: isoDateTime,
+        window_end: isoDateTime,
+        why: unfinished,
+      })
+      .nullable(),
+    without_case: howMany,
+  }),
+});
+export type SensorHealth = z.infer<typeof sensorHealth>;
 
 export const roles = ["viewer", "analyst", "admin"] as const;
 export const role = z.enum(roles);

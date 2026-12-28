@@ -12,14 +12,17 @@ and served is [ADR-031](adr/ADR-031-a-brief-is-append-only-and-a-failure-is-a-br
 ### Three things to know before reading the endpoints
 
 **It is off by default.** `BRIEF_ENABLED` is false and there is no key in a fresh checkout. In
-that state `POST` still answers `201`, with the committed sample in `samples/briefs/` and
-`"source": "offline_fixture"`. Nothing leaves the machine, and nothing in the response
-pretends a model wrote it.
+that state `POST` answers `409` and stores nothing. The one exception is a case whose evidence came
+with a registered dataset, as the demonstration's does: there it answers `201` with the committed
+sample in `samples/briefs/` and `"source": "offline_fixture"`. Nothing leaves the machine, and nothing
+in the response pretends a model wrote it
+([ADR-047](adr/ADR-047-the-sample-brief-stands-on-sample-data-only.md)).
 
 **A failure is stored, not raised.** Every way the call itself can go wrong — the daily budget is
 spent, a 503, an answer that would not parse, an answer the safety filter refused — is a row with
-`"status": "failed"` and a short `failure_reason`, answered `201`. Two things are refused before
-anything is stored: an unknown case, which is `404`, and an ask past a daily limit, which is `429`.
+`"status": "failed"` and a short `failure_reason`, answered `201`. Three things are refused before
+anything is stored: an unknown case, which is `404`, an ask past a daily limit, which is `429`, and
+an ask while nobody can be asked, which is the `409` above.
 
 **A brief never changes the case.** It appends one `brief_generated` timeline entry and one
 `brief.generated` audit row. It cannot move a severity, a status or an alert; there is no field
@@ -29,7 +32,9 @@ in the response through which it could try.
 
 **`POST /api/v1/incidents/{id}/briefs`** — `briefs.generate` · no body. Builds the redacted
 evidence packet, asks, and stores the outcome as the next version. `201` with the brief;
-`404 not_found` if there is no such case. Rate limited as a default-class write, and by two daily
+`404 not_found` if there is no such case; `409 conflict` while briefs are off, except on sample data.
+Before anybody asks, `brief_offer` in [the case](api-milestone-3.md) says which it would be:
+`perplexity`, `offline_fixture` or null. Rate limited as a default-class write, and by two daily
 limits: `BRIEF_INCIDENT_DAILY_LIMIT` (10 for one case) and `BRIEF_USER_DAILY_LIMIT` (20 for one
 analyst). Past either, or when Redis cannot count it, the answer is `429` and nothing is written.
 
@@ -108,10 +113,10 @@ system, and an answer that asks for one in its prose is refused whole. The one e
 not count it), `response_too_large` (more than 256 KiB), `malformed_json` (the HTTP body), `no_content`,
 `malformed_brief` (the model's own answer), `schema_rejected`, `safety_rejected`, `http_<status>`
 for a status the API returned, or an httpx exception's class name (`ConnectTimeout`,
-`ReadTimeout`, `ConnectError`, …) when the request never completed. `disabled` and `unconfigured`
-appear only if the committed sample cannot be used either. The exception's *type* and
-never the exception: an httpx error carries the request, and the request carries the
-`Authorization` header.
+`ReadTimeout`, `ConnectError`, …) when the request never completed: the exception's *type* and
+never the exception, because an httpx error carries the request, and the request carries the
+`Authorization` header. Briefs that a version before 2.2.0 stored can also say `disabled` or
+`unconfigured`.
 
 ### What it records
 
@@ -142,7 +147,7 @@ Markdown.
 
 **The same case gives the same bytes** — the same case *and the same permission*, precisely.
 Two exports can be compared, and a difference means that the case changed, or the inventory entry of
-one of its assets, rather than the renderer.
+one of its assets, or the records behind its names, rather than the renderer.
 Four things follow, and are worth knowing:
 
 - **The export writes nothing to the case.** No timeline entry — one would change the case the

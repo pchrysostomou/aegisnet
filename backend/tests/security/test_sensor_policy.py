@@ -4,10 +4,14 @@ and no more. The sender itself is tested in tests/unit/test_send_events.py."""
 from __future__ import annotations
 
 import re
+import subprocess
+from pathlib import Path
 
 import pytest
+import yaml
 
 from aegisnet.domain.detectors.auth_burst import AuthBurstParams
+from aegisnet.domain.detectors.known_malware import THREATS
 from tests.conftest import REPO_ROOT
 
 pytestmark = pytest.mark.security
@@ -20,25 +24,46 @@ SIGNATURES = [
 ]
 
 
+TRIAL = "known-malware.aegisnet.test"
+
+
 def settings(unit: str) -> set[str]:
     return set((SENSOR / unit).read_text(encoding="utf-8").splitlines())
+
+
+def guide() -> str:
+    return (REPO_ROOT / "docs" / "live-sensor.md").read_text(encoding="utf-8")
 
 
 def test_a_signature_only_ever_reports() -> None:
     sids = [int(sid) for line in SIGNATURES for sid in re.findall(r"\bsid:(\d+);", line)]
 
-    assert len(SIGNATURES) == len(sids) == len(set(sids)) == 7
+    assert len(SIGNATURES) == len(sids) == len(set(sids)) == 8
     assert all(line.startswith("alert ") for line in SIGNATURES)
     assert all(9_200_001 <= sid <= 9_200_099 for sid in sids), "the range the file claims"
 
 
 def test_d_002_counts_every_alert_that_the_signatures_raise() -> None:
-    raised = [line for line in SIGNATURES if "flowbits:noalert" not in line]
+    raised = [line for line in SIGNATURES if "flowbits:noalert" not in line and TRIAL not in line]
     said = [re.findall(r'msg:"([^"]+)"', line)[0].lower() for line in raised]
 
     assert len(said) == 4, "HTTP, FTP, Telnet and SSH"
     for text in said:
         assert any(pattern in text for pattern in AuthBurstParams().signature_patterns), text
+
+
+def test_the_guide_s_trial_is_known_malware_to_d_006_and_to_nobody_else() -> None:
+    """Looking up one name shows that everything between the network and the queue works. The name
+    ends in ``.test``, which nobody can register (RFC 2606)."""
+    [trial] = [line for line in SIGNATURES if TRIAL in line]
+
+    assert f"\nnslookup {TRIAL}\n" in guide()
+    assert trial.startswith("alert dns $HOME_NET any -> any any ") and f'content:"{TRIAL}"' in trial
+    assert "classtype:trojan-activity;" in trial, "which Suricata writes as the category below"
+    assert THREATS["a network trojan was detected"] == "malware"
+    assert "not malware" in trial, "whoever opens the case reads that it was a trial"
+    assert "`HOME_NET`" in guide(), "and what to do when it is silent about a computer"
+    assert not any(pattern in trial.lower() for pattern in AuthBurstParams().signature_patterns)
 
 
 def test_over_http_only_a_password_that_was_sent_and_refused_counts() -> None:
@@ -80,8 +105,7 @@ def test_the_guide_leaves_the_tunnel_s_key_one_port_and_no_shell() -> None:
     """``restrict`` alone still lets the key run commands, and ``port-forwarding`` lets it open
     ports on AegisNet's machine, and Unix sockets, which only the server's own setting forbids.
     Each option here was tried against an OpenSSH server."""
-    guide = (REPO_ROOT / "docs" / "live-sensor.md").read_text(encoding="utf-8")
-    [options] = re.findall(r"^restrict,.*$", guide, re.M)
+    [options] = re.findall(r"^restrict,.*$", guide(), re.M)
 
     assert options.split(",") == [
         "restrict",
@@ -90,7 +114,7 @@ def test_the_guide_leaves_the_tunnel_s_key_one_port_and_no_shell() -> None:
         'permitlisten="127.0.0.1:1"',
         'command="/usr/sbin/nologin"',
     ]
-    assert "\necho 'AllowStreamLocalForwarding no' | sudo tee /etc/ssh/sshd_config.d/" in guide
+    assert "\necho 'AllowStreamLocalForwarding no' | sudo tee /etc/ssh/sshd_config.d/" in guide()
 
 
 def test_the_tunnel_opens_no_port_to_the_network() -> None:
@@ -100,3 +124,116 @@ def test_the_tunnel_opens_no_port_to_the_network() -> None:
 
     assert "-L 127.0.0.1:8000:127.0.0.1:8000 " in command
     assert not re.search(r" -(g|R|D)\b|GatewayPorts", command)
+
+
+def test_the_signatures_of_the_day_leave_the_project_s_own_in_place() -> None:
+    """suricata-update writes one file with every signature that Suricata reads. What is not in its
+    sources is gone the next morning, and D-002 with it."""
+    update = yaml.safe_load((SENSOR / "update.yaml").read_text(encoding="utf-8"))
+    [copied] = re.findall(r"^sudo cp (.+) /etc/suricata/$", guide(), re.M)
+
+    assert set(update) == {"local", "reload-command"}, "its other settings stay as they come"
+    assert update["local"] == ["/etc/suricata/aegisnet.rules"]
+    assert update["reload-command"].endswith(" suricata"), "it goes on listening while it reads"
+    assert copied.split() == [
+        "infra/sensor/aegisnet.rules",
+        "infra/sensor/*.conf",
+        "infra/sensor/update.yaml",
+    ]
+
+
+def test_no_signature_of_somebody_else_makes_the_sensor_act() -> None:
+    """``reject`` sends packets to both ends of a connection even when Suricata only listens.
+    suricata-update gives every signature to ``re.sub`` with the two texts of such a line. On Ubuntu
+    24.04 it made alerts of ``reject`` and ``drop``. The three others are here for a newer version:
+    that one does not know them and leaves their signatures out."""
+    [line] = [line for line in settings("modify.conf") if line and not line.startswith("#")]
+    whom, pattern, becomes = re.fullmatch(r'(\S+) "(.+)" "(.+)"', line).groups()  # type: ignore[union-attr]
+
+    assert whom == "re:.", "every one"
+    for action in ("reject", "rejectsrc", "rejectdst", "rejectboth", "drop", "alert"):
+        signature = ' tcp any any -> any any (msg:"please reject this drop"; sid:1;)'
+        assert re.sub(pattern, becomes, action + signature) == "alert" + signature
+
+
+def test_only_what_no_rule_reads_is_switched_off() -> None:
+    """Suricata's remarks about packets come from files of its own, all of them named *-events."""
+    assert {line for line in settings("disable.conf") if line and not line.startswith("#")} == {
+        "group:*-events.rules"
+    }
+
+
+def test_a_day_without_a_connection_costs_no_signature() -> None:
+    """Without ``--fail``, suricata-update takes a source that it could not fetch for an empty one.
+    Tried on Ubuntu 24.04 with the connection cut: only our own were left of 53,434."""
+    unit = settings("aegisnet-signatures.service")
+    [command] = [line for line in unit if line.startswith("ExecStart=")]
+    timer = settings("aegisnet-signatures.timer")
+
+    assert "--fail" in command.split()
+    assert unit >= {"Type=oneshot", "NoNewPrivileges=yes", "ProtectHome=yes"}
+    assert unit >= {"ProtectSystem=strict", "ReadWritePaths=/etc/suricata /var/lib/suricata"}
+    assert timer >= {"OnCalendar=daily", "Persistent=yes", "WantedBy=timers.target"}
+
+
+def test_the_sensor_learns_every_day_which_addresses_are_the_network_s_own() -> None:
+    """Nearly every signature about malware asks for ``$HOME_NET``, and Ubuntu fills it with private
+    IPv4 ranges only. The daily job must read it again even when no signature is new, and its own
+    failure must not cost the signatures of the day."""
+    [installed] = re.findall(r"^sudo install -m 755 tools/home_networks.py (\S+)$", guide(), re.M)
+    [written] = re.findall(r"^sudo aegisnet-home-networks (\S+)", guide(), re.M)
+    unit = settings("aegisnet-signatures.service")
+    [fetch] = [line for line in unit if line.startswith("ExecStart=")]
+
+    assert (SENSOR.parents[1] / "tools" / "home_networks.py").is_file()
+    assert f"ExecStartPre=-{installed} {written}" in unit
+    assert "--no-reload" in fetch.split(), "once a day is enough: it takes a minute of a core"
+    reload = "/usr/bin/systemctl try-reload-or-restart suricata"
+    assert f"ExecStopPost={reload}" in unit, "which runs on a day without a connection too"
+
+
+def test_the_sensor_opens_no_packet_that_a_stranger_wrapped_in_another() -> None:
+    """It would name the addresses that it finds inside, and those are whatever the sender wrote. In
+    Ubuntu's file much else is ``enabled: true``, and that stays."""
+    [change] = re.findall(r"^sudo sed -i '(/.decoder:/.+)' /etc/suricata/\S+yaml", guide(), re.M)
+    kinds = "\n".join(f"  {kind}:\n    enabled: true\n" for kind in ("teredo", "vxlan", "geneve"))
+    before = "eve-log:\n  enabled: true\n"
+    after = "##\n## Performance\n##\nluajit:\n  enabled: true\n"
+    came = f"{before}decoder:\n{kinds}\n{after}"
+    is_now = subprocess.run(  # noqa: S603 - sed itself, on a text of this test
+        ["sed", change],  # noqa: S607
+        input=came,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert is_now == f"{before}decoder:\n{kinds.replace('true', 'false')}\n{after}"
+
+
+def test_a_newer_version_leaves_alone_what_the_owner_of_the_sensor_wrote() -> None:
+    """The commands that set a sensor up empty the file with the token, and put the project's
+    ``disable.conf`` over the one in which somebody wrote down the signatures that were wrong."""
+    [update] = [
+        block for block in re.findall(r"```bash\n(.+?)```", guide(), re.S) if "git pull" in block
+    ]
+    placed = re.findall(r"^ *sudo (?:cp|install -m 755) (.+) \S+$", update, re.M)
+    files = {
+        path.relative_to(REPO_ROOT)
+        for names in placed
+        for name in names.split()
+        for path in REPO_ROOT.glob(name)
+    }
+    tools = {Path("tools/home_networks.py"), Path("tools/send_events.py")}
+
+    assert "sender.env" not in update
+    assert files == tools | {
+        path.relative_to(REPO_ROOT) for path in SENSOR.iterdir() if path.name != "disable.conf"
+    }
+
+
+def test_the_guide_uses_every_file_that_is_there_for_a_sensor() -> None:
+    text = guide()
+    for path in SENSOR.iterdir():
+        patterns = (path.name, f"{path.stem}.*", f"*{path.suffix}")
+        assert any(f"infra/sensor/{pattern}" in text for pattern in patterns), path.name

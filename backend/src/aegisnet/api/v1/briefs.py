@@ -4,9 +4,10 @@ A viewer may read a brief, because it is a narrative about alerts they may alrea
 an analyst may ask for one: generating a brief spends money and sends an evidence packet
 outside the deployment, and both of those are decisions rather than lookups.
 
-Generating never fails the request. Every way the call can go wrong is stored as a brief with
+A call that fails never fails the request. Every way it can go wrong is stored as a brief with
 `status: failed` and a short reason, and answered `201` — the incident is completely usable
-without a brief, and "the API was down" is worth recording rather than losing in a 502.
+without a brief, and "the API was down" is worth recording rather than losing in a 502. With the
+feature off there is no call, and an ask about a real case is a `409` that stores nothing.
 """
 
 from __future__ import annotations

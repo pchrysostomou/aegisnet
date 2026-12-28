@@ -51,6 +51,9 @@ logs/
 # Operator-fetched public datasets are licence-restricted and stay local.
 samples/external/
 
+# The names and addresses of somebody's own machines (docs/live-sensor.md).
+samples/assets/home*.yml
+
 # ---------------------------------------------------------------- database volumes / dumps
 pgdata/
 infra/postgres/data/

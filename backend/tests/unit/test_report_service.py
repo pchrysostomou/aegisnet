@@ -41,6 +41,7 @@ from aegisnet.domain.ports import (
     TimelineEntryRecord,
 )
 from aegisnet.domain.reports import escape
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.report_service import (
     MAX_NOTES,
     MAX_TIMELINE_ENTRIES,
@@ -48,6 +49,7 @@ from aegisnet.services.report_service import (
     ReportIncidentNotFoundError,
     ReportService,
 )
+from tests.fakes import FakeAddressBook
 
 pytestmark = pytest.mark.unit
 
@@ -217,6 +219,7 @@ def _service(
         events=events or StubEvents(),  # type: ignore[arg-type]
         ingest=ingest or StubIngest(),  # type: ignore[arg-type]
         assets=assets or StubAssets(),  # type: ignore[arg-type]
+        addresses=AddressService(FakeAddressBook()),
     )
 
 

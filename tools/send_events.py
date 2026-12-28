@@ -13,6 +13,9 @@ it finishes the old file and every one after it, compressed with gzip or not, be
 With ``--notes FILE`` it writes down how far it got, and goes on from there when it is started
 again. Without, it begins with the current file, and AegisNet skips every line it already has.
 
+Every ten minutes it also tells AegisNet how the sensor itself is doing: how many packets it heard
+and lost, and how many signatures it knows. That is how AegisNet notices when a sensor goes quiet.
+
 The token is read from the environment, because a command line is visible to every user of the
 machine. It is sent to the address given with ``--url`` and nowhere else: proxies are not used
 and redirects are not followed.
@@ -36,14 +39,18 @@ import time
 import urllib.parse
 import zlib
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO, NamedTuple, cast
 
 UPLOAD_BYTES = 2 * 1024 * 1024
 """An upload may hold 50 MiB and 200,000 lines, but AegisNet waits two minutes for it. This much
 takes little more than one over a line that carries a quarter of a megabit a second."""
-ABOUT_THE_SENSOR = (b'"event_type":"stats"', b'"event_type":"engine"')
+STATS = b'"event_type":"stats"'
+ABOUT_THE_SENSOR = (STATS, b'"event_type":"engine"')
 """Records of the sensor's own health. AegisNet would keep each one as a rejected line."""
+REPORT_EVERY = 600.0
+"""Seconds between two reports about the sensor. What it wrote longer ago says nothing about now."""
 LONGEST_PAUSE = 60.0
 """Between two tries when AegisNet does not say how long to wait. When it does, that is kept to."""
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -286,15 +293,23 @@ def write_notes(file: Path, place: Place) -> None:
 
 def upload(address: str, token: str, lines: bytes) -> None:
     """Hand the lines over. AegisNet answers as soon as it has them and works on them alone."""
+    _post(address, token, lines, "application/x-ndjson", accepted=202)
+
+
+def tell(address: str, token: str, numbers: dict[str, int]) -> None:
+    _post(address, token, json.dumps(numbers).encode(), "application/json", accepted=204)
+
+
+def _post(address: str, token: str, body: bytes, content_type: str, *, accepted: int) -> None:
     where = urllib.parse.urlsplit(address)
     kind = http.client.HTTPSConnection if where.scheme == "https" else http.client.HTTPConnection
     connection = kind(where.hostname or "", where.port, timeout=130)
     target = where._replace(scheme="", netloc="").geturl()
-    headers = {"Content-Type": "application/x-ndjson", "X-Ingest-Token": token}
+    headers = {"Content-Type": content_type, "X-Ingest-Token": token}
     try:
         connection.connect()
         with contextlib.suppress(ConnectionError):  # whoever says no may not listen to the end
-            connection.request("POST", target, lines, headers)
+            connection.request("POST", target, body, headers)
         answer = connection.getresponse()
         asked = answer.headers.get("Retry-After", "")
         try:
@@ -308,7 +323,7 @@ def upload(address: str, token: str, lines: bytes) -> None:
     if answer.status in (408, 429) or answer.status >= 500:
         seconds = float(asked) if asked.isdecimal() else None
         raise NotNowError(f"AegisNet answered {answer.status}{said}", seconds)
-    if answer.status != 202:
+    if answer.status != accepted:
         raise RefusedError(f"AegisNet answered {answer.status}{said}")
 
 
@@ -317,6 +332,71 @@ def _message(body: bytes) -> str:
         return ": " + str(json.loads(body)["error"]["message"])
     except (ValueError, KeyError, TypeError):
         return ""
+
+
+class Health:
+    """What the sensor counts about itself, for a report to AegisNet every ten minutes."""
+
+    def __init__(
+        self,
+        tell: Callable[[dict[str, int]], None],
+        *,
+        say: Callable[[str], None],
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._tell, self._say, self._clock = tell, say, clock
+        self._line = b""
+        self._told: dict[str, int] = {}
+        self._at = float("-inf")
+
+    def read(self, block: bytes) -> None:
+        for line in block.splitlines():
+            if STATS in line:
+                self._line = line
+
+    def report(self) -> None:
+        """Nothing hangs on a single report. One that is not taken is not sent again, and the
+        next one includes what it had to say."""
+        now = self._clock()
+        if abs(now - self._at) < REPORT_EVERY:
+            return
+        counted = _counted(self._line, now)
+        if counted is None:
+            return
+        # A sensor that was started again counts from the beginning.
+        before = {} if any(counted[key] < self._told.get(key, 0) for key in _TOTALS) else self._told
+        since = {key: counted[key] - before.get(key, 0) for key in _TOTALS}
+        self._at = now
+        try:
+            self._tell({**counted, **since, "seconds": max(1, since["seconds"])})
+        except (NotNowError, RefusedError) as error:
+            self._say(f"the report about the sensor was not taken: {error}")
+        else:
+            self._told = counted
+
+
+_TOTALS = ("seconds", "packets", "lost")
+"""What the sensor counts from its start. The signatures are as many as it knows now."""
+
+
+def _counted(line: bytes, now: float) -> dict[str, int] | None:
+    """The few numbers of a ``stats`` record that AegisNet asks for, unless it is an old one."""
+    try:
+        record = json.loads(line)
+        written = datetime.strptime(record["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z").timestamp()
+        stats = record["stats"]
+        card = stats.get("capture", {})
+        engines = stats.get("detect", {}).get("engines", [])
+        counted = {
+            "seconds": int(stats["uptime"]),
+            "packets": int(card.get("kernel_packets", stats["decoder"]["pkts"])),
+            "lost": int(card.get("kernel_drops", 0)),
+            "signatures": sum(int(engine["rules_loaded"]) for engine in engines),
+            "signatures_failed": sum(int(engine["rules_failed"]) for engine in engines),
+        }
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return counted if abs(now - written) < REPORT_EVERY else None
 
 
 def _records(block: bytes) -> list[bytes]:
@@ -355,6 +435,7 @@ def follow(
     every: float,
     once: bool = False,
     notes: Path | None = None,
+    health: Health | None = None,
     pause: Callable[[float], None] = time.sleep,
     say: Callable[[str], None],
 ) -> None:
@@ -367,6 +448,9 @@ def follow(
         waited = bool(lines) and _deliver(lines, send, pause, say)
         if block and notes is not None:
             write_notes(notes, log.place)
+        if health is not None:
+            health.read(block)
+            health.report()
         if waited or len(block) > UPLOAD_BYTES // 2:
             continue  # there is probably more
         if not once:
@@ -375,7 +459,8 @@ def follow(
             return
 
 
-def ingest_address(url: str, label: str, *, allow_http: bool) -> str:
+def checked(url: str, *, allow_http: bool) -> str:
+    """The address of AegisNet, if the token may be sent there."""
     try:
         parts = urllib.parse.urlsplit(url)
         usable = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
@@ -388,8 +473,7 @@ def ingest_address(url: str, label: str, *, allow_http: bool) -> str:
             f"the token would cross the network to {parts.hostname} unencrypted: use https, "
             "or --allow-http on a network where nobody else can listen"
         )
-    query = urllib.parse.urlencode({"source_label": label})
-    return f"{url.rstrip('/')}/api/v1/ingest/eve?{query}"
+    return f"{url.rstrip('/')}/api/v1"
 
 
 def main() -> int:
@@ -419,17 +503,19 @@ def main() -> int:
         sys.stdout.flush()
 
     try:
-        address = ingest_address(args.url, args.label, allow_http=args.allow_http)
+        api = checked(args.url, allow_http=args.allow_http)
+        records = f"{api}/ingest/eve?{urllib.parse.urlencode({'source_label': args.label})}"
         place = None if args.notes is None else read_notes(args.notes, say)
         log = Log(args.log, place=place, new_only=args.new_only, say=say)
         if args.notes is not None:
             write_notes(args.notes, log.place)
         follow(
             log,
-            lambda lines: upload(address, token, lines),
+            lambda lines: upload(records, token, lines),
             every=args.every,
             once=args.once,
             notes=args.notes,
+            health=Health(lambda numbers: tell(f"{api}/sensors/report", token, numbers), say=say),
             say=say,
         )
     except (RefusedError, OSError) as error:

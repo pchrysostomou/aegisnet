@@ -74,8 +74,10 @@ AegisNet is finished and no longer maintained. This is its last release, and no 
   after twelve hours without use, long before the refresh token itself would run out
   ([ADR-026](docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md)).
 - **Service tokens** are the only credential ingest sensors hold. They carry the `ingest_service` role
-  and can do nothing but ingest and read the version route. They are minted and revoked from the
-  operator CLI (`make create-service-token`, `make revoke-service-token`) and printed exactly once.
+  and can do nothing but ingest, report on their own sensor and read the version route. They are
+  minted, renewed and revoked from the operator CLI (`make create-service-token`,
+  `make renew-service-token`, `make revoke-service-token`) and printed exactly once. A renewed token
+  keeps its name and gets a new secret, and the old secret ends at that moment.
 - **Users** are created only from the operator CLI (`make create-user`). The password is read from
   stdin, never from argv, so it stays out of shell history and process lists. There is no
   self-registration. `make change-user EMAIL=…` gives an account another role (`ROLE=…`) or closes it
@@ -109,22 +111,23 @@ the route and the permission.
 | `assets.read` — list, get, resolve | ✓ | ✓ | ✓ | |
 | `events.read` — list, stats (no payload) | ✓ | ✓ | ✓ | |
 | `alerts.read` — alerts, alert detail with its sensor evidence, the rule registry | ✓ | ✓ | ✓ | |
-| `incidents.read` — cases, their alerts, timeline, notes and the Markdown export | ✓ | ✓ | ✓ | |
+| `incidents.read` — cases, their alerts, timeline, notes and the Markdown export, the known services, how the sensors are doing | ✓ | ✓ | ✓ | |
 | `briefs.read` — investigation briefs on a case | ✓ | ✓ | ✓ | |
 | `assets.write` — create, patch | | ✓ | ✓ | |
 | `events.payload` — payload in lists, `GET /events/{id}` | | ✓ | ✓ | |
 | `ingest.read` — batches, rejects | | ✓ | ✓ | |
 | `detections.read` — detector runs and baselines | | ✓ | ✓ | |
-| `incidents.write` — status transitions, notes | | ✓ | ✓ | |
+| `incidents.write` — status transitions, notes, taking a service off the list of known ones | | ✓ | ✓ | |
 | `briefs.generate` — ask for a brief (spends budget, sends a packet outward) | | ✓ | ✓ | |
 | `assets.admin` — bulk create, deactivate | | | ✓ | |
 | `ingest.write` — `POST /ingest/eve`, `POST /ingest/zeek/conn`, `POST /ingest/zeek/dns` | | | ✓ | ✓ |
+| `sensors.report` — `POST /sensors/report`, about the sensor that the token belongs to | | | | ✓ |
 | `ingest.import` — `POST /ingest/import` | | | ✓ | |
 | `audit.read` — `GET /audit` | | | ✓ | |
 | `detections.run` — `POST /detections/sweeps`, `POST /detections/baselines/recompute` | | | ✓ | |
 
 Roles nest (viewer ⊂ analyst ⊂ admin) and a service token is not a user: it cannot read its own
-batches. The matrix is `ROLE_PERMISSIONS` in `backend/src/aegisnet/domain/auth.py` and is asserted role
+batches, and nobody, an administrator included, can report on a sensor in its place. The matrix is `ROLE_PERMISSIONS` in `backend/src/aegisnet/domain/auth.py` and is asserted role
 by route in `backend/tests/security/test_rbac.py`.
 
 The operator CLI asks for no permission. Whoever can run it holds the host, `.env` and the database
@@ -143,12 +146,12 @@ stripped, values are capped at 512 characters, at most 32 keys and one level of 
 | About | Actions |
 |---|---|
 | Signing in | `auth.login_success`, `auth.login_failed`, `auth.mfa_challenged`, `auth.reauthentication_failed`, `auth.password_reset_refused`, `auth.refresh`, `auth.refresh_reuse_detected`, `auth.logout` |
-| Accounts | `user.created`, `user.changed`, `user.unlocked`, `user.password_changed`, `user.password_reset_issued`, `user.password_reset`, `user.mfa_setup_started`, `user.mfa_enabled`, `user.mfa_disabled`, `user.mfa_reset`, `service_token.created`, `service_token.revoked` |
+| Accounts | `user.created`, `user.changed`, `user.unlocked`, `user.password_changed`, `user.password_reset_issued`, `user.password_reset`, `user.mfa_setup_started`, `user.mfa_enabled`, `user.mfa_disabled`, `user.mfa_reset`, `service_token.created`, `service_token.renewed`, `service_token.revoked` |
 | Permissions | `rbac.denied` |
 | Ingest | `ingest.batch_created`, `ingest.import_requested`, `ingest.refused` |
 | Inventory | `asset.created`, `asset.bulk_created`, `asset.updated`, `asset.deactivated` |
 | Detection | `detection.sweep_requested`, `detection.baselines_requested` |
-| Cases | `incident.status_changed`, `incident.status_change_refused`, `incident.note_added`, `brief.generated`, `report.exported` |
+| Cases | `incident.status_changed`, `incident.status_change_refused`, `incident.note_added`, `known_service.removed`, `brief.generated`, `report.exported` |
 | Retention | `retention.pruned` |
 
 Admins read the trail at `GET /api/v1/audit` (newest first, filters, keyset cursors) and on the
@@ -177,8 +180,8 @@ while still having a bound, and it means a deletion with no trace would need two
 Exporting a case as Markdown writes `report.exported` with the case number and the document's size in
 bytes, never the document. It is the only **read** that writes an audit row, and it is deliberate: an
 export is the whole case as plain text in a file somebody can forward. It appends nothing to the case
-itself, so two exports are the same bytes as long as neither the case nor the inventory entries of its
-assets have changed (ADR-032).
+itself, so two exports are the same bytes as long as the case, the inventory entries of its assets and
+the records behind its names have not changed (ADR-032, ADR-049).
 
 Asking for a brief writes `brief.generated`: `success` when one was produced, `error` when it could not
 be, with the reason. The detail carries the version, the status, the source, whether anything in it is
@@ -288,18 +291,26 @@ before a run, and §9 records what the first run found.
 
 ## A sensor on a network of your own
 
-The [guide](docs/live-sensor.md) has you install Suricata from your distribution. What this repository adds on that
-machine reads one log and talks to one address:
+The [guide](docs/live-sensor.md) has you install Suricata from your distribution. Two things run beside it. One reads
+its log and talks to AegisNet, and one fetches signatures:
 
 - `tools/send_events.py` runs as a systemd service under a user that exists only while it runs, with no
   capability. The one thing that it may write is its place in the log. It ignores proxies, does not follow
-  redirects, and refuses to send its token unencrypted to anything but the machine itself.
+  redirects, and refuses to send its token unencrypted to anything but the machine itself, unless somebody
+  starts it with `--allow-http`.
 - The token is in `/etc/aegisnet-sender.env`, which only root can read. Whoever takes it can add events and
-  nothing else, and `make revoke-service-token` ends it.
+  report on that one sensor, and nothing else, and `make revoke-service-token` ends it.
 - AegisNet's port stays on `127.0.0.1`. A sensor on another machine reaches it through SSH, with a key that the
   guide restricts to that one port: it opens no shell, no file and no other port. That takes a line in front of
   the key and a setting of the SSH server, because OpenSSH has no option on a key for Unix sockets.
-- `infra/sensor/aegisnet.rules` raises alerts. It has no action that touches traffic.
+- `aegisnet-signatures.service` asks Emerging Threats for their free signatures once a day, over HTTPS. The request
+  tells them the versions of the system, of Python and of Suricata, and nothing about your network. Before that,
+  `tools/home_networks.py` writes into Suricata's configuration which addresses the machine itself has. Both run as root,
+  because Suricata's files belong to root, and may write to Suricata's two directories and nowhere else.
+- **Those signatures are somebody else's**, and AegisNet takes them at their word (R-6). A wrong one accuses a machine,
+  and a missing one is silence. None can do more than that: `infra/sensor/modify.conf` turns every action that touches
+  traffic into an alert, and Suricata by itself runs no script of a signature and writes no file for one outside its
+  own directory. The project's own, in `infra/sensor/aegisnet.rules`, only raise alerts.
 
 ## What is not there
 

@@ -70,6 +70,7 @@ from sqlalchemy.exc import DBAPIError
 
 from aegisnet.adapters.cache import redis_client
 from aegisnet.adapters.db import engine as db_engine
+from aegisnet.adapters.db.address_book import SqlAddressBook
 from aegisnet.adapters.db.asset_store import SqlAssetStore
 from aegisnet.adapters.db.audit_store import SqlAuditStore
 from aegisnet.adapters.db.auth_store import (
@@ -120,11 +121,17 @@ from aegisnet.domain.ports import (
 )
 from aegisnet.logging import configure_logging
 from aegisnet.services.account_service import MAX_RESET_TTL, RESET_TTL, AccountService
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
 from aegisnet.services.baseline_service import BaselineService
-from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefService, audited
+from aegisnet.services.brief_service import (
+    BriefIncidentNotFoundError,
+    BriefService,
+    BriefsOffError,
+    audited,
+)
 from aegisnet.services.correlation_service import (
     CorrelationService,
     summarise,
@@ -209,8 +216,11 @@ class Services:
             self.assets,
             baselines=baseline_store,
             detectors=detectors_from_settings(settings),
+            home_networks=settings.own_networks,
         )
-        self.baselines = BaselineService(asset_store, events_store, baseline_store)
+        self.baselines = BaselineService(
+            asset_store, events_store, baseline_store, home_networks=settings.own_networks
+        )
         self.incidents = SqlIncidentStore(sessions)
         self.correlation = CorrelationService(self.incidents, SqlAlertStore(sessions))
         brief_store = SqlBriefStore(sessions)
@@ -221,6 +231,7 @@ class Services:
             events=events_store,
             ingest=SqlIngestStore(sessions),
             assets=self.assets,
+            addresses=AddressService(SqlAddressBook(sessions)),
         )
         self.briefs = BriefService(
             self.incidents,
@@ -232,6 +243,7 @@ class Services:
                 budget=RedisDailyBudget(self._cache, settings.brief_daily_budget),
             ),
             samples_dir=settings.samples_dir,
+            home_networks=settings.own_networks,
         )
         users = SqlUserStore(sessions)
         self.auth = AuthService(
@@ -420,6 +432,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     token.add_argument("name")
     token.add_argument("--ttl-days", type=_ttl_days, default=90, help="1 to 365, default 90")
+    renew = commands.add_parser(
+        "renew-service-token", help="give a service token a new secret and a new end; printed once"
+    )
+    renew.add_argument("name")
+    renew.add_argument("--ttl-days", type=_ttl_days, default=90, help="1 to 365, default 90")
     revoke = commands.add_parser("revoke-service-token", help="revoke a service token by id")
     revoke.add_argument("token_id", type=UUID)
     commands.add_parser("service-tokens", help="list service tokens (never hashes)")
@@ -475,7 +492,7 @@ def build_parser() -> argparse.ArgumentParser:
     brief.add_argument("reference", help=_CASE_REFERENCE_HELP)
 
     export = commands.add_parser(
-        "export", help="write one case out as Markdown, the same bytes every time"
+        "export", help="write one case out as Markdown, the same bytes for the same records"
     )
     export.add_argument("reference", help=_CASE_REFERENCE_HELP)
 
@@ -565,9 +582,10 @@ def cmd_import(settings: Settings, samples_dir: Path, args: argparse.Namespace) 
         return {"batch_id": batch_id, "status": "received", "message_id": message_id}
 
     if args.mode == "sync":
-        summary = _run(settings, run_sync)
-        _emit(summary)
-        return EXIT_OK if summary.status is IngestStatus.complete else EXIT_FAILED
+        batch = _run(settings, run_sync)
+        # The hours that it covers are for a sweep, and a week of them is 169 lines to nobody.
+        _emit({name: value for name, value in asdict(batch).items() if name != "hours"})
+        return EXIT_OK if batch.status is IngestStatus.complete else EXIT_FAILED
     _emit(_run(settings, run_async))
     return EXIT_OK
 
@@ -828,6 +846,34 @@ def cmd_create_service_token(settings: Settings, args: argparse.Namespace) -> in
     return EXIT_OK
 
 
+def cmd_renew_service_token(settings: Settings, args: argparse.Namespace) -> int:
+    async def action(services: Services) -> tuple[str, ServiceTokenRecord] | None:
+        renewed = await services.auth.renew_service_token(
+            args.name, ttl=timedelta(days=args.ttl_days)
+        )
+        if renewed is not None:
+            record = renewed[1]
+            await services.audit.record(
+                "service_token.renewed",
+                target_type="service_token",
+                target_id=str(record.id),
+                detail={
+                    "name": record.name,
+                    "expires_at": record.expires_at.isoformat(),
+                    "via": "cli",
+                },
+            )
+        return renewed
+
+    renewed = _run(settings, action)
+    if renewed is None:
+        _emit({"error": "no service token in force has that name"})
+        return EXIT_FAILED
+    plaintext, record = renewed
+    _emit({**public_service_token(record), "token": plaintext})
+    return EXIT_OK
+
+
 def cmd_revoke_service_token(settings: Settings, token_id: UUID) -> int:
     async def action(services: Services) -> ServiceTokenRecord | None:
         record = await services.auth.revoke_service_token(token_id)
@@ -920,7 +966,7 @@ def cmd_brief(settings: Settings, reference: str) -> int:
 
     A failure is a stored brief, not an error, so this exits 0 for a `failed` one too: the
     operator asked, something answered, and the record says what. Exit 1 is reserved for "there
-    is no such case".
+    is no such case" and "briefs are switched off", which store nothing.
     """
 
     async def action(services: Services) -> object:
@@ -1076,16 +1122,10 @@ def cmd_recompute_baselines(settings: Settings, args: argparse.Namespace) -> int
         _emit({"queued": True, "message_id": message_id, "window_days": args.window_days})
         return EXIT_OK
 
-    async def action(services: Services) -> object:
-        service = BaselineService(
-            services.baselines._assets,
-            services.baselines._history,
-            services.baselines._baselines,
-            window_days=args.window_days,
-        )
-        return await service.recompute(until=args.until)
-
-    _emit(_run(settings, action))
+    run = _run(
+        settings, lambda s: s.baselines.recompute(until=args.until, window_days=args.window_days)
+    )
+    _emit(run)
     return EXIT_OK
 
 
@@ -1205,6 +1245,8 @@ def dispatch(settings: Settings, samples_dir: Path, args: argparse.Namespace) ->
             return cmd_users(settings)
         case "create-service-token":
             return cmd_create_service_token(settings, args)
+        case "renew-service-token":
+            return cmd_renew_service_token(settings, args)
         case "revoke-service-token":
             return cmd_revoke_service_token(settings, args.token_id)
         case "service-tokens":
@@ -1262,6 +1304,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # case-number lookup, so it comes back as one of these rather than as `None`. Without
         # them here the operator gets a traceback where every other command prints an envelope.
         BriefIncidentNotFoundError,
+        BriefsOffError,
         ReportIncidentNotFoundError,
         db_engine.DatabaseUnreachableError,
     ) as error:

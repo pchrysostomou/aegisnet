@@ -2,12 +2,12 @@
 
 Two properties shape everything here, and they pull against each other.
 
-**The same case renders to the same bytes.** Not "looks the same" — identical, so two exports
-can be diffed and a difference means the case changed rather than the renderer did. That rules
-out more than it sounds like: no clock (a "generated at" line would make every export unique),
-no dictionary iteration order, no locale, no naive datetime read against the machine's zone, no
-collection whose order the database did not fix. Every sort here ends in a unique key for that
-reason, and the module takes no clock and does no I/O.
+**The same records render to the same bytes.** Not "looks the same" — identical, so two exports
+can be diffed and a difference means that what is stored changed rather than the renderer. That
+rules out more than it sounds like: no clock (a "generated at" line would make every export
+unique), no dictionary iteration order, no locale, no naive datetime read against the machine's
+zone, no collection whose order the database did not fix. Every sort here ends in a unique key for
+that reason, and the module takes no clock and does no I/O.
 
 **Everything in it is untrusted text going into a document somebody will open.** A rule id, an
 entity value, an alert's evidence, an analyst's note and a model's summary are all strings this
@@ -35,19 +35,21 @@ import json
 import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Final
 
 from aegisnet.domain.briefs.evidence import told_apart, told_as
 from aegisnet.domain.briefs.safety import ENDS_THE_WORK
 from aegisnet.domain.briefs.wording import MARK
-from aegisnet.domain.enums import BriefSource, BriefStatus
+from aegisnet.domain.enums import BriefSource, BriefStatus, NameSource
 from aegisnet.domain.ports import (
+    AddressName,
     AlertRecord,
     AssetRecord,
     BatchSummary,
     BriefRecord,
     IncidentRecord,
     NoteRecord,
+    SignatureName,
     TimelineEntryRecord,
 )
 from aegisnet.domain.text import written_out
@@ -254,6 +256,41 @@ def _alerts(alerts: Sequence[AlertRecord]) -> list[str]:
             "",
         ]
     return lines
+
+
+_ASKED: Final = {
+    NameSource.inventory: "in the inventory",
+    NameSource.tls: "asked for while connecting (TLS)",
+    NameSource.http: "asked for while connecting (HTTP)",
+    NameSource.dns: "looked up (DNS)",
+}
+
+
+def _names(names: Sequence[AddressName]) -> list[str]:
+    if not names:
+        return []
+    lines = ["## What the addresses are called", ""]
+    lines += ["| Address | Name | How it is known |", "| --- | --- | --- |"]
+    for each in names:
+        known = _ASKED[each.source]
+        lines.append(f"| {code_cell(each.address)} | {code_cell(each.name)} | {known} |")
+    lines += [
+        "",
+        "_The machine asked for these names itself. That helps to recognise a service and proves"
+        " nothing about who answers. They come from the stored events, which are deleted when their"
+        " time is over._",
+        "",
+    ]
+    return lines
+
+
+def _signatures(signatures: Sequence[SignatureName]) -> list[str]:
+    if not signatures:
+        return []
+    lines = ["## What the signatures recognise", ""]
+    lines += ["| Number | In the words of its publisher |", "| --- | --- |"]
+    lines += [f"| {code_cell(str(each.id))} | {code_cell(each.text)} |" for each in signatures]
+    return [*lines, ""]
 
 
 def _timeline(entries: Sequence[TimelineEntryRecord], *, complete: bool) -> list[str]:
@@ -573,6 +610,8 @@ def render_report(
     *,
     incident: IncidentRecord,
     alerts: Sequence[AlertRecord] = (),
+    names: Sequence[AddressName] = (),
+    signatures: Sequence[SignatureName] = (),
     assets: Sequence[AssetRecord] = (),
     timeline: Sequence[TimelineEntryRecord] = (),
     notes: Sequence[NoteRecord] = (),
@@ -591,6 +630,7 @@ def render_report(
     """
     ordered_alerts = sorted(alerts, key=lambda a: (_utc(a.first_seen), a.rule_id, str(a.id)))
     ordered_assets = sorted(assets, key=lambda a: (a.hostname or "", str(a.id)))
+    ordered_names = sorted(names, key=lambda n: (n.address, list(_ASKED).index(n.source), n.name))
     ordered_batches = sorted(batches, key=lambda b: (_utc(b.started_at), str(b.batch_id)))
     ordered_timeline = sorted(timeline, key=lambda e: (_utc(e.occurred_at), str(e.id)))
     ordered_notes = sorted(notes, key=lambda n: (_utc(n.created_at), str(n.id)))
@@ -601,6 +641,8 @@ def render_report(
     lines += _facts(incident)
     lines += _assets(ordered_assets)
     lines += _alerts(ordered_alerts)
+    lines += _signatures(sorted(signatures, key=lambda s: s.id))
+    lines += _names(ordered_names)
     lines += _timeline(ordered_timeline, complete=timeline_complete)
     lines += _notes(ordered_notes, complete=notes_complete)
     lines += _briefs(ordered_briefs)

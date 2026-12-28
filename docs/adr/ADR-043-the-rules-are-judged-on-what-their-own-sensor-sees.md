@@ -7,6 +7,8 @@
   carries), [ADR-022](ADR-022-event-time-and-dns-direction.md) (what is read from a sensor's
   record) and [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (how D-004 is
   measured)
+- Amended by [ADR-046](ADR-046-a-signature-that-knows-malware-opens-a-case.md): the sensor that the guide installs
+  writes some things down differently, and the rules were judged on its records as well
 
 ## Context
 
@@ -246,6 +248,16 @@ A second review, a day's work later, found two more:
   has begun, which it does with a name. The first correction waited for the password, and a third review found what
   that missed: a server that knows whom it lets in refuses the name before it has seen one. Of nine such refusals
   by a real server it had counted two.
+
+A review of the whole project on 28 December, when the sensor had fifty thousand signatures more
+([ADR-046](ADR-046-a-signature-that-knows-malware-opens-a-case.md)), found another:
+
+- **D-002 took attacks on programs for logins.** Its list had "privilege gain", the last words of the class of a
+  failed login. The classes of almost three thousand other signatures end in the same words, so a machine that
+  tried one hole of forty web servers was said to have tried to sign in forty times. The class is asked for in full
+  now, "Unsuccessful User Privilege Gain". That leaves no attack among what the rule reads, so each packet of a
+  server among it is a refusal, and the distinction above between two kinds of them is gone. In all recordings the
+  rule had spoken on one day only, about real logins, and raises the same six alerts.
 
 The recordings can no longer judge a rule, and they were not asked to. They were asked whether these corrections
 change what is published above. They do not. In the 7.4 million connections of the 99 recordings that D-001 is

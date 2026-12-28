@@ -5,8 +5,9 @@ import { expect, test } from "./fixtures";
 /**
  * The brief panel and the Markdown export, against a running stack with the analyst's stored
  * session (see playwright.config.ts). Nothing here is mocked and nothing leaves the machine:
- * the stack has no Perplexity key, so asking for a brief serves the committed offline sample —
- * which is exactly the path a reviewer's checkout takes, and therefore the one worth proving.
+ * the stack has no Perplexity key and its cases come from the data set of the demonstration, so
+ * asking for a brief stores the committed offline sample — which is exactly the path a reviewer's
+ * checkout takes, and therefore the one worth proving.
  */
 
 async function openACase(page: Page) {
@@ -18,8 +19,9 @@ async function openACase(page: Page) {
 
 test("asking for a brief stores one and shows it as the sample it is", async ({ page }) => {
   await openACase(page);
+  await expect(page.getByText(/Nobody wrote it about this case/)).toBeVisible();
 
-  await page.getByRole("button", { name: /Generate/ }).click();
+  await page.getByRole("button", { name: /^Store/ }).click();
   await expect(page.getByText(/offline sample/).first()).toBeVisible();
 
   // ADR-031: nothing may present the committed fixture as something a model said.
@@ -42,7 +44,7 @@ test("asking for a brief stores one and shows it as the sample it is", async ({ 
 test("a brief's sources are https links this app set the terms for", async ({ page }) => {
   await openACase(page);
   if ((await page.getByRole("heading", { level: 4, name: "Sources" }).count()) === 0) {
-    await page.getByRole("button", { name: /Generate/ }).click();
+    await page.getByRole("button", { name: /^Store/ }).click();
   }
   await expect(page.getByRole("heading", { level: 4, name: "Sources" })).toBeVisible();
 
@@ -59,7 +61,7 @@ test("the brief appended to the case and changed nothing about it", async ({ pag
   const id = await openACase(page);
   const severity = await page.locator(".case-head .badges").first().innerText();
 
-  await page.getByRole("button", { name: /Generate/ }).click();
+  await page.getByRole("button", { name: /^Store/ }).click();
   await expect(page.getByText(/offline sample/).first()).toBeVisible();
 
   await page.reload();
@@ -97,7 +99,7 @@ test("nothing in a brief or a report can run in the browser", async ({ page }) =
 
   await openACase(page);
   if ((await page.getByRole("heading", { level: 4, name: "Sources" }).count()) === 0) {
-    await page.getByRole("button", { name: /Generate/ }).click();
+    await page.getByRole("button", { name: /^Store/ }).click();
     await expect(page.getByText(/offline sample/).first()).toBeVisible();
   }
 

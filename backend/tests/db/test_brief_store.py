@@ -53,7 +53,7 @@ async def _case(sessions) -> uuid4.__class__:  # type: ignore[no-untyped-def,val
     record = await incidents.open_case(
         NewIncident(
             correlation_key=KEY,
-            title="D-004 on 10.10.0.42",
+            title="Beaconing from 10.10.0.42",
             severity=4,
             severity_rationale={"result": 4},
             window_start=NOW,

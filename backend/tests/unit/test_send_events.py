@@ -15,13 +15,16 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from aegisnet.api.schemas import SensorReportIn
 from aegisnet.config import Settings
 from aegisnet.domain.eve.normalizer import UNSUPPORTED_EVENT_TYPES
 from tests.conftest import REPO_ROOT
@@ -125,8 +128,10 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers["Content-Length"]))
         self.server.seen.append((self.path, self.headers.get("X-Ingest-Token"), body))
-        status, headers = self.server.prepared.pop(0) if self.server.prepared else (202, {})
+        usual = 204 if self.path.endswith("/sensors/report") else 202
+        status, headers = self.server.prepared.pop(0) if self.server.prepared else (usual, {})
         answer = json.dumps({"error": {"message": "said by the test"}}).encode()
+        answer = b"" if status == 204 else answer
         self.send_response(status)
         for name, value in {**headers, "Content-Length": str(len(answer))}.items():
             self.send_header(name, value)
@@ -154,7 +159,7 @@ def server() -> Iterator[Answers]:
 
 def follow_once(log: Any, server: Answers) -> tuple[list[float], list[str]]:
     """Send what is there now. Returns the pauses it took and what it said."""
-    address = tool.ingest_address(server.url, "sensor-1", allow_http=False)
+    address = f"{tool.checked(server.url, allow_http=False)}/ingest/eve?source_label=sensor-1"
     pauses: list[float] = []
     said: list[str] = []
     tool.follow(
@@ -578,6 +583,118 @@ def test_what_the_sensor_says_about_itself_stays_there(tmp_path: Path, server: A
     assert len(server.seen) == 1, "a block with nothing in it is not worth an upload"
 
 
+def stats(at: float, **changes: int) -> bytes:
+    """What Suricata 7 writes about itself every eight seconds, less what nobody here reads."""
+    n = {"uptime": 600, "packets": 90_000, "drops": 30, "loaded": 53_754, "failed": 2, **changes}
+    written = datetime.fromtimestamp(at, UTC).strftime("%Y-%m-%dT%H:%M:%S.%f%z")
+    engine = {"id": 0, "rules_loaded": n["loaded"], "rules_failed": n["failed"]}
+    said = {
+        "uptime": n["uptime"],
+        "capture": {"kernel_packets": n["packets"], "kernel_drops": n["drops"], "errors": 0},
+        "decoder": {"pkts": n["packets"] - n["drops"]},
+        "detect": {"engines": [engine], "alert": 4},
+    }
+    line = {"timestamp": written, "event_type": "stats", "stats": said}
+    return json.dumps(line, separators=(",", ":")).encode() + b"\n"
+
+
+class Reports:
+    """The program's reports about its sensor, with a clock that the test moves."""
+
+    def __init__(self) -> None:
+        self.now = 1_800_000_000.0
+        self.taken: list[dict[str, int]] = []
+        self.said: list[str] = []
+        self.refusal: Exception | None = None
+        self._health = tool.Health(self._tell, say=self.said.append, clock=lambda: self.now)
+
+    def _tell(self, numbers: dict[str, int]) -> None:
+        SensorReportIn.model_validate(numbers)
+        if self.refusal is not None:
+            raise self.refusal
+        self.taken.append(numbers)
+
+    def look(self, block: bytes = b"", *, after: float = 0) -> None:
+        self.now += after
+        self._health.read(block)
+        self._health.report()
+
+
+def test_a_report_counts_from_the_last_one() -> None:
+    sensor = Reports()
+    sensor.look(record(1))
+    assert sensor.taken == [], "the sensor has not said anything about itself yet"
+    sensor.look(stats(sensor.now, packets=1) + stats(sensor.now) + record(2))
+    first = {"seconds": 600, "packets": 90_000, "lost": 30, "signatures": 53_754}
+    assert sensor.taken == [first | {"signatures_failed": 2}]
+    sensor.look(stats(sensor.now + 300, uptime=900), after=300)
+    assert len(sensor.taken) == 1, "one every ten minutes"
+    sensor.look(stats(sensor.now + 300, uptime=1200, packets=91_000, drops=80), after=300)
+    second = {"seconds": 600, "packets": 1_000, "lost": 50, "signatures": 53_754}
+    assert sensor.taken[1:] == [second | {"signatures_failed": 2}]
+
+
+def test_a_sensor_that_was_started_again_counts_from_the_beginning() -> None:
+    sensor = Reports()
+    sensor.look(stats(sensor.now))
+    sensor.look(stats(sensor.now + 900, uptime=700, packets=8, drops=0, loaded=0), after=900)
+    assert sensor.taken[1] == {
+        "seconds": 700, "packets": 8, "lost": 0, "signatures": 0, "signatures_failed": 2,
+    }  # fmt: skip
+
+
+def test_a_report_that_is_not_taken_is_left_to_the_next_one() -> None:
+    sensor = Reports()
+    sensor.look(stats(sensor.now))
+    for sensor.refusal in (tool.NotNowError("away"), tool.RefusedError("AegisNet answered 404")):
+        sensor.look(stats(sensor.now + 600, uptime=1200, packets=91_000), after=600)
+    sensor.refusal = None
+    sensor.look(stats(sensor.now + 60, uptime=1860, packets=92_000), after=60)
+    assert len(sensor.taken) == 1 and len(sensor.said) == 2, "it does not insist"
+    sensor.look(stats(sensor.now + 540, uptime=2400, packets=93_000), after=540)
+    assert sensor.taken[1]["packets"] == 3_000 and sensor.taken[1]["seconds"] == 1800
+    assert sensor.said[1] == "the report about the sensor was not taken: AegisNet answered 404"
+
+
+def test_what_a_sensor_said_long_ago_is_no_report() -> None:
+    """After an outage the program reads the days in between, and they say nothing about now. A
+    sensor that has died goes on being silent, although this program is still running."""
+    sensor = Reports()
+    sensor.look(stats(sensor.now - 86_400))
+    sensor.look(stats(sensor.now))
+    for _ in range(9):
+        sensor.look(after=600)
+    assert len(sensor.taken) == 1
+    sensor.look(stats(sensor.now - 7200), after=-7200)  # the clock of the machine was put right
+    assert len(sensor.taken) == 2
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b'{"event_type":"stats"}',
+        b'{"event_type":"stats","timestamp":"yesterday","stats":{}}',
+        b'{"event_type":"stats","timestamp":7,"stats":[]}',
+        b'{"event_type":"stats","stats":',
+    ],
+)
+def test_numbers_that_make_no_sense_are_not_reported(line: bytes) -> None:
+    sensor = Reports()
+    sensor.look(line)
+    sensor.look(stats(sensor.now).replace(b'"uptime":600', b'"uptime":"long"'))
+    assert sensor.taken == []
+
+
+def test_a_sensor_without_a_card_of_its_own_says_what_it_decoded() -> None:
+    """Suricata counts what the card lost only when it reads from one."""
+    sensor = Reports()
+    line = json.loads(stats(sensor.now))
+    del line["stats"]["capture"], line["stats"]["detect"]
+    sensor.look(json.dumps(line, separators=(",", ":")).encode())
+    [numbers] = sensor.taken
+    assert (numbers["packets"], numbers["lost"], numbers["signatures"]) == (89_970, 0, 0)
+
+
 def test_a_long_file_goes_in_several_uploads_cut_between_lines(
     tmp_path: Path, server: Answers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -733,16 +850,16 @@ def test_the_token_does_not_go_through_a_proxy(
 )
 def test_the_token_does_not_cross_a_network_unencrypted(url: str, allowed: bool) -> None:
     if allowed:
-        address = tool.ingest_address(url, "sensor-1", allow_http=False)
-        assert address == f"{url.rstrip('/')}/api/v1/ingest/eve?source_label=sensor-1"
+        assert tool.checked(url, allow_http=False) == f"{url.rstrip('/')}/api/v1"
     else:
         with pytest.raises(tool.RefusedError):
-            tool.ingest_address(url, "sensor-1", allow_http=False)
+            tool.checked(url, allow_http=False)
 
 
 def test_the_operator_may_decide_that_the_network_is_safe() -> None:
-    address = tool.ingest_address("http://192.0.2.10:8000", "a b", allow_http=True)
-    assert address == "http://192.0.2.10:8000/api/v1/ingest/eve?source_label=a+b"
+    assert (
+        tool.checked("http://192.0.2.10:8000", allow_http=True) == "http://192.0.2.10:8000/api/v1"
+    )
 
 
 def run(*arguments: str, token: str | None = TOKEN) -> subprocess.CompletedProcess[str]:
@@ -760,10 +877,15 @@ def run(*arguments: str, token: str | None = TOKEN) -> subprocess.CompletedProce
 
 def test_the_documented_command(tmp_path: Path, server: Answers) -> None:
     path = tmp_path / "eve.json"
-    path.write_bytes(record(1) + record(2))
-    sent = run(str(path), "--label", "sensor-1", "--url", server.url, "--once")
+    path.write_bytes(record(1) + stats(time.time(), uptime=30) + record(2))
+    sent = run(str(path), "--label", "sensor 1", "--url", server.url, "--once")
     assert sent.returncode == 0, sent.stderr
-    assert server.bodies == [record(1) + record(2)]
+    assert [(where, token) for where, token, _ in server.seen] == [
+        ("/api/v1/ingest/eve?source_label=sensor+1", TOKEN),
+        ("/api/v1/sensors/report", TOKEN),
+    ]
+    assert server.bodies[0] == record(1) + record(2)
+    assert SensorReportIn.model_validate_json(server.bodies[1]).seconds == 30
     assert "sent 2 records" in sent.stdout
 
 

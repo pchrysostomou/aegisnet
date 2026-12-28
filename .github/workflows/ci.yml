@@ -221,7 +221,8 @@ jobs:
           version=$(curl --fail --silent --show-error -H "X-Ingest-Token: $INGEST_TOKEN" \
             http://127.0.0.1:8000/api/v1/meta/version)
           echo "$version"
-          echo "$version" | grep -q '"schema_revision":"0008_account_security"'
+          newest=$(basename "$(ls backend/src/aegisnet/adapters/db/migrations/versions/0*.py | tail -n 1)" .py)
+          echo "$version" | grep -q "\"schema_revision\":\"$newest\""
           curl --fail --silent --show-error http://127.0.0.1:3000/api/health
 
       - name: Ingest the synthetic corpus over HTTP and watch the worker finish it
@@ -312,7 +313,7 @@ jobs:
             sleep 2
           done
           echo "$cases"
-          echo "$cases" | grep -q '"title":"D-001 on '
+          echo "$cases" | grep -q '"title":"Port scan from '
 
       - name: A backup brings back what was lost, and a file that was cut short is refused
         run: |
@@ -329,7 +330,7 @@ jobs:
           test "$(rows)" = "$before"
           # The token from before the backup still opens the API, so the session came back as well.
           curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS" \
-            'http://127.0.0.1:8000/api/v1/incidents?limit=5' | grep -q '"title":"D-001 on '
+            'http://127.0.0.1:8000/api/v1/incidents?limit=5' | grep -q '"title":"Port scan from '
 
       - name: Show service state and logs
         if: always()
@@ -400,10 +401,12 @@ jobs:
 
       # Every browser here reaches the API through the web container, so nearly all of the suite's
       # sign-ins draw on one per-address budget (R-9). The per-account budget keeps its default.
-      - name: Generate a throwaway .env, with room for the suite's sign-ins
+      # The suite also turns pages faster than a person does.
+      - name: Generate a throwaway .env, with room for the suite's sign-ins and pages
         run: |
           python3 infra/scripts/bootstrap_env.py
           sed -i 's/^RATE_LIMIT_LOGIN_IP_PER_15MIN=.*/RATE_LIMIT_LOGIN_IP_PER_15MIN=50/' .env
+          sed -i 's/^RATE_LIMIT_READ_PER_MIN=.*/RATE_LIMIT_READ_PER_MIN=600/' .env
 
       - name: Build and start every service
         env:
@@ -416,7 +419,7 @@ jobs:
       - name: Load the multi-stage scenario so there are cases to look at
         run: make demo-scenario
 
-      - name: Create the three accounts the suite signs in as
+      - name: Create the three accounts the suite signs in as, and the token of a sensor
         run: |
           set -euo pipefail
           analyst=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
@@ -437,6 +440,11 @@ jobs:
             | tail -n 1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["reset_code"])')
           echo "::add-mask::$code"
           echo "AEGISNET_E2E_MFA_RESET_CODE=$code" >> "$GITHUB_ENV"
+          token=$(docker compose run --rm -T api \
+            python -m aegisnet.cli create-service-token e2e-sensor \
+            | tail -n 1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+          echo "::add-mask::$token"
+          echo "AEGISNET_E2E_INGEST_TOKEN=$token" >> "$GITHUB_ENV"
 
       - name: Install the locked dependency set
         working-directory: frontend

@@ -5,7 +5,7 @@ import importlib.util
 import json
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 
@@ -63,9 +63,11 @@ def folder(tmp_path: Path) -> Path:
     }
     with (tmp_path / "list.csv").open("w", newline="") as stream:
         table = csv.writer(stream)
-        table.writerow(["recording", "split", "kind", "machines", "servers", "source", "sha256"])
+        columns = ["recording", "split", "kind", "recorded", "machines", "servers", "source"]
+        table.writerow([*columns, "sha256"])
         for name, (split, kind, machines, servers, lines) in recordings.items():
-            table.writerow([name, split, kind, machines, servers, "https://example.org", ""])
+            row = [name, split, kind, "2018-06-13", machines, servers, "https://example.org", ""]
+            table.writerow(row)
             (tmp_path / name).mkdir()
             (tmp_path / name / "eve.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return tmp_path
@@ -119,7 +121,7 @@ def test_each_kind_of_recording_is_counted_its_own_way(folder: Path) -> None:
     assert totals["infected"]["named by any rule"] == totals["infected"]["machines"] == 1
     assert totals["clean"]["named by any rule"] == 0 and totals["clean"]["machines"] == 1
     assert totals["network"]["alerts"] == {"D-004": 2} and totals["network"]["machines"] == 0
-    assert set(report["rules"]) == {"D-001", "D-002", "D-003", "D-004", "D-005"}
+    assert set(report["rules"]) == {f"D-00{number}" for number in range(1, 7)}
 
 
 def test_a_running_system_judges_an_hour_before_it_is_over(folder: Path) -> None:
@@ -183,6 +185,33 @@ def test_an_hour_that_a_sweep_would_leave_out_is_left_out(
     assert live["machines"] == {"10.0.2.15": {"D-004": 1}}, "it was not too full from the start"
 
 
+def test_a_signature_written_later_did_not_exist_on_the_day(folder: Path) -> None:
+    """Today's signatures know the malware of a recording that was made years before them."""
+    clock = datetime(2018, 6, 13, 12, tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%S.%f+0000")
+    record = {"timestamp": clock, "event_type": "alert", "proto": "TCP", "src_port": 40000}
+    record |= {"src_ip": "10.0.0.8", "dest_ip": SERVER, "dest_port": 80}
+    hits = []
+    for number, (category, written) in enumerate(
+        [
+            ("A Network Trojan was detected", "2018_06_13"),
+            ("Malware Command and Control Activity Detected", "2018_06_14"),
+            ("Crypto Currency Mining Activity Detected", None),
+        ]
+    ):
+        hit = {"signature": "s", "signature_id": number, "category": category, "severity": 1}
+        hit["metadata"] = {"created_at": [written]} if written else {}
+        hits.append(json.dumps(record | {"alert": hit}))
+    (folder / "desk" / "eve.json").write_text("\n".join(hits) + "\n", encoding="utf-8")
+    today, then = (
+        json.loads(measure(folder, *options).stdout)
+        for options in ((), ("--signatures-of-the-day",))
+    )
+    assert (today["signatures of the day"], then["signatures of the day"]) == (False, True)
+    assert today["recordings"][2]["machines"] == {"10.0.0.8": {"D-006": 3}}
+    assert then["recordings"][2]["machines"] == {"10.0.0.8": {"D-006": 2}}
+    assert then["recordings"][1]["machines"] == {"10.0.2.15": {"D-004": 1}}, "the rest stays"
+
+
 def test_design_and_held_out_recordings_are_never_mixed(folder: Path) -> None:
     report = json.loads(measure(folder, "--split", "design").stdout)
     assert [recording["recording"] for recording in report["recordings"]] == ["seen"]
@@ -200,5 +229,6 @@ def test_the_committed_list_holds_no_recording_twice() -> None:
         rows = list(csv.DictReader(stream))
     assert len({row["recording"] for row in rows}) == len(rows) == len({r["source"] for r in rows})
     assert {row["split"] for row in rows} == {"design", "held-out"}
+    assert all(date(2009, 1, 1) < date.fromisoformat(row["recorded"]) for row in rows)
     digests = [row["sha256"] for row in rows if row["sha256"]]
     assert len(set(digests)) == len(digests), "a copy of a recording is not a second recording"

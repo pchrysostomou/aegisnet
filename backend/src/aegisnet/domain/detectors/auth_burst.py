@@ -13,6 +13,8 @@ from datetime import datetime
 from typing import Final
 
 from aegisnet.domain.assets import IPAddress
+from aegisnet.domain.detectors.known_malware import THREATS
+from aegisnet.domain.detectors.matches import call_behind
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
     DetectionError,
@@ -39,8 +41,10 @@ DEFAULT_PATTERNS: Final = (
     "invalid user",
     "failed password",
     "password guess",
-    "privilege gain",
+    "unsuccessful user privilege gain",
 )
+"""The last is the name of a class, that of a login which was turned down. It is asked for in full,
+because the classes of attacks on programs end in the same two words."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,31 +70,14 @@ class AuthBurstParams:
 
 
 def is_auth_failure(event: EventRow, patterns: tuple[str, ...]) -> bool:
-    """A Suricata ``alert`` whose signature or category reads like an auth failure."""
-    if event.event_type is not EventType.alert:
+    """A Suricata ``alert`` whose signature or category reads like an auth failure. Malware that
+    reports to its server is none, though it may be called Brute Ratel, and "invalid user-agent"
+    is about a browser and not about a user."""
+    category = (event.sig_category or "").strip().lower()
+    if event.event_type is not EventType.alert or category in THREATS:
         return False
-    text = f"{event.sig_signature or ''} {event.sig_category or ''}".lower()
+    text = f"{event.sig_signature or ''} {category}".lower().replace("user-agent", "")
     return any(pattern in text for pattern in patterns)
-
-
-def is_refusal(event: EventRow, patterns: tuple[str, ...]) -> bool:
-    """Whether the server's packet turned a login down. A web page that attacks a browser is the
-    server's packet as well, in the class "Attempted User Privilege Gain", but its signature says
-    nothing about a login, and there it is the server that attacks."""
-    if event.direction != "to_client":
-        return False
-    signature, category = (event.sig_signature or "").lower(), (event.sig_category or "").lower()
-    return "unsuccessful" in category or any(pattern in signature for pattern in patterns)
-
-
-def attempt(
-    event: EventRow, patterns: tuple[str, ...]
-) -> tuple[IPAddress | None, IPAddress | None, int | None]:
-    """Who tried to log in, on which host and at which port. A signature that matched the
-    server's refusal is written down from the server's side, with the server as the source."""
-    if is_refusal(event, patterns):
-        return event.dest_ip, event.src_ip, event.src_port
-    return event.src_ip, event.dest_ip, event.dest_port
 
 
 def densest_span(times: list[datetime], seconds: int) -> int:
@@ -169,9 +156,9 @@ class AuthBurstDetector:
         for event in window.events:
             if not is_auth_failure(event, params.signature_patterns):
                 continue
-            source_ip, host, port = attempt(event, params.signature_patterns)
-            if source_ip is not None:
-                per_source.setdefault(str(source_ip), _Tally()).add(event, host, port)
+            call = call_behind(event, window.home)
+            if call is not None and call.caller is not None:
+                per_source.setdefault(str(call.caller), _Tally()).add(event, call.called, call.port)
 
         bucket = window_bucket(window.start, self.window_seconds)
         results: list[DetectionResult] = []

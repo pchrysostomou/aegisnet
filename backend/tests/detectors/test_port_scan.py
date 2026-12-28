@@ -6,6 +6,7 @@ from __future__ import annotations
 import random
 from dataclasses import replace
 from datetime import timedelta
+from ipaddress import ip_network
 
 import pytest
 
@@ -90,6 +91,10 @@ def test_browsing_is_not_a_scan_and_a_worm_is() -> None:
     [hit] = detector.run(_window(_rows(inside, answered=True)))
     assert hit.evidence["distinct_dest_hosts"] == 60, "nobody browses sixty of their neighbours"
     assert hit.confidence == 0.5
+    own = _window(_rows([(f"203.0.113.{1 + index}", 445) for index in range(60)], answered=True))
+    assert detector.run(own) == [], "nobody has said whose these are"
+    [hit] = detector.run(replace(own, home=(ip_network("203.0.113.0/24"),)))
+    assert hit.evidence["distinct_dest_hosts"] == 60, "neighbours with public addresses"
 
     for outcome in ({}, {"refused": True}):
         [hit] = detector.run(_window(_rows([(host, 23) for host, _ in servers], **outcome)))

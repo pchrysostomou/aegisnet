@@ -30,7 +30,8 @@ around it.
 `tools/gen_demo_scenario.py` from one seed, registered in `samples/registry.yml` with a
 pinned sha256 and a manifest beside it. It is the same kind of artefact as the benign corpus:
 a reviewer can read it, `make demo-scenario` ingests it through the real ingest path, and a
-test proves regenerating from the seed reproduces the committed bytes exactly.
+test proves regenerating from the seed reproduces the committed bytes exactly. (It has 318 records
+since ADR-049: fifteen TLS handshakes were added, so that the two outside destinations have a name.)
 
 A fixture would have been less work and worth less. Data that goes through ingest,
 normalisation, the sweep, the baseline job and correlation exercises all of them; a fixture

@@ -9,7 +9,8 @@ Conventions, the error envelope, sign-in and rate limits are those of
 **`GET /api/v1/alerts`** — `alerts.read` · newest first by `first_seen`, keyset cursor, page size
 ≤ 200. Filters: `severity_min` (1–5), `rule_id` (`D-001`), `entity_type`
 (`asset|src_ip|dest_ip|domain`), `entity_value`, `status` (`open|correlated|suppressed`), `from`,
-`to` (on `first_seen`; `to` must be after `from`).
+`to` (on `first_seen`; `to` must be after `from`). A `suppressed` alert is about a
+[known service](api-milestone-3.md#known-services) and opened no case.
 ```json
 { "items": [ { "id": "…", "rule_id": "D-001", "rule_version": 1, "severity": 4, "confidence": 1.0,
   "severity_rationale": { "formula": "…", "base": 3, "asset_criticality": 5, "asset_criticality_source": "asset",
@@ -28,10 +29,22 @@ an alert is closed, a later sweep that finds more of the same makes `evidence`, 
 - `events`: the saved samples, at most 50, each with its `event_id` and `role`
   (`first|last|peak|sample`);
 - `assets`: `asset_id` and `role` (`source|destination`);
-- `observations`: each saved sample again, with its columns, and up to five Zeek records that match it
-  ([`sensor-evidence.md`](sensor-evidence.md)). A row has `sample_id`, `event_id`, `batch_id`,
+- `observations`: each saved sample again, in the order of time, with its columns, and up to five Zeek records that
+  match it ([`sensor-evidence.md`](sensor-evidence.md)). A row has `sample_id`, `event_id`, `batch_id`,
   `source_type`, `source_label`, `sensor_uid`, `event_time`, `event_type`, `src_ip`, `dest_ip`,
-  `src_port`, `dest_port`, `proto`, `bytes_toserver` and `dns_query`.
+  `src_port`, `dest_port`, `proto`, `bytes_toserver`, `dns_query`, `sig_signature` and `sig_signature_id`;
+- `incident_id` and `case_number` of the case that holds the alert, or null;
+- `known_service`: why a `suppressed` alert opened no case, in the shape of the
+  [list](api-milestone-3.md#known-services), and null for every other alert;
+- `names`: what the addresses of the alert are called, as `{ "address", "name", "source" }`, where `source` is
+  `inventory`, `tls`, `http` or `dns`. At most three for one address, the most telling first (ADR-049). A name is text
+  from the network that anybody may have chosen;
+- `signatures`: what the signatures behind an alert of D-006 or D-002 recognise, as `{ "id", "text" }` in the words of
+  their publisher, by their number;
+- `first_contact`: for a regular connection, `{ "at", "device_since" }`: when this device first called this network and
+  port, and since when the device itself is on record. Null for the other rules.
+
+`names` and `signatures` are empty and `first_contact` is null when looking them up takes longer than two seconds.
 
 `404 not_found` otherwise.
 
@@ -44,7 +57,8 @@ Seeded from the code on first read if no sweep has run yet.
 **`GET /api/v1/detections/runs?limit=`** — `detections.read` · recent runs, newest first, `limit`
 1–200: `rule_id`, `window_start`, `window_end`, `events_examined`, `alerts_created`, `status`
 (`success|error|skipped`), `error_detail`, `duration_ms`, `created_at`. A run that ended in `error` says 0
-alerts, also when it had stored some before that.
+alerts, also when it had stored some before that. A `success` with an `error_detail` left alerts out, and it says how many
+([ADR-051](adr/ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md)).
 
 **`GET /api/v1/detections/baselines`** — `detections.read` · every `asset_baselines` row: `asset_id`,
 `metric`, `window_days`, `mean`, `stddev`, `p95`, `sample_count`, `computed_at` (ADR-019).

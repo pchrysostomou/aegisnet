@@ -24,13 +24,20 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aegisnet.adapters.db.detection_store import alert_record, hold_alerts
+from aegisnet.adapters.db.known_services import known_since, remember, take_back
 from aegisnet.adapters.db.models import (
     Alert,
+    AlertAsset,
+    AlertEvent,
+    Asset,
     DetectionRule,
+    Event,
     Incident,
     IncidentAlert,
     IncidentNote,
     IncidentTimelineEntry,
+    IngestBatch,
+    KnownService,
 )
 from aegisnet.domain.correlation import MAX_INCIDENT_SPAN
 from aegisnet.domain.enums import (
@@ -41,15 +48,18 @@ from aegisnet.domain.enums import (
 )
 from aegisnet.domain.incidents import (
     CLOSED_STATUSES,
+    Window,
     case_number,
     describe_case,
     is_closed,
     severity_rose,
 )
+from aegisnet.domain.known_services import now_known, reported_again, services_of
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
     DETAIL_TIMELINE_LIMIT,
     AlertRecord,
+    CaseService,
     IncidentDetail,
     IncidentFilter,
     IncidentRecord,
@@ -57,6 +67,8 @@ from aegisnet.domain.ports import (
     NewTimelineEntry,
     NoteRecord,
     Page,
+    Service,
+    StatusMoved,
     TimelineEntryRecord,
 )
 
@@ -151,35 +163,33 @@ class SqlIncidentStore:
             )
             session.add(row)
             await session.flush()
-            await self._link(session, row.id, incident.alert_ids, source=source, now=now)
+            if await self._link(session, row.id, incident.alert_ids, source=source, now=now):
+                await self._describe(session, row.id, incident.correlation_key, now=now)
             await self._append(session, row.id, entries, now=now)
             await session.refresh(row)
             return _incident(row)
 
-    async def newest_open_for_key(self, correlation_key: str) -> IncidentRecord | None:
+    async def open_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        return await self._near(correlation_key, near, Incident.status.notin_(_CLOSED))
+
+    async def closed_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        return await self._near(correlation_key, near, Incident.status.in_(_CLOSED))
+
+    async def _near(
+        self, correlation_key: str, near: Window, which: ColumnElement[bool]
+    ) -> tuple[IncidentRecord, ...]:
         statement = (
             select(Incident)
             .where(
                 Incident.correlation_key == correlation_key,
-                Incident.status.notin_(_CLOSED),
+                Incident.window_end >= near.start,
+                Incident.window_start <= near.end,
+                which,
             )
             .order_by(Incident.window_end.desc(), Incident.created_at.desc())
-            .limit(1)
         )
         async with self._sessions() as session:
-            row = (await session.execute(statement)).scalar_one_or_none()
-            return None if row is None else _incident(row)
-
-    async def newest_closed_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        statement = (
-            select(Incident)
-            .where(Incident.correlation_key == correlation_key, Incident.status.in_(_CLOSED))
-            .order_by(Incident.window_end.desc(), Incident.created_at.desc())
-            .limit(1)
-        )
-        async with self._sessions() as session:
-            row = (await session.execute(statement)).scalar_one_or_none()
-            return None if row is None else _incident(row)
+            return tuple(_incident(row) for row in (await session.execute(statement)).scalars())
 
     async def extend(
         self,
@@ -187,7 +197,7 @@ class SqlIncidentStore:
         alert_ids: Sequence[UUID],
         entries: Sequence[NewTimelineEntry],
         *,
-        window_end: datetime,
+        window: Window,
         now: datetime,
         source: IncidentAlertSource = IncidentAlertSource.correlation_engine,
     ) -> int:
@@ -211,7 +221,7 @@ class SqlIncidentStore:
             await self._append(session, incident_id, entries, now=now)
             if linked:
                 await self._describe(
-                    session, incident_id, case.correlation_key, now=now, window_end=window_end
+                    session, incident_id, case.correlation_key, now=now, window=window
                 )
             return linked
 
@@ -222,16 +232,33 @@ class SqlIncidentStore:
         correlation_key: str,
         *,
         now: datetime,
-        window_end: datetime | None = None,
+        window: Window | None = None,
     ) -> int:
-        """Title, severity and rule count from every alert the case holds; returns the severity."""
+        """Title, severity, rule count and machine from every alert the case holds; returns the
+        severity."""
         members = await session.execute(
             select(DetectionRule.rule_id, Alert.severity)
             .join(Alert, Alert.rule_id == DetectionRule.id)
             .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
             .where(IncidentAlert.incident_id == incident_id)
         )
-        described = describe_case(correlation_key, [(rule, level) for rule, level in members])
+        # What the inventory called the machine when its latest alert was raised.
+        machine = (
+            await session.execute(
+                select(Asset.id, Asset.hostname)
+                .join(AlertAsset, AlertAsset.asset_id == Asset.id)
+                .join(Alert, Alert.id == AlertAsset.alert_id)
+                .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+                .where(IncidentAlert.incident_id == incident_id)
+                .order_by(Alert.first_seen.desc(), Alert.id.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+        described = describe_case(
+            correlation_key,
+            [(rule, level) for rule, level in members],
+            hostname=None if machine is None else machine.hostname,
+        )
         await session.execute(
             update(Incident)
             .where(Incident.id == incident_id)
@@ -239,8 +266,10 @@ class SqlIncidentStore:
                 severity=described.severity.value,
                 severity_rationale=described.severity.rationale(),
                 title=described.title,
-                # A window grows and never shrinks. PostgreSQL's greatest() ignores a NULL.
-                window_end=func.greatest(Incident.window_end, window_end),
+                primary_asset_id=Incident.primary_asset_id if machine is None else machine.id,
+                # It grows and never shrinks. PostgreSQL's least() and greatest() ignore a NULL.
+                window_start=func.least(Incident.window_start, window.start if window else None),
+                window_end=func.greatest(Incident.window_end, window.end if window else None),
                 distinct_rule_count=described.severity.distinct_rules,
                 updated_at=now,
             )
@@ -302,19 +331,47 @@ class SqlIncidentStore:
         return len(changed)
 
     async def _settle(
-        self, session: AsyncSession, incident_id: UUID, expected: IncidentStatus, now: datetime
-    ) -> None:
+        self,
+        session: AsyncSession,
+        incident_id: UUID,
+        expected: IncidentStatus,
+        revision: int | None,
+        now: datetime,
+    ) -> bool:
         """What a case that is about to be closed gets judged for. A sweep that is writing to one
         of its alerts is waited for, and the case takes over what it wrote, because nobody comes
         back to a closed case. A sweep that begins later finds the case closed (ADR-044).
 
-        The case is locked before its alerts, as `extend` does it."""
+        False when somebody judges ``revision`` and the case holds more than that. The case is
+        locked before its alerts, as `extend` does it, so nothing joins it after that answer."""
         case = and_(Incident.id == incident_id, Incident.status == expected)
         await session.execute(select(Incident.id).where(case).with_for_update(key_share=True))
         members = select(IncidentAlert.alert_id).where(IncidentAlert.incident_id == incident_id)
         await hold_alerts(session, Alert.id.in_(members))
+        if revision is not None and await self._revision(session, incident_id) != revision:
+            return False
         # A moment earlier than the closure, so that the timeline tells it before.
         await self._follow(session, case, now=now - timedelta.resolution)
+        return True
+
+    async def _revision(self, session: AsyncSession, incident_id: UUID) -> int:
+        mine = IncidentAlert.incident_id == incident_id
+        signatures = (
+            select(IncidentAlert.alert_id, Event.sig_signature_id)
+            .join(AlertEvent, AlertEvent.alert_id == IncidentAlert.alert_id)
+            .join(Event, Event.id == AlertEvent.event_id)
+            .where(mine, Event.sig_signature_id.is_not(None))
+            .distinct()
+        )
+        severities = (
+            select(func.coalesce(func.sum(Alert.severity), 0))
+            .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+            .where(mine)
+        )
+        matched = select(func.count()).select_from(signatures.subquery())
+        both = select(severities.scalar_subquery() + matched.scalar_subquery())
+        revision: int = (await session.execute(both)).scalar_one()
+        return revision
 
     async def already_linked(self, alert_ids: Sequence[UUID]) -> set[UUID]:
         if not alert_ids:
@@ -332,11 +389,13 @@ class SqlIncidentStore:
         closure_reason: str | None,
         entry: NewTimelineEntry,
         now: datetime,
-    ) -> IncidentRecord | None:
+        remember_services: bool = False,
+        revision: int | None = None,
+    ) -> StatusMoved | None:
         closing = is_closed(target)
         async with self._sessions() as session, session.begin():
-            if closing:
-                await self._settle(session, incident_id, expected, now)
+            if closing and not await self._settle(session, incident_id, expected, revision, now):
+                return None
             # The expected status is in the WHERE, not in a SELECT the caller made first: two
             # analysts deciding at the same moment is ordinary, and the loser has to be told.
             changed = (
@@ -358,10 +417,38 @@ class SqlIncidentStore:
             if changed is None:
                 return None
             await self._append_one(session, incident_id, entry, now=now)
+            by = entry.actor_user_id
+            remembered: tuple[Service, ...] = ()
+            taken_back: tuple[Service, ...] = ()
+            if remember_services:
+                services = await self._services(session, incident_id)
+                remembered = await remember(session, incident_id, services, by=by, now=now)
+            elif not closing:
+                mine = KnownService.incident_id == incident_id
+                taken_back = await take_back(session, mine, by=by, now=now)
+            for services, tell in ((remembered, now_known), (taken_back, reported_again)):
+                if services:
+                    line = NewTimelineEntry(
+                        # A moment later than the move itself, so that the timeline tells it after.
+                        occurred_at=now + timedelta.resolution,
+                        entry_type=TimelineEntryType.observation,
+                        summary=tell(len(services)),
+                        actor_user_id=by,
+                    )
+                    await self._append_one(session, incident_id, line, now=now)
             row = (
                 await session.execute(select(Incident).where(Incident.id == incident_id))
             ).scalar_one()
-            return _incident(row)
+            return StatusMoved(_incident(row), remembered=remembered, taken_back=taken_back)
+
+    async def _services(self, session: AsyncSession, incident_id: UUID) -> tuple[Service, ...]:
+        members = await session.execute(
+            select(DetectionRule.rule_id, Alert.entity_value, Alert.evidence)
+            .join(Alert, Alert.rule_id == DetectionRule.id)
+            .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+            .where(IncidentAlert.incident_id == incident_id)
+        )
+        return services_of(member._tuple() for member in members)
 
     async def add_note(
         self,
@@ -500,11 +587,27 @@ class SqlIncidentStore:
             ).scalar_one_or_none()
             return None if row is None else await self._detail(session, row, timeline_limit)
 
+    async def is_from_datasets(self, incident_id: UUID) -> bool:
+        evidence = (
+            select(func.bool_and(IngestBatch.dataset_id.is_not(None)))
+            .select_from(IncidentAlert)
+            .join(AlertEvent, AlertEvent.alert_id == IncidentAlert.alert_id)
+            .join(Event, Event.id == AlertEvent.event_id)
+            .join(IngestBatch, IngestBatch.id == Event.batch_id)
+            .where(IncidentAlert.incident_id == incident_id)
+        )
+        async with self._sessions() as session:
+            # NULL, which is no answer, when the case has no event on record.
+            return bool((await session.execute(evidence)).scalar_one())
+
     # ------------------------------------------------------------------ internals
 
     async def _detail(
         self, session: AsyncSession, row: Incident, timeline_limit: int
     ) -> IncidentDetail:
+        # Before the alerts are read. What joins in between is shown and not counted, and whoever
+        # closes the case then is asked to look again, rather than not told.
+        revision = await self._revision(session, row.id)
         alerts = (
             await session.execute(
                 select(Alert, DetectionRule.rule_id)
@@ -533,12 +636,16 @@ class SqlIncidentStore:
         records: tuple[AlertRecord, ...] = tuple(
             alert_record(alert, rule) for alert, rule in alerts
         )
+        services = services_of((a.rule_id, a.entity_value, a.evidence) for a in records)
+        since = await known_since(session, services)
         return IncidentDetail(
+            services=tuple(CaseService(service, since.get(service)) for service in services),
             incident=_incident(row),
             alert_ids=tuple(record.id for record in records),
             timeline=tuple(_entry(entry) for entry in reversed(newest[:timeline_limit])),
             alerts=records,
             timeline_truncated=len(newest) > timeline_limit,
+            revision=revision,
         )
 
     async def _link(

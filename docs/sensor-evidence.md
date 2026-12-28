@@ -1,6 +1,8 @@
 # Investigating an alert with Zeek
 
-Open an incident and select its rule ID in **Alerts in this case**. Each group on the alert page starts with an original Suricata event saved by the detector. A Zeek observation shows its sensor label, UID, recorded UTC time, endpoints and event and batch IDs. D-005 also shows the observed outbound bytes, the historical hourly mean, the firing threshold and the number of sampled baseline hours. A missing historical evidence field appears as *Unavailable*.
+Open an incident and select a rule in **Alerts in this case**. The alert page says in one sentence what the machine did, and then shows every number that the rule measured next to the number that it asks for. Below it stand the names of the addresses, what the rule looks for, and the records that the sensor wrote.
+
+Each group of records starts with an original Suricata event saved by the detector, in the order of time. D-005 is about size, so its largest transfer comes first. When a signature matched, the row shows its text and its number. A Zeek observation shows its sensor label, UID, recorded UTC time, endpoints and event and batch IDs. A number that an older version of a rule did not record is left out.
 
 ## Reviewing repeated periodic connections
 
@@ -8,7 +10,7 @@ In **Alerts in this case**, D-004 alerts with the same source IP and recorded pr
 
 D-004 raises one alert per source, destination network and port each UTC day, and moves its *last seen* time forward while the connections go on. Several alerts for one destination therefore mean several days, or alerts stored by version 1 of the rule, which raised one an hour.
 
-The alert detail shows the primary destination, connection count, mean interval, the rhythm that was recognised, the hour it was measured over and the last contact. It lists additional recorded destinations separately. A secondary destination can qualify in the same alert. Grouping it under the primary destination keeps each alert in one row. A different port, a different case or a missing primary endpoint keeps the alerts separate.
+The alert page shows the primary destination and its name, the connection count, the mean interval, the rhythm that was recognised, the hour it was measured over, the last contact, and when this device first called that network and port. It lists additional recorded destinations separately. A secondary destination can qualify in the same alert. Grouping it under the primary destination keeps each alert in one row. A different port, a different case or a missing primary endpoint keeps the alerts separate.
 
 ## Import native logs
 

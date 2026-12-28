@@ -108,9 +108,8 @@ def _dns_fields(dns: DnsInfo | None) -> tuple[str | None, str | None, str | None
     if dns is None:
         return None, None, None
     query, rrtype = dns.rrname, dns.rrtype
-    if query is None and dns.queries:
-        first = dns.queries[0]
-        query, rrtype = first.rrname, first.rrtype
+    if query is None and (questions := dns.queries or dns.query):
+        query, rrtype = questions[0].rrname, questions[0].rrtype
     return (
         _cap(query, DNS_QUERY_CHARS),
         _cap(rrtype, DNS_RRTYPE_CHARS),

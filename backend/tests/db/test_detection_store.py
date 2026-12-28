@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from aegisnet.adapters.db.address_book import SqlAddressBook
 from aegisnet.adapters.db.asset_store import SqlAssetStore
 from aegisnet.adapters.db.detection_store import (
     ALERTS_AT_ONCE,
@@ -36,7 +37,13 @@ from aegisnet.domain.enums import (
     SampleRole,
     SourceType,
 )
-from aegisnet.domain.ports import AlertFilter, BatchProvenance, EventQuery, NewAlert
+from aegisnet.domain.ports import (
+    AlertFilter,
+    BatchProvenance,
+    EventQuery,
+    NewAlert,
+    SignatureName,
+)
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.detection_service import DetectionService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
@@ -250,6 +257,12 @@ async def test_alerts_dedup_at_the_database_and_link_their_samples_and_assets(se
         )
         == 1
     )
+    # A statement takes 32,767 arguments, and a flood has more keys than that.
+    keys = [*(f"not-stored-{number}" for number in range(40_000)), "k1", "k3"]
+    assert await store.stored(keys) == {
+        "k1": (WINDOW_START + timedelta(minutes=2), 40),
+        "k3": (WINDOW_START + timedelta(minutes=22), 40),
+    }
     page = await store.list(AlertFilter(limit=2))
     assert [a.dedup_key for a in page.items] == ["k3", "k2"] and page.next_cursor
     rest = await store.list(AlertFilter(limit=2, cursor=page.next_cursor))
@@ -342,7 +355,7 @@ async def test_the_sweep_runs_end_to_end_on_postgres(sessions, service: Detectio
     )
     outcome = await service.sweep(WINDOW_START, WINDOW_START + timedelta(hours=1))
     assert outcome.events_examined == 40 and outcome.alerts_created == 1
-    assert [r.rule_id for r in outcome.runs] == ["D-001", "D-002", "D-003", "D-004", "D-005"]
+    assert [r.rule_id for r in outcome.runs] == [f"D-00{number}" for number in range(1, 7)]
     run = outcome.runs[0]
     assert run.status is DetectorRunStatus.success and run.alerts_created == 1
     assert all(r.status is DetectorRunStatus.success for r in outcome.runs)
@@ -355,21 +368,24 @@ async def test_the_sweep_runs_end_to_end_on_postgres(sessions, service: Detectio
     assert alert.dedup_key == f"D-001:src_ip=10.10.0.99:{WINDOW_START.isoformat()}"
     detail = await service.get_alert(alert.id)
     assert len(detail.events) == 20 and len(detail.assets) == 1
-    runs = [r for r in await service.list_runs(limit=10) if r.rule_id == "D-001"]
+    runs = [r for r in await service.list_runs(limit=20) if r.rule_id == "D-001"]
     assert [r.alerts_created for r in runs] == [0, 1]
-    assert [r.version for r in await service.list_rules()] == [2, 2, 1, 2, 1]
+    assert [r.version for r in await service.list_rules()] == [2, 2, 2, 2, 1, 1]
 
 
-async def test_the_record_says_who_answered_and_whose_packet_raised_the_alert(sessions) -> None:  # type: ignore[no-untyped-def]
-    """Neither is a column. Both are read out of the stored record, so what an earlier version
-    imported answers too, and a record that has something else there says nothing."""
+async def test_the_record_says_what_no_column_holds(sessions) -> None:  # type: ignore[no-untyped-def]
+    """Who answered, whose packet raised an alert, and what its publisher says of a signature are
+    read out of the stored record, so what an earlier version imported answers too, and a record
+    that has something else there says nothing."""
     start = WINDOW_START.isoformat()
     record = {"timestamp": start, "proto": "TCP", "dest_port": 23, "direction": "to_client"}
     record |= {"src_ip": "10.0.0.1", "dest_ip": "192.0.2.1"}
     flow = record | {"event_type": "flow", "flow": {"start": start}}
     refused = {"tcp_flags_ts": "02", "tcp_flags_tc": "14"}
     alert = record | {"event_type": "alert", "tcp": refused}
-    alert |= {"alert": {"signature": "s", "signature_id": 1, "category": "c", "severity": 1}}
+    hit = {"signature": "s", "signature_id": 1, "category": "c", "severity": 1}
+    said = {"signature_severity": ["Major"], "confidence": ["High", "Low"]}
+    alert |= {"alert": hit}
     records = [
         flow | {"src_port": 1, "tcp": refused},
         flow | {"src_port": 2},
@@ -377,25 +393,40 @@ async def test_the_record_says_who_answered_and_whose_packet_raised_the_alert(se
         flow | {"src_port": 4, "tcp": ["02", "14"]},
         alert | {"src_port": 5},
         {name: value for name, value in alert.items() if name != "direction"} | {"src_port": 6},
+        alert | {"src_port": 7, "alert": hit | {"metadata": said}},
+        alert | {"src_port": 8, "alert": hit | {"metadata": {"signature_severity": []}}},
+        alert | {"src_port": 9, "alert": hit | {"metadata": ["Major", "High"]}},
+        flow | {"src_port": 10, "alert": hit | {"metadata": said}},
+        alert | {"src_port": 11, "app_proto": "http", "http": {"status": 301}},
+        alert | {"src_port": 12, "app_proto": "http", "http": {"url": "/"}},
+        alert | {"src_port": 13, "tunnel": {"src_ip": "203.0.113.9", "dest_ip": "10.10.0.1"}},
+        alert | {"src_port": 14, "tunnel": {"src_ip": "somebody", "dest_ip": "10.10.0.1"}},
     ]
     ingest = IngestService(
         SqlIngestStore(sessions), limits_from_settings(make_settings()), clock=lambda: T0
     )
     summary = await ingest.ingest([json.dumps(one) for one in records], PROVENANCE)
-    assert summary.counts.stored == 6
+    assert summary.counts.stored == 14
     store = SqlEventReadStore(sessions)
-    loaded, _ = await store.load(WINDOW_START, WINDOW_END, max_events=10)
+    loaded, _ = await store.load(WINDOW_START, WINDOW_END, max_events=20)
     assert {
         row.src_port: (row.tcp_flags_toserver, row.tcp_flags_toclient, row.direction)
         for row in loaded
     } == {
         1: (0x02, 0x14, None),
-        5: (None, None, "to_client"),
-        **dict.fromkeys((2, 3, 4, 6), (None, None, None)),
+        **dict.fromkeys((5, 7, 8, 9, 11, 12, 13, 14), (None, None, "to_client")),
+        **dict.fromkeys((2, 3, 4, 6, 10), (None, None, None)),
     }
+    assert {row.src_port: (row.publisher_severity, row.publisher_confidence) for row in loaded} == {
+        7: ("Major", "High")
+    } | dict.fromkeys({1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14}, (None, None))
+    assert {row.src_port: row.http_status for row in loaded if row.http_status} == {11: 301}
+    outer = {row.src_port: [*map(str, row.wrapped_in)] for row in loaded if row.wrapped_in}
+    assert outer == {13: ["203.0.113.9", "10.10.0.1"]}
     assert all(row.payload is None for row in loaded), "a sweep never carries the record itself"
     page = await store.query(EventQuery(WINDOW_START, WINDOW_END))
     assert all(row.tcp_flags_toserver is None and row.direction is None for row in page.items)
+    assert all(row.publisher_severity is None and row.wrapped_in is None for row in page.items)
 
 
 async def test_matching_sensor_evidence_never_changes_detector_inputs(
@@ -407,6 +438,7 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
     store = SqlEventReadStore(sessions)
     start = WINDOW_START
     end = start + timedelta(hours=1)
+    signature = {"signature_id": 2008124, "signature": "ET MALWARE Likely Bot", "severity": 1}
     eve = {
         "timestamp": start.isoformat(),
         "src_ip": "10.0.0.1",
@@ -453,6 +485,9 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
     )
     events, truncated = await store.load(start, end, max_events=2)
     assert len(events) == 2
+    hit = {**eve, "timestamp": end.isoformat(), "event_type": "alert", "alert": signature}
+    await ingest.ingest([json.dumps(hit)], PROVENANCE)
+    (matched,), _ = await store.load(end, end + timedelta(minutes=1), max_events=2)
     assert not truncated
     assert await store.hourly_outbound_bytes([ip_network("10.0.0.1/32")], start, end) == (
         (start, 300),
@@ -473,7 +508,7 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
         last_seen=start,
         evidence={},
         event_count=2,
-        samples=tuple((e.id, SampleRole.first) for e in events),
+        samples=tuple((e.id, SampleRole.first) for e in (*events, matched)),
         assets=(),
     )
     alerts = SqlAlertStore(sessions)
@@ -483,10 +518,133 @@ async def test_matching_sensor_evidence_never_changes_detector_inputs(
     assert sorted(o.source_type.value for o in detail.observations) == [
         "suricata_eve",
         "suricata_eve",
+        "suricata_eve",
         "zeek_conn",
         "zeek_dns",
     ]
+    # Whoever reads "known malware" wants to know which signature said so.
+    assert {
+        (o.event_type.value, o.sig_signature_id, o.sig_signature) for o in detail.observations
+    } == {
+        ("dns", None, None),
+        ("flow", None, None),
+        ("alert", 2008124, "ET MALWARE Likely Bot"),
+    }
+    assert detail.case is None
     match = next(o for o in detail.observations if o.source_type is SourceType.zeek_conn)
     assert match.sensor_uid == "C123"
     assert match.bytes_toserver == 250
     assert match.batch_id == batch_id
+
+
+async def test_a_signature_is_called_what_its_last_match_says(
+    sessions, service: DetectionService
+) -> None:  # type: ignore[no-untyped-def]
+    ingest = IngestService(
+        SqlIngestStore(sessions), limits_from_settings(make_settings()), clock=lambda: T0
+    )
+
+    def match(minute: int, number: int, said: str) -> str:
+        return json.dumps(
+            {
+                "timestamp": (WINDOW_START + timedelta(minutes=minute)).isoformat(),
+                "event_type": "alert",
+                "src_ip": "10.0.0.1",
+                "dest_ip": "192.0.2.1",
+                "proto": "TCP",
+                "alert": {"signature_id": number, "signature": said, "severity": 1},
+            }
+        )
+
+    lines = [
+        match(0, 2022952, "ET MALWARE Locky"),
+        match(1, 2022952, "ET MALWARE Ransomware Locky CnC Beacon"),
+        match(2, 2024218, ""),
+        match(3, 2024297, "ET EXPLOIT ETERNALBLUE"),
+        match(4, 2008124, "ET MALWARE Likely Bot"),
+    ]
+    await ingest.ingest(lines, PROVENANCE)
+    await service.sweep(WINDOW_START - timedelta(hours=1), WINDOW_START)  # brings the rules
+    events, _ = await SqlEventReadStore(sessions).load(
+        WINDOW_START, WINDOW_START + timedelta(hours=1), max_events=10
+    )
+    alerts = SqlAlertStore(sessions)
+    spec = {
+        "rule_id": "D-006",
+        "rule_version": 1,
+        "severity": 4,
+        "confidence": 0.8,
+        "severity_rationale": {},
+        "entity_type": EntityType.src_ip,
+        "entity_value": "10.0.0.1",
+        "last_seen": WINDOW_START + timedelta(minutes=5),
+        "evidence": {},
+        "event_count": 1,
+        "assets": (),
+    }
+    samples = [tuple((e.id, SampleRole.sample) for e in part) for part in (events[:3], events[3:4])]
+    for number, chosen in enumerate(samples):
+        await alerts.create_many(
+            [
+                NewAlert(
+                    **spec,  # type: ignore[arg-type]
+                    dedup_key=f"signatures-{number}",
+                    first_seen=WINDOW_START + timedelta(minutes=number),
+                    samples=chosen,
+                )
+            ],
+            T0,
+        )
+    stored = (await alerts.list(AlertFilter())).items
+    [locky] = [a.id for a in stored if a.dedup_key == "signatures-0"]
+
+    book = SqlAddressBook(sessions)
+    named = SignatureName(2022952, "ET MALWARE Ransomware Locky CnC Beacon")
+    assert await book.signatures([locky]) == (named,)
+    # Nobody's alert has a match of the likely bot.
+    assert await book.signatures([a.id for a in stored]) == (
+        named,
+        SignatureName(2024297, "ET EXPLOIT ETERNALBLUE"),
+    )
+    assert await book.signatures([]) == await book.signatures([uuid4()]) == ()
+
+
+async def test_the_samples_come_in_the_order_of_time(sessions, service: DetectionService) -> None:  # type: ignore[no-untyped-def]
+    flow = {"event_type": "flow", "src_ip": "10.0.0.1", "dest_ip": "192.0.2.1", "proto": "TCP"}
+    ingest = IngestService(
+        SqlIngestStore(sessions), limits_from_settings(make_settings()), clock=lambda: T0
+    )
+    minutes = [4, 1, 3, 0, 2]
+    await ingest.ingest(
+        [
+            json.dumps(
+                flow
+                | {"timestamp": (WINDOW_START + timedelta(minutes=minute)).isoformat()}
+                | {"src_port": 4000 + minute, "dest_port": 443}
+            )
+            for minute in minutes
+        ],
+        PROVENANCE,
+    )
+    events, _ = await SqlEventReadStore(sessions).load(WINDOW_START, WINDOW_END, max_events=10)
+    alert = NewAlert(
+        rule_id="D-005",
+        rule_version=1,
+        dedup_key="order",
+        severity=3,
+        confidence=0.8,
+        severity_rationale={},
+        entity_type=EntityType.src_ip,
+        entity_value="10.0.0.1",
+        first_seen=WINDOW_START,
+        last_seen=WINDOW_END,
+        evidence={},
+        event_count=5,
+        samples=tuple((e.id, SampleRole.sample) for e in events),
+        assets=(),
+    )
+    await service.sync_rules()
+    alerts = SqlAlertStore(sessions)
+    assert await alerts.create_many([alert], T0) == 1
+    detail = await service.get_alert((await alerts.list(AlertFilter())).items[0].id)
+    assert [o.src_port for o in detail.observations] == [4000, 4001, 4002, 4003, 4004]

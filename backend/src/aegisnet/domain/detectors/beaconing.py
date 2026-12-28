@@ -20,7 +20,7 @@ from itertools import pairwise
 from statistics import median
 from typing import Final, Literal
 
-from aegisnet.domain.detectors.addresses import is_internal
+from aegisnet.domain.detectors.addresses import Networks, is_internal
 from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
     DetectionError,
@@ -186,7 +186,8 @@ def steady_rhythm(times: list[float], params: BeaconingParams) -> Rhythm | None:
     return Rhythm("steady_rate", len(times), average, spread / average, share, 0.5)
 
 
-def _network(address: IPv4Address | IPv6Address) -> str:
+def network_of(address: IPv4Address | IPv6Address) -> str:
+    """The network that a relationship with this address is a relationship with."""
     return str(ip_network((address, NETWORK_PREFIX[address.version]), strict=False))
 
 
@@ -253,14 +254,14 @@ class BeaconingDetector:
             mitre_hint=self.mitre_hint,
         )
 
-    def _excluded(self, event: EventRow) -> bool:
+    def _excluded(self, event: EventRow, home: Networks) -> bool:
         params = self.params
         assert event.dest_ip is not None
         if event.dest_port in params.allowed_ports:
             return True
         if event.app_proto and event.app_proto.lower() in params.allowed_app_protos:
             return True
-        if not params.include_internal and is_internal(str(event.dest_ip)):
+        if not params.include_internal and is_internal(event.dest_ip, home):
             return True
         return any(event.dest_ip in network for network in self._allowed_networks)
 
@@ -272,13 +273,14 @@ class BeaconingDetector:
                 continue
             if event.src_ip is None or event.dest_ip is None or event.dest_port is None:
                 continue
-            if self._excluded(event):
+            if self._excluded(event, window.home):
                 continue
             key = f"{event.dest_ip}:{event.dest_port}"
             by_destination = per_source.setdefault(str(event.src_ip), {})
             slot = by_destination.get(key)
             if slot is None:
-                slot = by_destination[key] = _Destination(_network(event.dest_ip), event.dest_port)
+                network = network_of(event.dest_ip)
+                slot = by_destination[key] = _Destination(network, event.dest_port)
             slot.events.append(event)
             slot.bytes_out += event.bytes_toserver or 0
         return per_source

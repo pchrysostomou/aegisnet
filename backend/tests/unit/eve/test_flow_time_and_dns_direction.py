@@ -208,6 +208,14 @@ def test_only_a_reply_carries_a_response_code(dns: dict[str, Any], expected: str
     assert event.dns_query == "a.example.test", "the name is promoted either way"
 
 
+def test_an_alert_about_a_question_says_which_name_was_asked_for() -> None:
+    """Suricata 7 files the questions that a signature matched under "query"."""
+    questions = [{"type": "query", "rrname": name, "rrtype": "A"} for name in ("a.test", "b.test")]
+    event = _event(_dns_line(query=questions))
+    assert (event.dns_query, event.dns_rrtype, event.dns_rcode) == ("a.test", "A", None)
+    assert _event(_dns_line(query=[])).dns_query is None
+
+
 def test_a_record_with_no_type_falls_back_to_what_it_carries() -> None:
     """Older and hand-written shapes omit `type`; then the rcode is the only signal there is."""
     assert _event(_dns_line(rrname="a.example.test", rcode="NOERROR")).dns_rcode == "NOERROR"

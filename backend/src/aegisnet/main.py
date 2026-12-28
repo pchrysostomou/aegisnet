@@ -11,7 +11,7 @@ import uuid
 from asyncio import to_thread
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from aegisnet.adapters.cache import redis_client
 from aegisnet.adapters.cache.rate_limiter import RedisRateLimiter, RedisTokenDenylist
 from aegisnet.adapters.db import engine as db_engine
+from aegisnet.adapters.db.address_book import SqlAddressBook
 from aegisnet.adapters.db.asset_store import SqlAssetStore
 from aegisnet.adapters.db.audit_store import SqlAuditStore
 from aegisnet.adapters.db.auth_store import (
@@ -40,6 +41,8 @@ from aegisnet.adapters.db.detection_store import (
 from aegisnet.adapters.db.event_read_store import SqlEventReadStore
 from aegisnet.adapters.db.incident_store import SqlIncidentStore
 from aegisnet.adapters.db.ingest_store import SqlIngestStore
+from aegisnet.adapters.db.known_services import SqlKnownServiceStore
+from aegisnet.adapters.db.sensor_store import SqlSensorStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.adapters.files.spool import Spool
 from aegisnet.adapters.perplexity import PerplexityClient, RedisDailyBudget
@@ -60,12 +63,15 @@ from aegisnet.api.v1 import (
     health,
     incidents,
     ingest,
+    known_services,
     meta,
     reports,
+    sensors,
 )
 from aegisnet.config import Settings, get_settings
 from aegisnet.logging import configure_logging, correlation_id_var, get_logger
 from aegisnet.services.account_service import AccountService
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
@@ -75,7 +81,9 @@ from aegisnet.services.detection_service import DetectionService, detectors_from
 from aegisnet.services.event_read_service import EventReadService
 from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
+from aegisnet.services.known_services import KnownServices
 from aegisnet.services.report_service import ReportService
+from aegisnet.services.sensor_service import SensorService
 from aegisnet.version import APP_VERSION
 
 logger = get_logger(__name__)
@@ -99,6 +107,7 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
     incident_store = SqlIncidentStore(sessions)
     brief_store = SqlBriefStore(sessions)
     alert_store = SqlAlertStore(sessions)
+    addresses = AddressService(SqlAddressBook(sessions))
     ingest_store = SqlIngestStore(sessions)
     user_store = SqlUserStore(sessions)
     auth_service = AuthService(
@@ -145,11 +154,16 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
             asset_service,
             baselines=baseline_store,
             detectors=detectors_from_settings(settings),
+            home_networks=settings.own_networks,
         ),
         enqueue_sweep=enqueue_sweep,
-        baselines=BaselineService(asset_store, events_store, baseline_store),
+        baselines=BaselineService(
+            asset_store, events_store, baseline_store, home_networks=settings.own_networks
+        ),
         enqueue_baselines=enqueue_baselines,
         incidents=IncidentService(incident_store),
+        known_services=KnownServices(SqlKnownServiceStore(sessions)),
+        addresses=addresses,
         reports=ReportService(
             incident_store,
             brief_store,
@@ -157,6 +171,7 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
             events=events_store,
             ingest=ingest_store,
             assets=asset_service,
+            addresses=addresses,
         ),
         briefs=BriefService(
             incident_store,
@@ -167,6 +182,10 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
                 budget=RedisDailyBudget(cache, settings.brief_daily_budget),
             ),
             samples_dir=settings.samples_dir,
+            home_networks=settings.own_networks,
+        ),
+        sensors=SensorService(
+            SqlSensorStore(sessions), cadence=timedelta(minutes=settings.sweep_cadence_minutes)
         ),
     )
 
@@ -281,8 +300,10 @@ def create_app(
     app.include_router(alerts.router)
     app.include_router(detections.router)
     app.include_router(incidents.router)
+    app.include_router(known_services.router)
     app.include_router(briefs.router)
     app.include_router(reports.router)
+    app.include_router(sensors.router)
     return app
 
 

@@ -18,7 +18,8 @@ import yaml
 
 from aegisnet.domain.detectors import Baseline, Entity, EventWindow
 from aegisnet.domain.detectors.evaluation import Expectation
-from aegisnet.domain.detectors.flows import parse_tcp_flags
+from aegisnet.domain.detectors.flows import parse_http_status, parse_tcp_flags
+from aegisnet.domain.detectors.matches import parse_outer
 from aegisnet.domain.enums import EntityType, EventType
 from aegisnet.domain.eve.normalizer import normalize_lines
 from aegisnet.domain.models import NormalizedEvent
@@ -66,11 +67,14 @@ class LabelledCase:
 
 
 def _said(event: NormalizedEvent, kind: EventType, *path: str) -> str | None:
-    """One text inside the record of an event of this kind; ``None`` for every other kind."""
+    """One text inside the record of an event of this kind, the first of a list of them; ``None``
+    for every other kind."""
     value: object = event.payload if event.event_type is kind else None
     for name in path:
         value = value.get(name) if isinstance(value, dict) else None
-    return value if isinstance(value, str) else None
+    if isinstance(value, list) and value:
+        value = value[0]
+    return str(value) if isinstance(value, str | int) else None
 
 
 def row_from_normalized(event: NormalizedEvent, *, batch_id: UUID = EVALUATION_BATCH) -> EventRow:
@@ -105,6 +109,13 @@ def row_from_normalized(event: NormalizedEvent, *, batch_id: UUID = EVALUATION_B
         tcp_flags_toserver=parse_tcp_flags(_said(event, EventType.flow, "tcp", "tcp_flags_ts")),
         tcp_flags_toclient=parse_tcp_flags(_said(event, EventType.flow, "tcp", "tcp_flags_tc")),
         direction=_said(event, EventType.alert, "direction"),
+        publisher_severity=_said(event, EventType.alert, "alert", "metadata", "signature_severity"),
+        publisher_confidence=_said(event, EventType.alert, "alert", "metadata", "confidence"),
+        http_status=parse_http_status(_said(event, EventType.alert, "http", "status")),
+        wrapped_in=parse_outer(
+            _said(event, EventType.alert, "tunnel", "src_ip"),
+            _said(event, EventType.alert, "tunnel", "dest_ip"),
+        ),
     )
 
 

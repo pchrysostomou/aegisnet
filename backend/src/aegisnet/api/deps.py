@@ -38,6 +38,7 @@ from aegisnet.domain.enums import AuditResult
 from aegisnet.domain.ports import RateLimiter
 from aegisnet.logging import correlation_id_var, get_logger
 from aegisnet.services.account_service import AccountService
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthService
@@ -47,7 +48,9 @@ from aegisnet.services.detection_service import DetectionService
 from aegisnet.services.event_read_service import EventReadService
 from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService
+from aegisnet.services.known_services import KnownServices
 from aegisnet.services.report_service import ReportService
+from aegisnet.services.sensor_service import SensorService
 
 logger = get_logger(__name__)
 
@@ -87,8 +90,11 @@ class AppServices:
     enqueue_baselines: Callable[[int], Awaitable[str]]
     """Queues ``recompute_baselines(window_days)``; returns a message id."""
     incidents: IncidentService
+    known_services: KnownServices
+    addresses: AddressService
     briefs: BriefService
     reports: ReportService
+    sensors: SensorService
 
 
 def services(request: Request) -> AppServices:

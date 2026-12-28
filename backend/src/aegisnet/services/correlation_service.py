@@ -16,6 +16,9 @@ the implementation:
   evidence deserves a new case rather than a quiet edit to an old one.
 * **Alerts already in a case are left alone.** Correlation adds; it never moves an alert
   between cases, because an analyst may have put it where it is.
+
+And one entity's alerts never keep another's from having a case (ADR-051): what is too much for one
+run waits for the next one, and a case that cannot be stored is passed over.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from aegisnet.domain.correlation import (
     group,
 )
 from aegisnet.domain.enums import AlertStatus, TimelineEntryType
+from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import (
     AlertFilter,
     AlertRecord,
@@ -51,6 +55,7 @@ logger = get_logger(__name__)
 
 MAX_WINDOW: Final = timedelta(days=7)
 MAX_ALERTS: Final = 5_000
+"""One run files as many, the newest first, and leaves the rest to the next one."""
 PAGE: Final = 200
 
 
@@ -79,6 +84,8 @@ class CorrelationOutcome:
     cases_opened: int
     cases_extended: int
     outcomes: tuple[CaseOutcome, ...]
+    complete: bool = True
+    """Whether no alert of the interval was left to the next run."""
 
 
 def validate_interval(start: datetime, end: datetime) -> None:
@@ -122,14 +129,19 @@ class CorrelationService:
         validate_interval(start, end)
         began = time.perf_counter()
         outcomes: list[CaseOutcome] = []
+        failures: list[Exception] = []
         async with self._incidents.exclusive():
             # First, because whether an alert continues a case depends on when that case was
             # last active, and an alert that is still going says so by its `last_seen` alone.
             await self._incidents.follow_alerts(self._clock())
-            alerts = await self._load(start, end)
+            alerts, complete = await self._load(start, end)
             proposals = group((facts_of(alert) for alert in alerts), gap=self._join_gap)
             for proposal in proposals:
-                outcome = await self._file(proposal)
+                try:
+                    outcome = await self._file(proposal)
+                except Exception as error:  # noqa: BLE001 - told below, after all the others
+                    failures.append(error)
+                    continue
                 if outcome is not None:
                     outcomes.append(outcome)
 
@@ -141,6 +153,7 @@ class CorrelationService:
             cases_opened=sum(1 for o in outcomes if o.created),
             cases_extended=sum(1 for o in outcomes if not o.created),
             outcomes=tuple(outcomes),
+            complete=complete,
         )
         logger.info(
             "correlation_done",
@@ -151,12 +164,17 @@ class CorrelationService:
                 **describe(proposals),
                 "cases_opened": result.cases_opened,
                 "cases_extended": result.cases_extended,
+                "cases_failed": len(failures),
+                "complete": complete,
             },
         )
+        if failures:
+            raise failures[0]
         return result
 
-    async def _load(self, start: datetime, end: datetime) -> list[AlertRecord]:
-        """Every alert in the interval that no case has claimed yet, oldest first.
+    async def _load(self, start: datetime, end: datetime) -> tuple[list[AlertRecord], bool]:
+        """The alerts in the interval that no case has claimed yet, oldest first, and whether
+        these are all of them.
 
         Correlated alerts are skipped rather than regrouped: an alert already in a case stays
         there, which is what keeps a re-run from moving evidence around under an analyst.
@@ -174,14 +192,10 @@ class CorrelationService:
                 )
             )
             collected.extend(page.items)
-            if len(collected) > MAX_ALERTS:
-                raise CorrelationRunError(
-                    f"more than {MAX_ALERTS} uncorrelated alerts in one interval; narrow it"
-                )
             cursor = page.next_cursor
-            if cursor is None:
+            if cursor is None or len(collected) >= MAX_ALERTS:
                 break
-        return sorted(collected, key=lambda a: (a.first_seen, a.id.int))
+        return sorted(collected, key=lambda a: (a.first_seen, a.id.int)), cursor is None
 
     async def _file(self, proposal: Proposal) -> CaseOutcome | None:
         """Open a case for this proposal, or grow the open one it continues."""
@@ -192,13 +206,17 @@ class CorrelationService:
             return None
 
         now = self._clock()
-        existing = await self._incidents.newest_open_for_key(proposal.key)
-        if existing is not None and self._continues(existing, proposal):
+        window = Window(proposal.window_start, proposal.window_end)
+        # On both sides, because an alert can arrive late, and a file of last week today.
+        near = Window(window.start - self._join_gap, window.end + self._join_gap)
+        open_cases = await self._incidents.open_near(proposal.key, near)
+        existing = next((case for case in open_cases if _has_room(case, window)), None)
+        if existing is not None:
             linked = await self._incidents.extend(
                 existing.id,
                 [alert.id for alert in fresh],
                 [_alert_entry(alert) for alert in fresh],
-                window_end=proposal.window_end,
+                window=window,
                 now=now,
             )
             if not linked:
@@ -211,7 +229,7 @@ class CorrelationService:
                 created=False,
             )
 
-        superseded = await self._closed_predecessor(proposal)
+        superseded = next(iter(await self._incidents.closed_near(proposal.key, near)), None)
         entries = [_alert_entry(alert) for alert in fresh]
         if superseded is not None:
             entries.insert(0, _supersedes_entry(superseded, proposal.window_start))
@@ -238,36 +256,13 @@ class CorrelationService:
             superseded=None if superseded is None else superseded.case_number,
         )
 
-    def _continues(self, existing: IncidentRecord, proposal: Proposal) -> bool:
-        """Is this proposal the same story as the open case? Same entity, starting no later than
-        the join gap after the case's last activity, and the whole case still inside
-        ``MAX_INCIDENT_SPAN``.
 
-        That last clause was missing. `Proposal.joins` enforces the span when alerts are grouped
-        *within* one run — its docstring says "with the whole case still inside
-        MAX_INCIDENT_SPAN" — but extending a case already in the database went through here,
-        which only ever looked at the gap. A host alerting every few minutes for two days would
-        grow one case indefinitely, which is the failure the bound exists to prevent: a case
-        nobody can read, and a timeline whose beginning has nothing to do with its end.
-        """
-        if existing.correlation_key != proposal.key:  # pragma: no cover - the query filters
-            return False
-        if proposal.window_start - existing.window_end > self._join_gap:
-            return False
-        span = max(existing.window_end, proposal.window_end) - existing.window_start
-        return span <= MAX_INCIDENT_SPAN
-
-    async def _closed_predecessor(self, proposal: Proposal) -> IncidentRecord | None:
-        """The closed case this story would have continued into, if there is one.
-
-        Only a recent one counts: a case closed last month is not the predecessor of today's
-        activity on the same host, and saying so in the timeline would be noise rather than
-        context.
-        """
-        closed = await self._incidents.newest_closed_for_key(proposal.key)
-        if closed is None:
-            return None
-        return closed if proposal.window_start - closed.window_end <= self._join_gap else None
+def _has_room(case: IncidentRecord, window: Window) -> bool:
+    """Whether the whole case would still be inside ``MAX_INCIDENT_SPAN``, as ``Proposal.joins``
+    asks within one run. A host that alerts every few minutes for two days would otherwise grow
+    one case without an end, and nobody can read that."""
+    whole = Window(case.window_start, case.window_end).extended_to(window.start, window.end)
+    return whole.end - whole.start <= MAX_INCIDENT_SPAN
 
 
 def _alert_entry(alert: AlertFacts) -> NewTimelineEntry:
@@ -303,6 +298,7 @@ def summarise(outcome: CorrelationOutcome) -> dict[str, object]:
         "alerts_correlated": outcome.alerts_correlated,
         "cases_opened": outcome.cases_opened,
         "cases_extended": outcome.cases_extended,
+        "complete": outcome.complete,
         "cases": [
             {
                 "case_number": o.case_number,

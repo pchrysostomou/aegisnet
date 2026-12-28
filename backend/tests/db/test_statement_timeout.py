@@ -26,8 +26,12 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import NullPool
 
-from aegisnet.adapters.db.engine import create_api_engine, create_engine_for, create_job_engine
-from aegisnet.api.errors import STATEMENT_TIMEOUT_SQLSTATE
+from aegisnet.adapters.db.engine import (
+    STATEMENT_TIMEOUT,
+    create_api_engine,
+    create_engine_for,
+    create_job_engine,
+)
 from aegisnet.config import Settings
 
 pytestmark = [pytest.mark.db, pytest.mark.security]
@@ -69,7 +73,7 @@ async def test_a_statement_past_the_budget_is_cancelled_by_the_database(
         async with engine.connect() as connection:
             with pytest.raises(DBAPIError) as raised:
                 await connection.execute(text("SELECT pg_sleep(5)"))
-        assert getattr(raised.value.orig, "sqlstate", None) == STATEMENT_TIMEOUT_SQLSTATE
+        assert getattr(raised.value.orig, "sqlstate", None) == STATEMENT_TIMEOUT
     finally:
         await engine.dispose()
 

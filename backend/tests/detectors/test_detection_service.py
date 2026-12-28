@@ -3,27 +3,38 @@ dedup on re-sweep, per-rule failure isolation, bounded intervals."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address
 from itertools import pairwise
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
-from aegisnet.domain.assets import AssetSpec
+from aegisnet.domain.assets import AssetSpec, IPNetwork
 from aegisnet.domain.detectors import (
     BeaconingDetector,
     DetectionResult,
     EventWindow,
+    KnownMalwareDetector,
     PortScanDetector,
     RuleSpec,
     default_detectors,
     reproduce,
 )
-from aegisnet.domain.enums import AlertAssetRole, DetectorRunStatus, EntityType, SampleRole
-from aegisnet.domain.ports import AlertFilter
+from aegisnet.domain.enums import (
+    AlertAssetRole,
+    DetectorRunStatus,
+    EntityType,
+    EventType,
+    SampleRole,
+)
+from aegisnet.domain.ports import AlertFilter, KnownServiceRecord, Service
+from aegisnet.services import detection_service
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.detection_service import (
+    MOST_ALERTS,
     AlertNotFoundError,
     DetectionService,
     SweepError,
@@ -61,7 +72,12 @@ class BrokenDetector:
 
 
 class Harness:
-    def __init__(self, detectors: list[Any] | None = None, max_events: int = 200_000) -> None:
+    def __init__(
+        self,
+        detectors: list[Any] | None = None,
+        max_events: int = 200_000,
+        home_networks: tuple[IPNetwork, ...] = (),
+    ) -> None:
         detectors = [PortScanDetector()] if detectors is None else detectors
         self.clock = Clock()
         self.rules = FakeRuleStore()
@@ -77,6 +93,7 @@ class Harness:
             self.events,
             self.assets,
             detectors=detectors,
+            home_networks=home_networks,
             clock=self.clock,
             max_events=max_events,
         )
@@ -336,3 +353,188 @@ async def test_the_operators_known_destinations_reach_the_beaconing_rule() -> No
     await h.service.sweep(WINDOW_START, WINDOW_START + timedelta(hours=1))
     [alert] = h.alerts.rows.values()
     assert alert.evidence["destination"] == "203.0.113.7:443"
+
+
+async def test_the_operators_own_networks_reach_every_rule() -> None:
+    settings = make_settings(home_networks="2001:db8:1::/64")
+    seen: list[EventWindow] = []
+
+    class Looks(BrokenDetector):
+        def run(self, window: EventWindow) -> list[DetectionResult]:
+            seen.append(window)
+            return []
+
+    h = Harness([Looks()], home_networks=settings.own_networks)
+    h.scan(1)
+    await h.service.sweep(SWEEP_START, SWEEP_END)
+    assert seen and all(window.home == settings.own_networks for window in seen)
+
+
+HOUR = WINDOW_START, WINDOW_START + timedelta(hours=1)
+
+
+def forged(number: int) -> str:
+    return str(ip_address("10.99.0.0") + number)
+
+
+def matches(h: Harness, source: str, times: int, *, after: int = 0) -> None:
+    """A signature about malware has matched what this machine sent, once a minute."""
+    for number in range(after, after + times):
+        at = WINDOW_START + timedelta(minutes=number)
+        row = replace(
+            flow_row(at, source, "203.0.113.77", 443, event_type=EventType.alert),
+            sig_category="A Network Trojan was detected",
+            sig_signature_id=2_029_999,
+        )
+        h.events.rows[row.id] = row
+
+
+async def test_a_flood_of_forged_senders_does_not_bury_the_one_that_is_true() -> None:
+    """One packet that a signature knows is enough for an alert, and its sender is whatever the
+    packet says. A burst of a few thousand cost everybody else their cases for the day (ADR-051)."""
+    h = Harness([KnownMalwareDetector()])
+    await h.asset("192.168.1.7/32", criticality=2)
+    for number in range(MOST_ALERTS + 50):
+        matches(h, forged(number), 1)
+    matches(h, "192.168.1.42", 6)
+    matches(h, "192.168.1.7", 1)
+
+    outcome = await h.service.sweep(*HOUR)
+
+    raised = {alert.entity_value for alert in h.alerts.rows.values()}
+    assert outcome.alerts_created == len(raised) == MOST_ALERTS
+    assert "192.168.1.42" in raised, "it does more than the others"
+    assert "192.168.1.7" in raised, "it is in the inventory, whatever the others do"
+    [run] = outcome.runs
+    assert run.status is DetectorRunStatus.success
+    assert run.error_detail == "52 alerts left out: one window raises 200"
+
+    # The same hour is looked at again every ten minutes, and the same ones are left out.
+    again = await h.service.sweep(*HOUR)
+    assert again.alerts_created == 0 and len(h.alerts.rows) == MOST_ALERTS
+    assert again.runs[0].error_detail == run.error_detail
+
+
+async def test_an_alert_that_was_told_goes_on_growing_in_a_flood() -> None:
+    """Two hundred others look worse now. The machine has its alert already, so nobody was left
+    out, and what it does from then on belongs into it."""
+    h = Harness([KnownMalwareDetector()])
+    matches(h, "192.168.1.42", 1)
+    await h.service.sweep(*HOUR)
+    for number in range(MOST_ALERTS):
+        matches(h, forged(number), 6)
+    matches(h, "192.168.1.42", 2)
+
+    [run] = (await h.service.sweep(*HOUR)).runs
+
+    told = {alert.entity_value: alert.event_count for alert in h.alerts.rows.values()}
+    assert run.alerts_created == MOST_ALERTS and run.error_detail is None
+    assert len(told) == MOST_ALERTS + 1 and told["192.168.1.42"] == 3
+    handed_over = h.alerts.handed_over
+    await h.service.sweep(*HOUR)
+    assert h.alerts.handed_over == handed_over + MOST_ALERTS, "there is nothing new about it"
+
+
+async def test_a_flood_that_lasts_is_not_written_down_in_one_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every alert that grows is a few statements. When thousands go on and on, each has its turn,
+    and none is said to be left out while it waits."""
+    monkeypatch.setattr(detection_service, "MOST_GROWING", 20)
+    h = Harness([KnownMalwareDetector()])
+    early = [forged(number) for number in range(50)]
+    for sender in early:
+        matches(h, sender, 2)
+    await h.service.sweep(*HOUR)
+    for number in range(50, 50 + MOST_ALERTS):
+        matches(h, forged(number), 30)
+
+    grown = []
+    for minute in range(2, 18):
+        for sender in early:
+            matches(h, sender, 1, after=minute)
+        before = h.alerts.handed_over
+        h.clock.advance(timedelta(minutes=10))
+        [run] = (await h.service.sweep(*HOUR)).runs
+        assert run.error_detail is None and h.alerts.handed_over == before + MOST_ALERTS + 20
+        counts = {alert.entity_value: alert.event_count for alert in h.alerts.rows.values()}
+        grown.append(sum(counts[sender] > 2 for sender in early))
+    assert grown[0] == 20 and grown[-1] == 50
+
+
+async def test_what_somebody_has_judged_does_not_hold_the_others_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An alert whose case is closed never changes again. So of those that changed longest ago it
+    is always one, and a thousand of them would take every turn."""
+    monkeypatch.setattr(detection_service, "MOST_GROWING", 20)
+    h = Harness([KnownMalwareDetector()])
+    early = [forged(number) for number in range(50)]
+    for sender in early:
+        matches(h, sender, 2)
+    await h.service.sweep(*HOUR)
+    closed, still_open = early[:30], early[30:]
+    h.alerts.judged = {a.dedup_key for a in h.alerts.rows.values() if a.entity_value in closed}
+    for number in range(50, 50 + MOST_ALERTS):
+        matches(h, forged(number), 10)
+    for sender in early:
+        matches(h, sender, 1, after=2)
+
+    for _ in range(12):
+        h.clock.advance(timedelta(minutes=10))
+        await h.service.sweep(*HOUR)
+
+    counts = {alert.entity_value: alert.event_count for alert in h.alerts.rows.values()}
+    assert {counts[sender] for sender in still_open} == {3}
+    assert {counts[sender] for sender in closed} == {2}
+
+
+async def test_what_a_server_is_made_to_say_does_not_hide_that_it_calls_by_itself() -> None:
+    """An alert keeps the hour with the most matches. Strangers can have a server answer them as
+    often as they like, so what it says to them is an alert of its own (ADR-046)."""
+    h = Harness([KnownMalwareDetector()])
+    server = "192.168.1.30"
+    matches(h, server, 40)
+    for key, row in h.events.rows.items():
+        h.events.rows[key] = replace(row, direction="to_client", src_port=443, dest_port=51000)
+    await h.service.sweep(*HOUR)
+    matches(h, server, 3, after=60)
+    await h.service.sweep(HOUR[0], HOUR[1] + timedelta(hours=1))
+
+    told = {
+        alert.evidence["opened_by"]: (alert.entity_value, alert.event_count, alert.severity)
+        for alert in h.alerts.rows.values()
+    }
+    assert told == {"outsider": (server, 40, 4), "itself": (server, 3, 5)}
+
+
+async def test_what_somebody_expects_takes_nobodys_place() -> None:
+    """In a large network more devices than that can call their makers all day long, and each of
+    them that somebody knows is an alert as well, one that nobody is told of (ADR-048)."""
+    h = Harness([BeaconingDetector()])
+    for number in range(MOST_ALERTS + 10):
+        for minute in range(30):
+            at = WINDOW_START + timedelta(minutes=minute)
+            row = flow_row(at, forged(number), "203.0.113.7", 443, answered=True)
+            h.events.rows[row.id] = row
+    for number in range(20):
+        service = Service(forged(number), "203.0.113.0/24", 443)
+        known = KnownServiceRecord(
+            id=uuid4(),
+            service=service,
+            incident_id=UUID(int=1),
+            case_number="AEG-2026-00001",
+            closure_reason=None,
+            created_by=None,
+            created_at=WINDOW_START,
+            removed_by=None,
+            removed_at=None,
+            last_seen=None,
+            last_alert_id=None,
+        )
+        h.alerts.known.rows[known.id] = known
+
+    outcome = await h.service.sweep(*HOUR)
+
+    assert outcome.alerts_created == MOST_ALERTS + 10 and len(h.alerts.quiet) == 20
+    assert outcome.runs[0].error_detail is None

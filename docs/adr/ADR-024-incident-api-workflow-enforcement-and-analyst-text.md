@@ -1,6 +1,8 @@
 # ADR-024 — Enforcing the workflow over HTTP, and what an analyst's words are allowed to touch
 
-- Status: accepted
+- Status: accepted; amended by
+  [ADR-048](ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md) (a closure is also refused when the case
+  holds more than whoever closes it has seen, and can say that a service is expected)
 - Date: 2026-09-06
 - Milestone: 3 (Chunk 16); builds on [ADR-023](ADR-023-correlation-and-incidents.md)
 

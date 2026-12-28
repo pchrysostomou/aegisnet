@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
+from ipaddress import ip_network
 from uuid import uuid4
 
 import pytest
@@ -124,6 +126,9 @@ def test_only_outbound_bytes_to_external_destinations_count() -> None:
     assert detector.run(_window(inbound, {ASSET: _baseline(5, 1, 8)})) == []
     internal = _rows(400, 40, dst="10.10.0.20")
     assert detector.run(_window(internal, {ASSET: _baseline(20, 5, 30)})) == []
+    public = _window(_rows(400, 40, dst="203.0.113.9"), {ASSET: _baseline(20, 5, 30)})
+    assert len(detector.run(public)) == 1
+    assert detector.run(replace(public, home=(ip_network("203.0.113.0/28"),))) == []
 
 
 def test_confidence_grows_with_the_baseline_sample_count_and_the_spec() -> None:

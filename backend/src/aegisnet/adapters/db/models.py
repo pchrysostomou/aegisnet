@@ -1,4 +1,4 @@
-"""ORM models for the whole schema: the M1 baseline through the account tables of 0008.
+"""ORM models for the whole schema.
 
 These mirror ``docs/data-model.md``. They are the *description* of the schema that the
 application code uses; the schema itself is created only by the Alembic revisions, never
@@ -90,6 +90,7 @@ _USERS_ID = "users.id"
 _ASSETS_ID = "assets.id"
 _ALERTS_ID = "alerts.id"
 _INCIDENTS_ID = "incidents.id"
+_KNOWN_SERVICES_ID = "known_services.id"
 _SET_NULL = "SET NULL"
 _CASCADE = "CASCADE"
 _OCCURRED_AT_DESC = "occurred_at DESC"
@@ -574,9 +575,23 @@ class Alert(Base):
     status: Mapped[AlertStatus] = mapped_column(
         ALERT_STATUS, nullable=False, server_default=text("'open'")
     )
+    known_service_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(_KNOWN_SERVICES_ID), nullable=True
+    )
+    """Why nobody is told of this alert: somebody knows the service it is about (ADR-048)."""
     created_at: Mapped[datetime] = _now()
 
     __table_args__ = (
+        CheckConstraint(
+            "(status = 'suppressed') = (known_service_id IS NOT NULL)",
+            name="suppressed_for_a_reason",
+        ),
+        Index(
+            "ix_alerts_known_service",
+            "known_service_id",
+            text("last_seen DESC"),
+            postgresql_where=text("known_service_id IS NOT NULL"),
+        ),
         CheckConstraint("severity BETWEEN 1 AND 5", name="severity_range"),
         CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence_range"),
         CheckConstraint("event_count >= 1", name="event_count_positive"),
@@ -775,6 +790,68 @@ class IncidentNote(Base):
     )
 
 
+class KnownService(Base):
+    """A regular connection that somebody knows and does not want to hear of again (ADR-048).
+
+    Nothing is ever deleted here: a service that is reported again keeps its row, stamped, so that
+    it stays on record who had decided what, and for how long nobody was told."""
+
+    __tablename__ = "known_services"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    device: Mapped[str] = mapped_column(pg.INET, nullable=False)
+    network: Mapped[str] = mapped_column(pg.CIDR, nullable=False)
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(_INCIDENTS_ID, ondelete=_CASCADE), nullable=False
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(_USERS_ID, ondelete=_SET_NULL), nullable=True
+    )
+    created_at: Mapped[datetime] = _now()
+    removed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(_USERS_ID, ondelete=_SET_NULL), nullable=True
+    )
+    removed_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("port BETWEEN 0 AND 65535", name="port_range"),
+        Index(
+            "uq_known_services_active",
+            "device",
+            "network",
+            "port",
+            unique=True,
+            postgresql_where=text("removed_at IS NULL"),
+        ),
+        Index("ix_known_services_incident_id", "incident_id"),
+    )
+
+
+class SensorReportRow(Base):
+    """What a sensor last said about itself, one row for each token (ADR-050)."""
+
+    __tablename__ = "sensor_reports"
+
+    token_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("service_tokens.id", ondelete=_CASCADE), primary_key=True
+    )
+    received_at: Mapped[datetime] = mapped_column(nullable=False)
+    seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    packets: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    lost: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    signatures: Mapped[int] = mapped_column(Integer, nullable=False)
+    signatures_failed: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "seconds > 0 AND packets >= 0 AND lost >= 0 "
+            "AND signatures >= 0 AND signatures_failed >= 0",
+            name="counts_non_negative",
+        ),
+    )
+
+
 class InvestigationBriefRow(Base):
     """One attempt at a narrative about one case (ADR-030, ADR-031).
 
@@ -879,7 +956,15 @@ M5_TABLES: tuple[str, ...] = (
 ACCOUNT_TABLES: tuple[str, ...] = ("mfa_recovery_codes", "password_resets")
 """The two tables of single-use codes revision 0008 adds (ADR-040)."""
 
-ALL_TABLES: tuple[str, ...] = M1_TABLES + M2_TABLES + M3_TABLES + M5_TABLES + ACCOUNT_TABLES
+KNOWN_TABLES: tuple[str, ...] = ("known_services",)
+"""The table that revision 0009 adds (ADR-048)."""
+
+SENSOR_TABLES: tuple[str, ...] = ("sensor_reports",)
+"""The table that revision 0010 adds (ADR-050)."""
+
+ALL_TABLES: tuple[str, ...] = (
+    M1_TABLES + M2_TABLES + M3_TABLES + M5_TABLES + ACCOUNT_TABLES + KNOWN_TABLES + SENSOR_TABLES
+)
 
 
 APP_ROLE_APPEND_ONLY_TABLES: tuple[str, ...] = ("audit_log", *M5_TABLES)

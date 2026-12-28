@@ -538,6 +538,20 @@ class SqlServiceTokenStore:
             await session.flush()
             return _service(row)
 
+    async def renew(
+        self, name: str, token_hash: bytes, expires_at: datetime
+    ) -> ServiceTokenRecord | None:
+        async with self._sessions() as session, session.begin():
+            row = (
+                await session.execute(
+                    update(ServiceToken)
+                    .where(ServiceToken.name == name, ServiceToken.revoked_at.is_(None))
+                    .values(token_hash=token_hash, expires_at=expires_at)
+                    .returning(ServiceToken)
+                )
+            ).scalar_one_or_none()
+            return None if row is None else _service(row)
+
     async def list(self) -> tuple[ServiceTokenRecord, ...]:
         async with self._sessions() as session:
             rows = (

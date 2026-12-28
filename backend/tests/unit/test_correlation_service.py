@@ -21,7 +21,9 @@ from aegisnet.domain.enums import (
     IncidentStatus,
     TimelineEntryType,
 )
+from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import AlertRecord, NewIncident
+from aegisnet.services import correlation_service
 from aegisnet.services.correlation_service import (
     CorrelationRunError,
     CorrelationService,
@@ -163,6 +165,45 @@ async def test_a_later_alert_joins_the_open_case_rather_than_opening_another() -
     assert case.window_end == late.last_seen
 
 
+async def test_a_case_begins_with_its_earliest_alert_even_when_that_one_comes_later() -> None:
+    """Seen live: a signature noticed a worm at once, and the scan that had begun thirteen seconds
+    earlier was known a minute later, when its connections were over."""
+    match = stored_alert("D-006", at=T0, severity=5)
+    correlation, incidents, alert_store = service([match])
+    await correlation.correlate(*WINDOW)
+
+    scan = stored_alert("D-001", at=T0 - timedelta(seconds=13))
+    alert_store.rows[scan.id] = scan
+    outcome = await correlation.correlate(*WINDOW)
+
+    assert (outcome.cases_opened, outcome.cases_extended) == (0, 1)
+    [case] = incidents.rows.values()
+    assert (case.window_start, case.window_end) == (scan.first_seen, match.last_seen)
+
+
+async def test_older_days_that_arrive_today_get_cases_of_their_own() -> None:
+    """The guide says that older days can be sent by hand. Each of them went into the open case of
+    today, however old it was, and the case said nothing about it."""
+    correlation, incidents, alert_store = service([stored_alert("D-001", at=T0)])
+    await correlation.correlate(*WINDOW)
+    [today] = incidents.rows.values()
+
+    opened = []
+    for days, minutes in ((5, 0), (4, 0), (4, 40)):
+        old = stored_alert("D-004", at=T0 - timedelta(days=days, minutes=minutes))
+        alert_store.rows[old.id] = old
+        outcome = await correlation.correlate(old.first_seen, old.last_seen)
+        opened.append(outcome.cases_opened)
+
+    assert opened == [1, 1, 0], "one for each day, and the second alert of a day finds its case"
+    assert incidents.rows[today.id] == today
+    assert sorted(case.window_start for case in incidents.rows.values()) == [
+        T0 - timedelta(days=5),
+        T0 - timedelta(days=4, minutes=40),
+        T0,
+    ]
+
+
 async def test_an_alert_that_is_still_going_keeps_its_case_current() -> None:
     """D-004 tells a relationship once a day and moves ``last_seen`` while it lasts. The case
     has to follow, or the next thing that happens to the host hours later would open a second
@@ -280,8 +321,10 @@ async def test_a_closed_case_is_never_extended_and_the_new_one_names_it() -> Non
     assert [o.superseded for o in outcome.outcomes] == [closed.case_number]
 
 
-async def test_a_closed_case_from_long_ago_is_not_named() -> None:
-    """Context, not noise: a case closed last month is not the predecessor of today."""
+@pytest.mark.parametrize("hours", [20, -20])
+async def test_a_closed_case_from_another_time_is_not_named(hours: int) -> None:
+    """Context, not noise: a case closed last month is not the predecessor of today, nor is
+    today's the predecessor of what arrives from last month."""
     correlation, incidents, alert_store = service([stored_alert("D-001", at=T0)])
     await correlation.correlate(*WINDOW)
     [closed] = incidents.rows.values()
@@ -289,9 +332,9 @@ async def test_a_closed_case_from_long_ago_is_not_named() -> None:
         closed, status=IncidentStatus.closed_benign, closed_at=NOW, closure_reason="known good"
     )
 
-    much_later = stored_alert("D-002", at=T0 + timedelta(hours=20))
-    alert_store.rows[much_later.id] = much_later
-    outcome = await correlation.correlate(*WINDOW)
+    far_away = stored_alert("D-002", at=T0 + timedelta(hours=hours))
+    alert_store.rows[far_away.id] = far_away
+    outcome = await correlation.correlate(T0 - timedelta(days=1), T0 + timedelta(days=1))
 
     assert outcome.cases_opened == 1
     assert [o.superseded for o in outcome.outcomes] == [None]
@@ -406,7 +449,7 @@ async def test_a_case_closed_between_the_read_and_the_write_absorbs_nothing() ->
     opened = await incidents.open_case(
         NewIncident(
             correlation_key=f"src_ip={HOST}",
-            title="D-001 on the host",
+            title="Port scan from the host",
             severity=3,
             severity_rationale={"result": 3},
             window_start=T0,
@@ -424,11 +467,74 @@ async def test_a_case_closed_between_the_read_and_the_write_absorbs_nothing() ->
         opened.id,
         [uuid4(), uuid4()],
         [],
-        window_end=T0 + timedelta(hours=3),
+        window=Window(T0, T0 + timedelta(hours=3)),
         now=NOW,
     )
     assert linked == 0
     frozen = incidents.rows[opened.id]
-    assert frozen.title == "D-001 on the host"
+    assert frozen.title == "Port scan from the host"
     assert frozen.window_end == opened.window_end
     assert frozen.severity == 3
+
+
+async def test_what_is_too_much_for_one_run_waits_for_the_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """More than five thousand alerts made a run refuse them all, and it refused again ten minutes
+    later. The machine that had nothing to do with them had no case all day (ADR-051)."""
+    monkeypatch.setattr(correlation_service, "MAX_ALERTS", 4)
+    monkeypatch.setattr(correlation_service, "PAGE", 2)
+    alerts = [
+        stored_alert("D-006", at=T0 + timedelta(minutes=number), entity=f"10.10.0.{number}")
+        for number in range(10)
+    ]
+    correlation, incidents, _ = service(alerts)
+
+    runs = [await correlation.correlate(*WINDOW) for _ in range(3)]
+
+    assert [run.cases_opened for run in runs] == [4, 4, 2]
+    assert [run.complete for run in runs] == [False, False, True]
+    assert summarise(runs[0])["complete"] is False
+    assert len(incidents.rows) == 10
+    newest = {outcome.correlation_key for outcome in runs[0].outcomes}
+    assert newest == {f"src_ip=10.10.0.{number}" for number in range(6, 10)}
+
+
+async def test_a_story_that_is_cut_by_the_limit_is_still_one_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(correlation_service, "MAX_ALERTS", 2)
+    monkeypatch.setattr(correlation_service, "PAGE", 2)
+    alerts = [stored_alert("D-001", at=T0 + timedelta(minutes=10 * step)) for step in range(5)]
+    correlation, incidents, _ = service(alerts)
+    for _ in range(3):
+        await correlation.correlate(*WINDOW)
+    [case] = incidents.rows.values()
+    assert (case.window_start, case.window_end) == (T0, alerts[-1].last_seen)
+
+
+async def test_a_case_that_cannot_be_stored_does_not_cost_the_others_theirs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alerts = [
+        stored_alert("D-001", at=T0 + timedelta(minutes=number), entity=f"10.10.0.{number}")
+        for number in range(3)
+    ]
+    correlation, incidents, _ = service(alerts)
+    open_case = incidents.open_case
+
+    async def failing(incident: NewIncident, *args: Any, **options: Any) -> Any:
+        if incident.correlation_key == "src_ip=10.10.0.0":
+            raise RuntimeError("this one cannot be stored")
+        return await open_case(incident, *args, **options)
+
+    monkeypatch.setattr(incidents, "open_case", failing)
+    with pytest.raises(RuntimeError, match="this one cannot be stored"):
+        await correlation.correlate(*WINDOW)
+    assert {case.correlation_key for case in incidents.rows.values()} == {
+        "src_ip=10.10.0.1",
+        "src_ip=10.10.0.2",
+    }
+
+    monkeypatch.setattr(incidents, "open_case", open_case)
+    assert (await correlation.correlate(*WINDOW)).cases_opened == 1, "and it is tried again"

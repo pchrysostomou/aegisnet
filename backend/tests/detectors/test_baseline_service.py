@@ -4,6 +4,7 @@ the sweep handing those rows to the window as address-keyed baselines."""
 from __future__ import annotations
 
 from datetime import timedelta
+from ipaddress import ip_network
 from uuid import uuid4
 
 import pytest
@@ -87,6 +88,14 @@ async def test_recompute_writes_one_row_per_asset_with_history() -> None:
         until=WINDOW_START + timedelta(days=7)
     )
     assert again.baselines_written == 1 and len(await baselines.list()) == 1  # upsert, not append
+    shorter = await BaselineService(assets, events, baselines, clock=clock).recompute(
+        until=WINDOW_START + timedelta(days=7), window_days=2
+    )
+    assert (shorter.window_days, shorter.window_start) == (2, WINDOW_START + timedelta(days=5))
+    # what D-005 does not count as going out, its history does not count either
+    ours = (ip_network("198.51.100.0/24"),)
+    service = BaselineService(assets, events, baselines, clock=clock, home_networks=ours)
+    assert (await service.recompute(until=WINDOW_START + timedelta(days=7))).baselines_written == 0
 
 
 async def test_the_sweep_puts_the_asset_baseline_on_the_window_by_address() -> None:

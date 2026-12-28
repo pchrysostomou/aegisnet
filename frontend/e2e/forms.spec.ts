@@ -78,6 +78,11 @@ test.describe("on a case", () => {
 
     await status.selectOption("closed_benign");
     await why.fill("the owner's own backup");
+    // Somebody who looks at another status and comes back finds the reason as it was.
+    await status.selectOption("triaging");
+    await expect(why).toHaveCount(0);
+    await status.selectOption("closed_benign");
+    await expect(why).toHaveValue("the owner's own backup");
     await context.setOffline(true);
     await move.click();
     await expect(form.getByRole("alert")).toContainText("did not answer");

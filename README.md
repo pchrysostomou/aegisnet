@@ -2,14 +2,14 @@
 
 [![ci](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml)
 [![security](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml)
-[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-27)
+[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-28)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
 **A network threat-detection lab that runs on one machine.** AegisNet reads the logs of a Suricata or Zeek
-sensor, looks for five kinds of suspicious behaviour, groups what it finds into cases, and gives an
-analyst a dashboard to work them. Its rules are deterministic, and every alert can show the numbers it was
-raised on. Nothing in it scans, blocks or contacts the network it watches.
+sensor, looks for six signs of trouble, groups what it finds into cases, and gives an analyst a dashboard to
+work them. Its rules are deterministic, and every alert can show the numbers it was raised on. Nothing in it
+scans, blocks or contacts the network it watches.
 
 <p align="center">
   <a href="docs/screenshots/incident-queue.png"><img src="docs/screenshots/incident-queue.png" width="880" alt="The incident queue with three cases. One is critical, because four rules agree about one machine. The other two are port scans."></a>
@@ -19,7 +19,7 @@ raised on. Nothing in it scans, blocks or contacts the network it watches.
 See also <a href="docs/screenshots/incident-case.png">the critical case, opened</a>, and
 <a href="docs/screenshots/incident-queue-mobile.png">the queue on a phone</a>.</sub></p>
 
-> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-27) is the last one, and the project is no longer
+> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-28) is the last one, and the project is no longer
 > maintained. Its dependencies are frozen, so a new advisory against a pinned version is expected and not a
 > regression.
 
@@ -34,7 +34,7 @@ See also <a href="docs/screenshots/incident-case.png">the critical case, opened<
    evidence. Every line is checked, cleaned and stored once. A line that cannot be read is kept as refused,
    with the reason, and the rest of the file goes on.
 
-2. **It looks for five patterns** in the Suricata logs, every ten minutes and after each upload:
+2. **It looks for six patterns** in the Suricata logs, every ten minutes and after each upload:
 
    | Rule | Looks for | [ATT&CK](https://attack.mitre.org/) |
    |---|---|---|
@@ -43,16 +43,21 @@ See also <a href="docs/screenshots/incident-case.png">the critical case, opened<
    | D-003 | DNS used as a tunnel, or asking for generated names | T1071.004 |
    | D-004 | A machine that calls the same place at steady intervals | T1071 |
    | D-005 | Far more data going out than is normal for that machine | T1041 |
+   | D-006 | Traffic that the sensor's signatures know from malware | T1071 |
 
-3. **It opens cases by itself.** Alerts about one address, close in time, become one case. A case is as severe
-   as its worst alert, and one step more when three different rules agree.
+3. **It opens cases by itself.** Alerts about one address, close in time, become one case. Its title says what
+   happened and who did it. It is as severe as its worst alert, and one step more when three different rules
+   agree.
 
-4. **It shows why.** The dashboard has the queue, the timeline of each case, every alert with samples of the
-   connections behind it and what Zeek saw of them, a workflow the server enforces, and notes.
+4. **It shows why.** An alert says in one sentence what the machine did, what the addresses are called, and each
+   number beside the one that the rule asks for, with samples of the connections behind it. A case has a
+   timeline, a workflow that the server enforces, and notes. Whoever closes a case can say that a service was
+   expected, which then opens no new one.
 
-5. **It writes the case down.** A case exports as a Markdown report, the same bytes every time. An analyst can
-   also ask an AI model for a brief. That is off by default: the model gets redacted numbers and never an
-   address or a line of a log, may only suggest things from a fixed list, and cannot change the case.
+5. **It writes the case down.** A case exports as a Markdown report, the same bytes for as long as the case and
+   the records behind it stay the same. An analyst can also ask an AI model for a brief. That is off by default:
+   the model gets redacted numbers and never an address or a line of a log, may only suggest things from a fixed
+   list, and cannot change the case.
 
 ## Quickstart
 
@@ -87,8 +92,9 @@ and deletes the database.
 
 ### With your own network
 
-[`docs/live-sensor.md`](docs/live-sensor.md) sets up a Suricata sensor on a network that is yours, and a small
-service that hands over what it writes once a minute. From then on the cases open by themselves.
+[`docs/live-sensor.md`](docs/live-sensor.md) sets up a Suricata sensor on a network that is yours, with fresh
+signatures of known malware every day, and a small service that hands over what it writes once a minute. From then
+on the cases open by themselves, and the dashboard says when a sensor has gone quiet.
 
 ### With a log you already have
 
@@ -116,14 +122,14 @@ D-005 compares a machine with its own past, so it stays silent until the machine
 |---|---|
 | list the cases, or read one | `make incidents` · `make incident REF=AEG-2026-0001` |
 | export a case | `make export REF=AEG-2026-0001 > case.md` |
-| ask for a brief | `make brief REF=AEG-2026-0001`, which shows a sample unless briefs are [turned on](docs/perplexity-integration.md#turning-it-on) |
+| ask for a brief | `make brief REF=AEG-2026-0001`, once briefs are [turned on](docs/perplexity-integration.md#turning-it-on); until then the demonstration's cases get a sample |
 | run the rules over an interval | `make run-detectors FROM=2026-09-05T09:00:00Z TO=2026-09-05T16:00:00Z MODE=async` |
 | create an account | `make create-user EMAIL=… ROLE=viewer`, or `analyst`, or `admin` |
 | give it another role, or close it | `make change-user EMAIL=… ROLE=analyst` · `make change-user EMAIL=… ACTIVE=no` |
 | unlock one after too many wrong passwords | `make unlock-user EMAIL=…` |
 | replace a forgotten password | `make reset-password EMAIL=…`, which prints a code to use at `/reset` |
 | turn two-step sign-in off after a lost phone | `make reset-mfa EMAIL=…` |
-| list the sensors' tokens, or revoke one | `make service-tokens` · `make revoke-service-token ID=…` |
+| list the sensors' tokens, renew one, or revoke one | `make service-tokens` · `make renew-service-token NAME=…` · `make revoke-service-token ID=…` |
 | see what is old enough to be deleted | `make retention` |
 | save the whole database, or put it back | `make backup` · `make restore`, both with `FILE=…` if you like |
 | look at the services and their logs | `make compose-ps` · `make compose-logs` |
@@ -182,7 +188,7 @@ flowchart LR
   sweep raises no second alert. An import that was cut off can simply run again.
 - **Least privilege is in the database's own grants.** The services' role cannot change the schema, an audit
   entry or a stored brief. Another role can delete what is too old and can write nothing.
-- **Decisions are written down.** [Thirty-seven records](docs/adr/README.md) say what was decided and why, and
+- **Decisions are written down.** [Forty-three records](docs/adr/README.md) say what was decided and why, and
   several say what turned out to be wrong.
 
 It is Python 3.12 with FastAPI, SQLAlchemy and Dramatiq, PostgreSQL 16, Redis 7, and Next.js 16 with React 19
@@ -196,16 +202,17 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 
 | Tried on | What happened |
 |---|---|
-| 43 cases written for the rules, 23 of which have to stay quiet | All judged as they were labelled |
+| 49 cases written for the rules, 26 of which have to stay quiet | All judged as they were labelled |
 | A made-up attack in four steps, with two unrelated scans around it | Three cases, as intended |
-| Real Suricata output from the project's own lab | Four of the five rules fire. The fifth needs a day of history |
-| Recordings of 54 infected computers that the rules had never seen | At least one rule names 26 of them, among them all twelve that scan for others. The other 28 go unnoticed |
-| Recordings of 18 clean computers, also never seen | Three are named by mistake |
-| Eight days of a house full of devices with nothing wrong | 14 to 19 alerts a day, all for services that the devices themselves call, until somebody lists those |
+| Real Suricata output from the project's own lab | Four rules fire on it. D-005 needs a day of history first, and no malware runs there for D-006 |
+| Recordings of 54 infected computers that no rule was designed with, read by the sensor of the guide | At least one rule names 34 of them, eight by nothing but a signature of that malware. The other 20 go unnoticed |
+| Recordings of 18 clean computers, likewise | Three are named by mistake |
+| Eight days of a house full of devices with nothing wrong | 11 to 15 alerts a day about services that the devices themselves call, and on one day six about a machine that opened 1,774 SSH sessions with two of them. Whoever ticks off each service once has 15 of the first kind to look at on the first day, and twelve in the seven days after it |
 | A rehearsal of a live network: for seven hours a sensor listened while recordings of that house and of an infected device were played back at their own pace, and other machines guessed passwords and scanned | The cases opened by themselves, for the infected device within four minutes of its first call and for the others within three. No record was lost while parts of the system were stopped |
+| Two computers with ransomware, played back on the wire of a sensor that was set up from nothing | Each was a case by itself within two minutes: one of its first call to its server, the other of its first attempt to spread |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
-More than 2,600 tests need nothing but Python, 147 run against a real PostgreSQL, and a browser suite uses the
+More than 2,800 tests need nothing but Python, 189 run against a real PostgreSQL, and a browser suite uses the
 dashboard as an analyst would. On every change CI also starts the whole stack, uploads a port scan over HTTP and
 waits for the case that has to open by itself.
 
@@ -218,7 +225,7 @@ waits for the case that has to open by itself.
 - **Input.** An upload is limited in rate, size and time before a line of it is read, and then line by line.
 - **Audit.** Sign-ins, refused permissions, changes made over the API and an operator's changes to accounts go
   to a table that the application can add to and not edit.
-- **Checked, not described.** The [threat model](THREAT_MODEL.md) maps each of its 38 threats to the tests
+- **Checked, not described.** The [threat model](THREAT_MODEL.md) maps each of its 42 threats to the tests
   that hold its mitigation up, and the suite fails when one of them is gone. CI also looks for secrets, for
   known vulnerabilities in the dependencies and for those in the images.
 
@@ -272,7 +279,7 @@ backend/     the Python package: API, worker, command line, migrations and tests
 frontend/    the dashboard and its browser suite
 infra/       what creates the database roles and the .env, the Suricata lab, and what a live sensor needs
 samples/     synthetic logs, a sanitised capture from the lab, asset lists, the sample brief
-tools/       the generators of the synthetic data, the sanitiser, a live sensor's sender, and what measured
+tools/       the generators of the synthetic data, the sanitiser, what a live sensor runs, and the programs that measured the rules
 docs/        the documents below
 .github/     CI, the security scans, the load tests, and the templates
 ```
@@ -292,13 +299,13 @@ docs/        the documents below
 
 ## History
 
-- **v1.0.0** (2026-09-06): everything the [delivery plan](docs/delivery-plan.md) asked for. Import, the five
-  rules, the lab, cases, the dashboard, briefs and the report.
+- **v1.0.0** (2026-09-06): everything the [delivery plan](docs/delivery-plan.md) asked for. Import, the first
+  five rules, the lab, cases, the dashboard, briefs and the report.
 - **v2.1.0** and **v2.1.1** (2026-11-29): Zeek evidence, a measurement on recorded benign traffic, and a
   dashboard that works on a phone.
-- **v2.2.0** (2026-12-27): the rules judged on malware they had never seen and corrected, a guide for a network
-  of your own, cases that open by themselves, two-step sign-in, briefs that are read before anybody sees them,
-  and every document checked against the code.
+- **v2.2.0** (2026-12-28): the rules judged on malware they had never seen and corrected, a sixth one for malware
+  that is already known, a guide for a network of your own, cases that open by themselves and say what happened,
+  two-step sign-in, briefs that are read before anybody sees them, and every document checked against the code.
 
 The [changelog](CHANGELOG.md) lists every change.
 

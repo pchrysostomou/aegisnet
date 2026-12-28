@@ -22,7 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aegisnet.adapters.db.models import AssetNetwork, Event, IngestBatch
 from aegisnet.domain.assets import IPAddress, IPNetwork
 from aegisnet.domain.detectors.addresses import INTERNAL_NETWORKS
-from aegisnet.domain.detectors.flows import parse_tcp_flags
+from aegisnet.domain.detectors.flows import parse_http_status, parse_tcp_flags
+from aegisnet.domain.detectors.matches import parse_outer
 from aegisnet.domain.enums import EventType, SourceType
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import EventQuery, EventReadStore, EventRow, EventStats, Page
@@ -58,16 +59,20 @@ COLUMNS = (
 )
 
 FROM_THE_RECORD = tuple(
-    case((Event.event_type == kind, func.jsonb_extract_path_text(Event.payload, *path))).label(
-        path[-1]
-    )
-    for kind, path in (
-        (EventType.flow, ("tcp", "tcp_flags_ts")),
-        (EventType.flow, ("tcp", "tcp_flags_tc")),
-        (EventType.alert, ("direction",)),
+    case((Event.event_type == kind, func.jsonb_extract_path_text(Event.payload, *path))).label(name)
+    for name, kind, path in (
+        ("tcp_flags_ts", EventType.flow, ("tcp", "tcp_flags_ts")),
+        ("tcp_flags_tc", EventType.flow, ("tcp", "tcp_flags_tc")),
+        ("direction", EventType.alert, ("direction",)),
+        ("said_severity", EventType.alert, ("alert", "metadata", "signature_severity", "0")),
+        ("said_confidence", EventType.alert, ("alert", "metadata", "confidence", "0")),
+        ("http_status", EventType.alert, ("http", "status")),
+        ("outer_sender", EventType.alert, ("tunnel", "src_ip")),
+        ("outer_receiver", EventType.alert, ("tunnel", "dest_ip")),
     )
 )
-"""Whether anybody answered a connection, and which side's packet raised an alert, are not
+"""Whether anybody answered a connection, which side's packet raised an alert, who had wrapped it
+in another one, what the publisher of a signature says of it and how a web server answered are not
 columns. They are read out of the stored record, so events imported before a rule asked for them
 answer too (ADR-043)."""
 
@@ -113,6 +118,10 @@ def _row(row: Any, payload: dict[str, Any] | None, *, recorded: bool = False) ->
         tcp_flags_toserver=parse_tcp_flags(row.tcp_flags_ts) if recorded else None,
         tcp_flags_toclient=parse_tcp_flags(row.tcp_flags_tc) if recorded else None,
         direction=row.direction if recorded else None,
+        publisher_severity=row.said_severity if recorded else None,
+        publisher_confidence=row.said_confidence if recorded else None,
+        http_status=parse_http_status(row.http_status) if recorded else None,
+        wrapped_in=parse_outer(row.outer_sender, row.outer_receiver) if recorded else None,
     )
 
 
@@ -179,7 +188,7 @@ class SqlEventReadStore(EventReadStore):
         self, start: datetime, end: datetime, *, max_events: int
     ) -> tuple[tuple[EventRow, ...], bool]:
         """The window loader for the detection sweep (``EventWindowStore``): oldest first,
-        nothing of the payload but the three fields named above, and one row past the cap to
+        nothing of the payload but the six fields named above, and one row past the cap to
         learn whether the cap was hit."""
         statement = (
             select(*COLUMNS, *FROM_THE_RECORD)
@@ -196,13 +205,19 @@ class SqlEventReadStore(EventReadStore):
         return tuple(_row(row, None, recorded=True) for row in rows[:max_events]), truncated
 
     async def hourly_outbound_bytes(
-        self, networks: Sequence[IPNetwork], start: datetime, end: datetime
+        self,
+        networks: Sequence[IPNetwork],
+        start: datetime,
+        end: datetime,
+        *,
+        home: Sequence[IPNetwork] = (),
     ) -> tuple[tuple[datetime, int], ...]:
         """The history D-005's baselines are built from (``OutboundHistoryStore``)."""
         if not networks:
             return ()
         hour = func.date_trunc("hour", Event.event_time).label("hour")
-        internal = or_(*[Event.dest_ip.op("<<=")(cast(str(n), CIDR)) for n in INTERNAL_NETWORKS])
+        ours = (*INTERNAL_NETWORKS, *home)
+        internal = or_(*[Event.dest_ip.op("<<=")(cast(str(n), CIDR)) for n in ours])
         inside = or_(*[Event.src_ip.op("<<=")(cast(str(n), CIDR)) for n in networks])
         statement = (
             select(hour, func.coalesce(func.sum(Event.bytes_toserver), 0))

@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiContractError, ApiError } from "@/lib/api/client";
 import { NotAuthenticated } from "@/lib/session";
 
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+const revalidatePath = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({ revalidatePath }));
 const changeStatus = vi.hoisted(() => vi.fn());
 const addNote = vi.hoisted(() => vi.fn());
 const generateBrief = vi.hoisted(() => vi.fn());
@@ -17,6 +18,7 @@ const ID = "5a4419f6-af88-4b2b-bdab-672f20331af7";
 
 function form(fields: Record<string, string>): FormData {
   const data = new FormData();
+  data.set("revision", "3");
   for (const [key, value] of Object.entries(fields)) data.set(key, value);
   return data;
 }
@@ -24,6 +26,7 @@ function form(fields: Record<string, string>): FormData {
 beforeEach(() => {
   changeStatus.mockReset();
   addNote.mockReset();
+  revalidatePath.mockReset();
 });
 
 describe("moveStatus", () => {
@@ -31,13 +34,31 @@ describe("moveStatus", () => {
     changeStatus.mockResolvedValue({});
     const state = await moveStatus(idle, form({ id: ID, status: "triaging" }));
     expect(state).toEqual({ error: null, ok: true });
-    expect(changeStatus).toHaveBeenCalledWith(ID, "triaging", null);
+    expect(changeStatus).toHaveBeenCalledWith(ID, "triaging", {
+      reason: "",
+      rememberServices: false,
+      revision: 3,
+    });
   });
 
   it("sends a closure reason only with a closing status", async () => {
     changeStatus.mockResolvedValue({});
     await moveStatus(idle, form({ id: ID, status: "closed_benign", closure_reason: " known " }));
-    expect(changeStatus).toHaveBeenCalledWith(ID, "closed_benign", "known");
+    expect(changeStatus).toHaveBeenCalledWith(ID, "closed_benign", {
+      reason: "known",
+      rememberServices: false,
+      revision: 3,
+    });
+  });
+
+  it("asks for silence only when somebody ticked the box", async () => {
+    changeStatus.mockResolvedValue({});
+    await moveStatus(idle, form({ id: ID, status: "closed_benign", remember_services: "on" }));
+    expect(changeStatus).toHaveBeenCalledWith(ID, "closed_benign", {
+      reason: "",
+      rememberServices: true,
+      revision: 3,
+    });
   });
 
   it("refuses a closure reason on a move that closes nothing, before calling the API", async () => {
@@ -68,6 +89,29 @@ describe("moveStatus", () => {
     const state = await moveStatus(idle, form({ id: ID, status: "contained_recommended" }));
     expect(state.ok).toBe(false);
     expect(state.error).toContain("may become");
+  });
+
+  it("shows how the case has grown when it refuses to close it unseen", async () => {
+    const said = "this case has grown since you opened it: look at it again before you close it";
+    const closing = form({ id: ID, status: "closed_benign" });
+    changeStatus.mockRejectedValue(new ApiError(409, "case_has_grown", said));
+    const shown =
+      "This case has grown since you opened it: look at it again before you close it.";
+    expect(await moveStatus(idle, closing)).toEqual({ error: shown, ok: false });
+    expect(revalidatePath).toHaveBeenCalledWith(`/incidents/${ID}`);
+
+    revalidatePath.mockReset();
+    changeStatus.mockRejectedValue(new ApiError(409, "conflict", "already the status"));
+    await moveStatus(idle, closing);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("does not close a case without saying what was on the page", async () => {
+    for (const revision of ["", "0", "-1", "1.5", "three"]) {
+      const state = await moveStatus(idle, form({ id: ID, status: "closed_benign", revision }));
+      expect(state.ok, revision).toBe(false);
+    }
+    expect(changeStatus).not.toHaveBeenCalled();
   });
 
   it("does not repeat an unexpected server message back to the analyst", async () => {
@@ -111,7 +155,7 @@ describe("writeNote", () => {
     // once its own cleaning has run.
     const state = await writeNote(idle, form({ id: ID, body: "\u0007\u0007 x" }));
     expect(addNote).toHaveBeenCalled();
-    expect(state.error).toBe("a note needs something in it");
+    expect(state.error).toBe("A note needs something in it.");
   });
 });
 

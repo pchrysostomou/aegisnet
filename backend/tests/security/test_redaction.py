@@ -13,6 +13,7 @@ anything can cross it.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_network
 
 import pytest
 
@@ -180,6 +181,9 @@ def test_a_token_says_which_side_of_the_perimeter_it_is_on() -> None:
     assert names.token("198.51.100.4").startswith("ext-")
     assert names.token("evil.example.test").startswith("domain-")
     assert names.token(SUBJECT) == "asset-A"
+    ours = Pseudonymizer(subject=SUBJECT, home=(ip_network("198.51.100.0/28"),))
+    assert ours.token("198.51.100.4") == "int-1", "an address that the operator says is theirs"
+    assert ours.token("198.51.100.99") == "ext-1"
 
 
 def test_a_destination_with_a_port_is_named_by_its_address() -> None:
@@ -302,7 +306,7 @@ def test_every_evidence_key_a_real_detector_emits_survives_as_the_type_it_emitte
     production every real DNS-tunnelling alert reached the model with that count replaced by
     `[]` — and `dropped_fields` empty, so the packet said nothing had been withheld.
 
-    So this runs the five shipped detectors over their own labelled positives, takes the
+    So this runs the shipped detectors over their own labelled positives, takes the
     evidence they actually produce, and asserts that a number goes out as a number. It needs no
     list of keys, which is the point: a new rule, or a new field on an old one, is covered the
     day it is written.
@@ -323,11 +327,11 @@ def test_every_evidence_key_a_real_detector_emits_survives_as_the_type_it_emitte
             out = _evidence(dict(result.evidence), names, limits, dropped, case.labels["rule_id"])
             for key, value in result.evidence.items():
                 if key not in out:
-                    # `dropped` entries are qualified — "D-002.sample_categories: not sent by
-                    # policy" — because a bare key name would not say which rule it came from.
-                    assert any(key in entry for entry in dropped), (
-                        f"{case.labels['rule_id']} sends {key!r} and the packet neither carries "
-                        f"it nor records it as dropped: {dropped}"
+                    # Somebody has decided that it stays here. A key that nobody has looked at
+                    # stays here as well, and then a brief lacks it without anybody knowing.
+                    assert f"{case.labels['rule_id']}.{key}: not sent by policy" in dropped, (
+                        f"{case.labels['rule_id']} sends {key!r} and the packet does not carry "
+                        f"it: {dropped}"
                     )
                     continue
                 seen += 1

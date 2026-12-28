@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
 
+from aegisnet.domain.detectors.addresses import Networks
 from aegisnet.domain.redaction.pseudonyms import SUBJECT_LABEL, Pseudonymizer
 from aegisnet.domain.redaction.scanner import clean_free_text
 from aegisnet.domain.redaction.vocabulary import VOCABULARIES
@@ -44,6 +45,9 @@ NUMERIC_KEYS: Final[frozenset[str]] = frozenset(
         "threshold",
         "distinct_targets",
         "signature_ids",
+        "matches",
+        "threshold_matches",
+        "distinct_signatures",
         "connections",
         "mean_interval_seconds",
         "jitter",
@@ -285,6 +289,7 @@ def build_packet(
     alerts: list[dict[str, Any]],
     timeline_summaries: list[str] | None = None,
     limits: PacketLimits | None = None,
+    home: Networks = (),
 ) -> tuple[CaseEvidencePacket, Pseudonymizer]:
     """Build the packet and the local mapping that resolves its tokens.
 
@@ -292,7 +297,7 @@ def build_packet(
     point: the caller has to name what it is passing, so nothing can be handed in wholesale.
     """
     bounds = limits or PacketLimits()
-    names = Pseudonymizer(subject=subject)
+    names = Pseudonymizer(subject=subject, home=home)
     dropped: list[str] = []
 
     kept: list[AlertEvidence] = []

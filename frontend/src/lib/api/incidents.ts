@@ -13,6 +13,8 @@ import {
   incidentPage,
   note,
   notePage,
+  ruleList,
+  sensorHealth,
   timelinePage,
   type BriefList,
   type IncidentDetail,
@@ -20,6 +22,8 @@ import {
   type IncidentStatus,
   type Note,
   type NotePage,
+  type Rule,
+  type SensorHealth,
   type TimelinePage,
 } from "./schemas";
 
@@ -96,13 +100,18 @@ export async function listTimeline(
 export async function changeStatus(
   id: string,
   status: IncidentStatus,
-  closureReason: string | null,
+  closing: { reason?: string; rememberServices?: boolean; revision?: number } = {},
 ): Promise<IncidentDetail> {
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/status`, {
     schema: incidentDetail,
     method: "POST",
     accessToken: await requireAccessToken(),
-    body: closureReason ? { status, closure_reason: closureReason } : { status },
+    body: {
+      status,
+      ...(closing.reason ? { closure_reason: closing.reason } : {}),
+      ...(closing.rememberServices ? { remember_services: true } : {}),
+      ...(closing.revision === undefined ? {} : { revision: closing.revision }),
+    },
   });
   return data;
 }
@@ -148,10 +157,28 @@ export async function exportReport(id: string): Promise<string> {
   );
 }
 
+/** How the sensors and the rules are doing (ADR-050). Whoever reads the queue has to know. */
+export async function getSensorHealth(): Promise<SensorHealth> {
+  const { data } = await apiRequest("/api/v1/sensors", {
+    schema: sensorHealth,
+    accessToken: await requireAccessToken(),
+  });
+  return data;
+}
+
+/** What each rule is called and looks for, as the registry says it. */
+export async function listRules(): Promise<Rule[]> {
+  const { data } = await apiRequest("/api/v1/detections/rules", {
+    schema: ruleList,
+    accessToken: await requireAccessToken(),
+  });
+  return data;
+}
 
 export async function getAlert(id: string) {
   const { data } = await apiRequest(`/api/v1/alerts/${encodeURIComponent(id)}`, {
-    schema: alertDetail, accessToken: await requireAccessToken(),
+    schema: alertDetail,
+    accessToken: await requireAccessToken(),
   });
   return data;
 }

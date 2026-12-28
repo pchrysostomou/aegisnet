@@ -128,6 +128,38 @@ class AlertStatus(StrEnum):
 
 
 @unique
+class SensorProblem(StrEnum):
+    """Why a sensor sees less than whoever reads the queue believes."""
+
+    access_ended = "access_ended"
+    silent = "silent"
+    refused = "refused"
+    hears_nothing = "hears_nothing"
+    loses_packets = "loses_packets"
+    no_signatures = "no_signatures"
+    access_ends_soon = "access_ends_soon"
+
+
+@unique
+class Unfinished(StrEnum):
+    """Why a rule has not done all of its work for some hours."""
+
+    failed = "failed"
+    too_many_records = "too_many_records"
+    too_many_alerts = "too_many_alerts"
+
+
+@unique
+class NameSource(StrEnum):
+    """Where an address has a name from, the most telling first."""
+
+    inventory = "inventory"
+    tls = "tls"
+    http = "http"
+    dns = "dns"
+
+
+@unique
 class BaselineMetric(StrEnum):
     outbound_bytes_per_hour = "outbound_bytes_per_hour"
     distinct_dest_per_hour = "distinct_dest_per_hour"

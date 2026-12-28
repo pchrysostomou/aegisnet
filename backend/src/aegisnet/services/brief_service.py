@@ -5,11 +5,15 @@ This is the only place the three halves meet: `domain/redaction` decides what ma
 them apart until here is what makes the boundary reviewable — nothing upstream knows an API
 exists, and nothing downstream knows what a case looks like.
 
-Two rules shape the whole of it:
+Three rules shape the whole of it:
 
 * **A failure is a stored brief, not an error.** Every way the call can go wrong ends as a row
   with `status = failed` and a short reason. An incident is completely usable without a brief,
   and "the API was down at 03:10" is worth knowing later; an exception that vanished is not.
+* **With the feature off nothing is written about a real case.** The sample that comes with this
+  project is about fourteen connections of its own demonstration. On a case of somebody's own
+  network it would read as an answer about that network, so it is stored only for cases that come
+  from a registered dataset, and every other ask is refused.
 * **A brief never changes the case.** It appends a timeline line saying one was generated and
   writes an audit row. It cannot touch a severity, a status or an alert, and there is no field
   in the schema through which it could try (T-4.1).
@@ -18,7 +22,7 @@ Two rules shape the whole of it:
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +33,7 @@ from aegisnet.adapters.perplexity import (
     PerplexityClient,
     packet_hash,
 )
+from aegisnet.domain.assets import IPNetwork
 from aegisnet.domain.briefs import InvestigationBrief, admit
 from aegisnet.domain.enums import BriefSource, BriefStatus, TimelineEntryType
 from aegisnet.domain.ports import (
@@ -46,11 +51,8 @@ from aegisnet.logging import get_logger
 logger = get_logger(__name__)
 
 OFFLINE_BRIEF = Path("briefs/offline-brief.json")
-"""Relative to the samples directory. Served only when the feature is off or unconfigured."""
-
-# The reasons that mean "nobody could have asked", as opposed to "we asked and it went wrong".
-# Only these fall back to the committed fixture; a real failure is recorded as one.
-OFFLINE_REASONS = frozenset({"disabled", "unconfigured"})
+"""Relative to the samples directory. Stored only while nobody can be asked, and never in the place
+of an answer that failed to come."""
 
 # Timeline lines that record what *this tool* did rather than what happened on the network.
 # They are left out of the packet for two reasons. They are not evidence: a model asked to
@@ -66,6 +68,15 @@ class BriefIncidentNotFoundError(LookupError):
     """No such case."""
 
 
+class BriefsOffError(RuntimeError):
+    """Nobody can be asked about this case, and the sample has no place on it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "briefs are switched off here: BRIEF_ENABLED and PERPLEXITY_API_KEY switch them on"
+        )
+
+
 def utc_now() -> datetime:
     return datetime.now(tz=UTC)
 
@@ -78,12 +89,14 @@ class BriefService:
         client: PerplexityClient,
         *,
         samples_dir: Path,
+        home_networks: Sequence[IPNetwork] = (),
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self._incidents = incidents
         self._briefs = briefs
         self._client = client
         self._samples = samples_dir
+        self._home = tuple(home_networks)
         self._clock = clock
 
     async def list(self, incident_id: UUID) -> tuple[BriefRecord, ...]:
@@ -94,21 +107,29 @@ class BriefService:
         await self._require(incident_id)
         return await self._briefs.get(incident_id, version)
 
+    async def offer(self, incident_id: UUID) -> BriefSource | None:
+        """Where a brief about this case would come from, or ``None`` when there would be none."""
+        if self._client.available:
+            return BriefSource.perplexity
+        sample = await self._sample_for(incident_id)
+        return None if sample is None else BriefSource.offline_fixture
+
     async def generate(self, incident_id: UUID, *, actor: UUID | None = None) -> BriefRecord:
         """Build the packet, ask, and store the outcome either way."""
         detail = await self._require(incident_id)
         packet, _names = self._packet(detail)
-        body = packet.serialise()
+        if not self._client.available:
+            sample = await self._sample_for(incident_id)
+            if sample is None:
+                raise BriefsOffError
+            return await self._store_brief(
+                packet, sample, BriefSource.offline_fixture, None, None, None, actor, incident_id
+            )
 
         try:
-            result = await self._client.brief(body)
+            result = await self._client.brief(packet.serialise())
         except BriefUnavailableError as unavailable:
-            offline = self._offline() if unavailable.reason in OFFLINE_REASONS else None
-            if offline is None:
-                return await self._store_failure(packet, unavailable, actor, incident_id)
-            return await self._store_brief(
-                packet, offline, BriefSource.offline_fixture, None, None, None, actor, incident_id
-            )
+            return await self._store_failure(packet, unavailable, actor, incident_id)
 
         return await self._store_brief(
             packet,
@@ -162,7 +183,11 @@ class BriefService:
             timeline_summaries=[
                 entry.summary for entry in detail.timeline if entry.entry_type not in BOOKKEEPING
             ],
+            home=self._home,
         )
+
+    async def _sample_for(self, incident_id: UUID) -> InvestigationBrief | None:
+        return self._offline() if await self._incidents.is_from_datasets(incident_id) else None
 
     def _offline(self) -> InvestigationBrief | None:
         """The committed answer a reviewer without a key sees. It goes through exactly the same
@@ -309,4 +334,10 @@ def audited(record: BriefRecord) -> dict[str, object]:
     }
 
 
-__all__ = ["OFFLINE_BRIEF", "BriefIncidentNotFoundError", "BriefService", "audited"]
+__all__ = [
+    "OFFLINE_BRIEF",
+    "BriefIncidentNotFoundError",
+    "BriefService",
+    "BriefsOffError",
+    "audited",
+]

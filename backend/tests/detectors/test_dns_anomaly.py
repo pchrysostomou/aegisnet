@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from datetime import datetime, timedelta
-from uuid import uuid4
+from ipaddress import ip_address
 
 import pytest
 
+from aegisnet.adapters.files.labelled import row_from_normalized
 from aegisnet.domain.detectors import (
     DetectionError,
     DnsAnomalyDetector,
@@ -21,6 +24,8 @@ from aegisnet.domain.detectors.dns_anomaly import (
     subdomain_labels,
 )
 from aegisnet.domain.enums import EventType
+from aegisnet.domain.eve.normalizer import normalize_line
+from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.ports import EventRow
 from tests.detectors.conftest import WINDOW_END, WINDOW_START, flow_row
 
@@ -35,16 +40,48 @@ def _dns(
     when: datetime, name: str, *, client: str = CLIENT, rcode: str | None = None, rrtype: str = "A"
 ) -> EventRow:
     """One DNS record: a query (client → resolver, no rcode) or an answer (resolver → client)."""
-    src, dst = (RESOLVER, client) if rcode is not None else (client, RESOLVER)
-    base = flow_row(when, src, dst, 53, event_type=EventType.dns, event_id=uuid4())
-    return EventRow(
-        **{
-            **{f: getattr(base, f) for f in base.__dataclass_fields__},
-            "dns_query": name,
-            "dns_rrtype": rrtype,
-            "dns_rcode": rcode,
-        }
+    row = flow_row(when, client, RESOLVER, 53, event_type=EventType.dns)
+    if rcode is not None:
+        row = replace(
+            row, src_ip=row.dest_ip, src_port=53, dest_ip=row.src_ip, dest_port=row.src_port
+        )
+    return replace(row, dns_query=name, dns_rrtype=rrtype, dns_rcode=rcode)
+
+
+def _from_the_sensor(
+    when: datetime, name: str, suricata: int, *, port: int = 51000
+) -> list[EventRow]:
+    """A question and its answer in the words of Suricata 7.0.3 and 8.0.6. The older one writes the
+    answer down from the client's side, as it does with the question."""
+    client = {"src_ip": CLIENT, "src_port": port, "dest_ip": RESOLVER, "dest_port": 53}
+    server = {"src_ip": RESOLVER, "src_port": 53, "dest_ip": CLIENT, "dest_port": port}
+    question = {"rrname": name, "rrtype": "A"}
+    records = (
+        [
+            client | {"dns": {"type": "query", **question}},
+            client | {"dns": {"version": 2, "type": "answer", "rcode": "NXDOMAIN", **question}},
+        ]
+        if suricata == 7
+        else [
+            client | {"dns": {"version": 3, "type": "request", "queries": [question]}},
+            server
+            | {
+                "dns": {
+                    "version": 3,
+                    "type": "response",
+                    "rcode": "NXDOMAIN",
+                    "queries": [question],
+                }
+            },
+        ]
     )
+    rows = []
+    for record in records:
+        record |= {"timestamp": when.isoformat(), "event_type": "dns", "proto": "UDP"}
+        event = normalize_line(json.dumps(record), now=WINDOW_END)
+        assert isinstance(event, NormalizedEvent), event
+        rows.append(row_from_normalized(event))
+    return rows
 
 
 def _pair(
@@ -126,6 +163,65 @@ def test_the_tunnel_signal_needs_many_random_names_under_one_domain() -> None:
     for i in range(50):
         cdn += _pair(WINDOW_START + timedelta(seconds=i), f"{_label(i, 32)}.cloudfront.net")
     assert detector.run(_window(cdn)) == []
+
+
+def test_the_domain_that_it_names_is_the_tunnel_and_not_the_one_with_the_most_names() -> None:
+    """A name server that asks for a whole organisation asks for more of its own names than any
+    tunnel has. An alert that named the organisation would send somebody the wrong way."""
+    ordinary: list[EventRow] = []
+    for i in range(150):
+        ordinary += _pair(WINDOW_START + timedelta(seconds=i), f"svc{i:03d}.example.org")
+    tunnel: list[EventRow] = []
+    for i in range(60):
+        name = f"{_label(i, 32)}.t.exfil-example.com"
+        tunnel += _pair(WINDOW_START + timedelta(seconds=200 + i), name)
+    for rows in (ordinary + tunnel, tunnel + ordinary):
+        [hit] = DnsAnomalyDetector().run(_window(rows))
+        assert hit.evidence["signals"] == ["tunnel"]
+        assert hit.evidence["top_domain"] == "exfil-example.com"
+        assert hit.evidence["top_domain_names"] == 60
+        assert hit.signal_strength == pytest.approx(60 / 50 / 3, abs=1e-4)
+
+
+def test_without_a_tunnel_it_names_the_domain_with_the_most_names() -> None:
+    rows: list[EventRow] = []
+    for i in range(60):
+        domain = "many.example" if i % 3 else "few.example"
+        rows += _pair(WINDOW_START + timedelta(seconds=i), f"host{i}.{domain}", rcode="NXDOMAIN")
+    [hit] = DnsAnomalyDetector().run(_window(rows))
+    assert hit.evidence["signals"] == ["nxdomain"]
+    assert hit.evidence["top_domain"] == "many.example"
+    assert hit.evidence["top_domain_names"] == 40
+
+
+@pytest.mark.parametrize("suricata", [7, 8])
+@pytest.mark.parametrize("port", [51000, 40])
+def test_a_storm_names_whoever_asked_and_not_the_name_server(suricata: int, port: int) -> None:
+    rows: list[EventRow] = []
+    for i in range(60):
+        when = WINDOW_START + timedelta(seconds=i)
+        rows += _from_the_sensor(when, f"dga{i}.example", suricata, port=port)
+    [hit] = DnsAnomalyDetector().run(_window(rows))
+    assert hit.entity.value == CLIENT
+    assert hit.evidence["signals"] == ["nxdomain"]
+    assert (hit.evidence["query_records"], hit.evidence["nxdomain_answers"]) == (60, 60)
+
+
+@pytest.mark.parametrize("suricata", [7, 8])
+@pytest.mark.parametrize("port", [40, 53, 5555])
+def test_answers_that_nobody_asked_for_name_nobody(suricata: int, port: int) -> None:
+    """A stranger sends a storm of them to port 53 of a machine inside. The older sensor takes that
+    machine for the server, whatever port they come from."""
+    rows: list[EventRow] = []
+    for i in range(60):
+        when = WINDOW_START + timedelta(seconds=i)
+        _, answer = _from_the_sensor(when, f"dga{i}.example", suricata)
+        stranger, machine = ("203.0.113.9", port), (CLIENT, 53)
+        source, target = (stranger, machine) if suricata == 8 else (machine, stranger)
+        ends = {"src_ip": ip_address(source[0]), "src_port": source[1]}
+        ends |= {"dest_ip": ip_address(target[0]), "dest_port": target[1]}
+        rows.append(replace(answer, **ends))
+    assert DnsAnomalyDetector().run(_window(rows)) == []
 
 
 def test_the_nxdomain_signal_needs_count_and_ratio() -> None:

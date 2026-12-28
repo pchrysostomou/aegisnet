@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -12,11 +13,11 @@ from uuid import UUID
 import pytest
 from sqlalchemy.exc import DBAPIError
 
-from aegisnet.cli import EXIT_FAILED, EXIT_USAGE, build_parser, main
+from aegisnet.cli import EXIT_FAILED, EXIT_OK, EXIT_USAGE, build_parser, main
 from aegisnet.domain.enums import AuditResult, BriefSource, BriefStatus
 from aegisnet.services.audit_service import AuditService
 from tests.conftest import REPO_ROOT, TEST_SECRET_KEY, make_settings
-from tests.fakes import FakeAuditStore
+from tests.fakes import FakeAuditStore, FakeWiring
 
 pytestmark = pytest.mark.unit
 
@@ -87,7 +88,7 @@ def test_help_documents_every_command() -> None:
         for action in parser._subparsers._group_actions
         for name in action.choices
     )
-    assert len(commands) == 34, f"the parser declares {len(commands)} subcommands"
+    assert len(commands) == 35, f"the parser declares {len(commands)} subcommands"
     missing = [command for command in commands if command not in text]
     assert not missing, f"undocumented in --help: {missing}"
 
@@ -153,6 +154,24 @@ def test_a_trouble_of_the_database_that_somebody_can_end_is_one_line(
     assert main(["users"]) == EXIT_FAILED
     said = json.loads(capsys.readouterr().out)["error"]
     assert one_line in said and "mfa_salt" not in said
+
+
+def test_an_import_answers_with_the_batch_and_nothing_that_only_python_can_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It is the first answer that whoever tries the quickstart gets to see."""
+    from aegisnet import cli
+
+    wiring = FakeWiring(make_settings(secret_key=TEST_SECRET_KEY), tmp_path)
+    monkeypatch.setattr(cli, "_run", lambda _settings, action: asyncio.run(action(wiring)))
+    asked = ["import-dataset", "demo-scenario-zeek-conn", "--source-label", "demo-zeek"]
+
+    assert main(["--samples-dir", str(SAMPLES), *asked]) == EXIT_OK
+
+    batch = json.loads(capsys.readouterr().out.splitlines()[-1])  # the log lines come before it
+    assert batch["counts"] == {"received": 1, "stored": 1, "duplicate": 0, "rejected": 0}
+    assert (batch["status"], batch["source_label"]) == ("complete", "demo-zeek")
+    assert "(" not in json.dumps(batch), "a value that JSON has no word for is no answer"
 
 
 # ---------------------------------------------------------------- the report export
@@ -228,6 +247,33 @@ def test_a_brief_and_an_export_leave_the_same_trace_as_through_the_api(
         assert entry.target_id == str(case) and entry.detail["via"] == "cli"
 
 
+def test_a_renewed_token_is_printed_once_and_the_change_is_written_down(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from aegisnet import cli
+
+    wiring = FakeWiring(make_settings(secret_key=TEST_SECRET_KEY), tmp_path)
+    monkeypatch.setattr(cli, "_run", lambda _settings, action: asyncio.run(action(wiring)))
+    old, record = asyncio.run(
+        wiring.auth.create_service_token("sensor-1", created_by=None, ttl=timedelta(days=1))
+    )
+
+    assert main(["renew-service-token", "sensor-1", "--ttl-days", "30"]) == EXIT_OK
+
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["id"] == str(record.id) and printed["token"] != old
+    assert printed["expires_at"] == (wiring.clock.now + timedelta(days=30)).isoformat()
+    [entry] = wiring.audit_store.entries
+    assert (entry.action, entry.target_id) == ("service_token.renewed", str(record.id))
+    assert entry.detail["name"] == "sensor-1" and printed["token"] not in repr(entry)
+
+    assert main(["renew-service-token", "sensor-2"]) == EXIT_FAILED
+    assert json.loads(capsys.readouterr().out) == {
+        "error": "no service token in force has that name"
+    }
+    assert len(wiring.audit_store.entries) == 1
+
+
 def test_export_of_an_unknown_case_fails_the_way_every_other_command_does(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -250,13 +296,14 @@ def test_export_of_a_uuid_that_is_not_a_case_prints_an_envelope_not_a_traceback(
     back as an exception — which `main` has to know about, or the operator gets a stack trace
     where every other command prints `{"error": ...}`. `brief` had the same hole."""
     from aegisnet import cli
-    from aegisnet.services.brief_service import BriefIncidentNotFoundError
+    from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefsOffError
     from aegisnet.services.report_service import ReportIncidentNotFoundError
 
     missing = "00000000-0000-0000-0000-000000000000"
     for command, error in (
         ("export", ReportIncidentNotFoundError(missing)),
         ("brief", BriefIncidentNotFoundError(missing)),
+        ("brief", BriefsOffError()),
     ):
 
         def raise_it(_settings: object, _action: object, err: Exception = error) -> None:
@@ -266,4 +313,4 @@ def test_export_of_a_uuid_that_is_not_a_case_prints_an_envelope_not_a_traceback(
         monkeypatch.setattr(cli, "get_settings", make_settings)
         monkeypatch.setattr(cli, "configure_logging", lambda **_kwargs: None)
         assert cli.main([command, missing]) == EXIT_FAILED, command
-        assert json.loads(capsys.readouterr().out) == {"error": missing}, command
+        assert json.loads(capsys.readouterr().out) == {"error": str(error)}, command

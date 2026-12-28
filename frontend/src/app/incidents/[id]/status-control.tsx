@@ -3,9 +3,10 @@
 import { useState } from "react";
 
 import { STATUS_WORDS } from "@/components/badges";
-import { isClosed, type IncidentStatus } from "@/lib/api/schemas";
+import { isClosed, type CaseService, type IncidentStatus } from "@/lib/api/schemas";
 
 import { moveStatus } from "./actions";
+import { RememberServices } from "./remember-services";
 import { useCaseForm } from "./use-case-form";
 
 /** The moves the *server* says are legal, drawn from `allowed_transitions` on the case. The
@@ -13,13 +14,19 @@ import { useCaseForm } from "./use-case-form";
  * that will one day disagree with the server about what a case may do (ADR-024). */
 export function StatusControl({
   id,
+  revision,
   allowed,
+  services,
 }: {
   id: string;
+  revision: number;
   allowed: readonly IncidentStatus[];
+  services: readonly CaseService[];
 }) {
   const { state, pending, form } = useCaseForm(moveStatus);
   const [target, setTarget] = useState<IncidentStatus | "">("");
+  // Kept here, because its box comes and goes with the status that is chosen.
+  const [reason, setReason] = useState("");
   const closing = target !== "" && isClosed(target);
 
   if (allowed.length === 0) {
@@ -37,6 +44,7 @@ export function StatusControl({
         </p>
       ) : null}
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="revision" value={revision} />
       <div className="field">
         <label htmlFor="status">New status</label>
         <select
@@ -65,8 +73,16 @@ export function StatusControl({
             type="text"
             maxLength={500}
             placeholder="confirmed with the owner"
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value);
+            }}
           />
         </div>
+      ) : null}
+      {/* The key takes the tick out again when the list beside it has changed. */}
+      {target === "closed_benign" ? (
+        <RememberServices key={revision} services={services} />
       ) : null}
       <button type="submit" disabled={pending || target === ""}>
         {pending ? "Moving…" : "Move"}

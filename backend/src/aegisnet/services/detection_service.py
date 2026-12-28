@@ -7,6 +7,9 @@ Each rule's outcome is one ``detector_runs`` row; a rule that raises is recorded
 ``error`` and never stops the others. Alerts get their severity here, where the asset
 inventory is reachable, with the rationale that reproduces it, and are handed to the store
 under their ``dedup_key``, so sweeping the same interval twice creates nothing new.
+
+One window of one rule raises ``MOST_ALERTS`` alerts at most (ADR-051). What is left out is on the
+run's row, and above the queue.
 """
 
 from __future__ import annotations
@@ -17,19 +20,23 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from ipaddress import ip_address
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
 from aegisnet.config import Settings
+from aegisnet.domain.assets import IPAddress, IPNetwork
 from aegisnet.domain.detectors import (
     MAX_WINDOW,
     MAX_WINDOW_EVENTS,
+    RULE_DISABLED,
     Baseline,
     BeaconingParams,
     DetectionError,
     DetectionResult,
     Detector,
+    Entity,
     EventWindow,
     default_detectors,
     score,
@@ -50,6 +57,7 @@ from aegisnet.domain.ports import (
     EventWindowStore,
     NewAlert,
     Page,
+    ResolvedAsset,
     RuleRecord,
     RuleStore,
 )
@@ -59,9 +67,13 @@ from aegisnet.services.asset_service import AssetService
 logger = get_logger(__name__)
 
 MAX_RUNS_LISTED = 200
-
-
 HOUR_SECONDS = 3600
+MOST_ALERTS: Final = 200
+"""Of one rule in one window. A single packet can be enough for an alert, and whoever forges the
+sender of thousands would bury the one alert that is true (ADR-051)."""
+MOST_GROWING: Final = 1_000
+"""Of the others that have an alert already, as many go on growing in one run. Each is written on
+its own, which takes some milliseconds, and a flood that lasts has a run every minute."""
 
 
 class SweepError(ValueError):
@@ -140,6 +152,21 @@ def _slice(
     return tuple(events[lo:hi])
 
 
+def _address_of(entity: Entity) -> IPAddress | None:
+    if entity.type not in (EntityType.src_ip, EntityType.dest_ip):
+        return None
+    try:
+        return ip_address(entity.value)
+    except ValueError as error:
+        raise DetectionError("an address entity must be an IP address") from error
+
+
+def _clearest_first(alert: NewAlert) -> tuple[bool, int, int, str]:
+    """A machine that somebody has written into the inventory comes before an address that nobody
+    knows, however much the unknown one does. The key makes every sweep choose the same."""
+    return not alert.assets, -alert.severity, -alert.event_count, alert.dedup_key
+
+
 class DetectionService:
     def __init__(
         self,
@@ -151,6 +178,7 @@ class DetectionService:
         *,
         baselines: BaselineStore | None = None,
         detectors: Sequence[Detector] | None = None,
+        home_networks: Sequence[IPNetwork] = (),
         clock: Callable[[], datetime] = utc_now,
         max_events: int = MAX_WINDOW_EVENTS,
     ) -> None:
@@ -161,6 +189,7 @@ class DetectionService:
         self._events = events
         self._assets = assets
         self._detectors = tuple(detectors) if detectors is not None else default_detectors()
+        self._home = tuple(home_networks)
         self._clock = clock
         self._max_events = max_events
 
@@ -232,7 +261,7 @@ class DetectionService:
             detail: str | None = None
             created = 0
             if not rule.enabled:
-                status, detail = DetectorRunStatus.skipped, "rule disabled"
+                status, detail = DetectorRunStatus.skipped, RULE_DISABLED
             elif truncated:
                 status, detail = (
                     DetectorRunStatus.skipped,
@@ -240,7 +269,11 @@ class DetectionService:
                 )
             else:
                 try:
-                    created = await self._run_rule(detector, events, times, start, end, baselines)
+                    created, left_out = await self._run_rule(
+                        detector, events, times, start, end, baselines
+                    )
+                    if left_out:
+                        detail = f"{left_out} alerts left out: one window raises {MOST_ALERTS}"
                 except Exception as error:  # noqa: BLE001 - isolation is the point (ARCHITECTURE §7)
                     status = DetectorRunStatus.error
                     detail = clean_text(f"{type(error).__name__}: {error}", 256)
@@ -280,9 +313,10 @@ class DetectionService:
         start: datetime,
         end: datetime,
         baselines: Mapping[str, Baseline],
-    ) -> int:
+    ) -> tuple[int, int]:
+        """How many alerts this created, and how many more there would have been."""
         spec = detector.spec
-        created = 0
+        created = left_out = 0
         now = self._clock()
         for bucket_start, bucket_end in grid_buckets(start, end, spec.window_seconds):
             window = EventWindow(
@@ -290,13 +324,40 @@ class DetectionService:
                 bucket_end,
                 _slice(events, times, bucket_start, bucket_end),
                 baselines=baselines,
+                home=self._home,
             )
             if not window.events:
                 continue
-            results = detector.run(window)
-            new_alerts = [await self._to_alert(result, spec.base_severity) for result in results]
-            created += await self._alerts.create_many(new_alerts, now)
-        return created
+            found = await self._to_alerts(detector.run(window), spec.base_severity)
+            told, others = await self._those_to_tell(found, now)
+            created += await self._alerts.create_many(told, now)
+            left_out += others
+        return created, left_out
+
+    async def _those_to_tell(
+        self, found: Sequence[NewAlert], now: datetime
+    ) -> tuple[Sequence[NewAlert], int]:
+        """All of them, or the clearest when there are too many, and how many are left out then.
+        Those about a service that somebody expects do not count, because they never reach anybody.
+        One that is stored already is not left out, and goes on growing if there is more of it.
+        Those come in an order that changes from run to run, so that each has its turn. One that
+        somebody has judged never changes again, and enough of them would block a fixed order."""
+        if len(found) <= MOST_ALERTS:
+            return found, 0
+        expected = await self._alerts.expected(found)
+        quiet = [alert for alert in found if alert.dedup_key in expected]
+        others = [alert for alert in found if alert.dedup_key not in expected]
+        others.sort(key=_clearest_first)
+        clearest, rest = others[:MOST_ALERTS], others[MOST_ALERTS:]
+        stored = await self._alerts.stored([alert.dedup_key for alert in rest])
+        growing = [
+            alert
+            for alert in rest
+            if alert.dedup_key in stored
+            and stored[alert.dedup_key] < (alert.last_seen, alert.event_count)
+        ]
+        growing.sort(key=lambda alert: sha256(f"{now} {alert.dedup_key}".encode()).digest())
+        return [*quiet, *clearest, *growing[:MOST_GROWING]], len(rest) - len(stored)
 
     async def _baselines_for(self, events: Sequence[EventRow]) -> dict[str, Baseline]:
         """Address → its asset's outbound baseline, for the addresses the window contains.
@@ -306,21 +367,8 @@ class DetectionService:
         rows = await self._baselines.list(metric=BaselineMetric.outbound_bytes_per_hour)
         if not rows:
             return {}
-        by_asset = {row.asset_id: row for row in rows}
-        found: dict[str, Baseline] = {}
-        seen: set[str] = set()
-        for event in events:
-            if event.src_ip is None:
-                continue
-            address = str(event.src_ip)
-            if address in seen:
-                continue
-            seen.add(address)
-            resolved = await self._assets.resolve(event.src_ip)
-            if resolved is None or resolved.asset.id not in by_asset:
-                continue
-            row = by_asset[resolved.asset.id]
-            found[address] = Baseline(
+        by_asset = {
+            row.asset_id: Baseline(
                 metric=row.metric.value,
                 window_days=row.window_days,
                 mean=row.mean,
@@ -328,25 +376,39 @@ class DetectionService:
                 p95=row.p95,
                 sample_count=row.sample_count,
             )
-        return found
+            for row in rows
+        }
+        senders = {event.src_ip for event in events if event.src_ip is not None}
+        owners = await self._assets.resolve_many(senders)
+        return {
+            str(address): by_asset[owner.asset.id]
+            for address, owner in owners.items()
+            if owner.asset.id in by_asset
+        }
 
-    async def _to_alert(self, result: DetectionResult, base_severity: int) -> NewAlert:
+    async def _to_alerts(
+        self, results: Sequence[DetectionResult], base_severity: int
+    ) -> list[NewAlert]:
+        named = [_address_of(result.entity) for result in results]
+        owners = await self._assets.resolve_many({each for each in named if each is not None})
+        return [
+            self._to_alert(result, base_severity, None if address is None else owners.get(address))
+            for result, address in zip(results, named, strict=True)
+        ]
+
+    def _to_alert(
+        self, result: DetectionResult, base_severity: int, resolved: ResolvedAsset | None
+    ) -> NewAlert:
         criticality: int | None = None
         linked: list[tuple[UUID, AlertAssetRole]] = []
-        if result.entity.type in (EntityType.src_ip, EntityType.dest_ip):
-            try:
-                address = ip_address(result.entity.value)
-            except ValueError as error:
-                raise DetectionError("an address entity must be an IP address") from error
-            resolved = await self._assets.resolve(address)
-            if resolved is not None:
-                criticality = resolved.asset.criticality
-                role = (
-                    AlertAssetRole.source
-                    if result.entity.type is EntityType.src_ip
-                    else AlertAssetRole.destination
-                )
-                linked.append((resolved.asset.id, role))
+        if resolved is not None:
+            criticality = resolved.asset.criticality
+            role = (
+                AlertAssetRole.source
+                if result.entity.type is EntityType.src_ip
+                else AlertAssetRole.destination
+            )
+            linked.append((resolved.asset.id, role))
         severity = score(base_severity, result.signal_strength, criticality)
         return NewAlert(
             rule_id=result.rule_id,

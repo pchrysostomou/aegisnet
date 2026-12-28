@@ -1,8 +1,8 @@
 """Briefs over HTTP (Milestone 5, Chunk 23; ADR-031).
 
 Nothing here reaches the network: the wiring's client has no key and the feature is off, which
-is exactly the state a reviewer's checkout is in — so these tests also happen to be the proof
-that the offline path works.
+is exactly the state a reviewer's checkout is in. The case comes from a registered dataset, as the
+demonstration's does, so these tests also happen to be the proof that the offline path works.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ async def case(wiring: FakeWiring) -> UUID:
     incident = await wiring.incident_store.open_case(
         NewIncident(
             correlation_key=f"src_ip={HOST}",
-            title=f"D-004 on {HOST}",
+            title=f"Beaconing from {HOST}",
             severity=4,
             severity_rationale={"result": 4},
             window_start=T0,
@@ -72,6 +72,7 @@ async def case(wiring: FakeWiring) -> UUID:
         ],
         now=T0 + timedelta(minutes=20),
     )
+    wiring.incident_store.from_datasets.add(incident.id)
     return incident.id
 
 
@@ -115,6 +116,31 @@ def test_the_offline_brief_is_admitted_the_same_way_a_real_one_would_be() -> Non
     assert brief.summary
     assert brief.has_unverified is False, "every external claim in the fixture cites a source"
     assert {c.kind for c in brief.claims} == {"observed", "external"}
+
+
+def test_the_sample_is_never_written_on_a_case_of_somebodys_own_network(
+    client: TestClient, wiring: FakeWiring, analyst_headers: dict[str, str], case: UUID
+) -> None:
+    """It tells of fourteen connections and of a server in the documentation range. On a real case
+    it stood in the panel, in the timeline and in the exported report, for good."""
+    wiring.incident_store.from_datasets.clear()
+    before = client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json()
+    assert before["brief_offer"] is None, "the page can say so before anybody asks"
+
+    refused = client.post(f"{INCIDENTS}/{case}/briefs", headers=analyst_headers)
+
+    assert refused.status_code == 409, refused.text
+    assert "BRIEF_ENABLED" in refused.json()["error"]["message"], "and what would switch it on"
+    assert client.get(f"{INCIDENTS}/{case}/briefs", headers=analyst_headers).json() == []
+    assert client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json() == before
+    assert "brief.generated" not in wiring.audit_actions()
+
+
+def test_a_case_from_a_dataset_offers_the_sample(
+    client: TestClient, viewer_headers: dict[str, str], case: UUID
+) -> None:
+    detail = client.get(f"{INCIDENTS}/{case}", headers=viewer_headers).json()
+    assert detail["brief_offer"] == "offline_fixture"
 
 
 # ---------------------------------------------------------------- versions and reads
@@ -221,6 +247,7 @@ def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
         secret_key=settings.secret_key.get_secret_value(),
         cookie_secure=False,
     )
+    wiring.incident_store.from_datasets.clear()
     # The app captured its services when it started, so the swap happens there rather than on
     # the wiring — otherwise the route would still hold the client built at startup.
     app.state.services = replace(
@@ -237,6 +264,8 @@ def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
             clock=wiring.clock,
         ),
     )
+    detail = client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json()
+    assert detail["brief_offer"] == "perplexity"
 
     created = client.post(f"{INCIDENTS}/{case}/briefs", headers=analyst_headers)
     assert created.status_code == 201, "a failed brief is a stored answer, not an error"

@@ -51,6 +51,15 @@ def _actor(principal: Principal) -> UUID | None:
     return principal.id if principal.kind is PrincipalKind.user else None
 
 
+async def _detail(svc: AppServices, incident_id: UUID) -> IncidentDetailOut:
+    detail = await svc.incidents.get(incident_id)
+    return IncidentDetailOut.from_detail(
+        detail,
+        await svc.addresses.about(detail.alerts),
+        brief_offer=await svc.briefs.offer(incident_id),
+    )
+
+
 @router.get(
     "",
     response_model=IncidentPage,
@@ -88,7 +97,7 @@ async def list_incidents(
 async def get_incident(
     incident_id: UUID, svc: Annotated[AppServices, Depends(services)]
 ) -> IncidentDetailOut:
-    return IncidentDetailOut.from_detail(await svc.incidents.get(incident_id))
+    return await _detail(svc, incident_id)
 
 
 @router.get(
@@ -141,6 +150,8 @@ async def change_status(
             incident_id,
             body.status,
             closure_reason=body.closure_reason,
+            remember_services=body.remember_services,
+            revision=body.revision,
             actor_user_id=_actor(principal),
         )
     except StatusRefusedError as refusal:
@@ -172,12 +183,16 @@ async def change_status(
             # The reason itself stays on the case and in its timeline. The audit log records
             # that one was given and how long it was, so a later truncation would show.
             "closure_reason_chars": len(change.closure_reason or ""),
+            # In full. From here on nobody is told of these, and whoever asks later why they were
+            # not told finds the answer in the one table that nobody can edit.
+            **({"remembered": list(map(str, change.remembered))} if change.remembered else {}),
+            **({"taken_back": list(map(str, change.taken_back))} if change.taken_back else {}),
         },
         principal=principal,
         actor_ip=client_ip(request),
         correlation_id=correlation_id(),
     )
-    return IncidentDetailOut.from_detail(await svc.incidents.get(incident_id))
+    return await _detail(svc, incident_id)
 
 
 @router.post(

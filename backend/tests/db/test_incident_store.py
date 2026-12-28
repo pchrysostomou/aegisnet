@@ -9,24 +9,33 @@ this entity", and the check constraint that ties a closure to its timestamp.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from aegisnet.adapters.db.asset_store import SqlAssetStore
 from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlRuleStore
 from aegisnet.adapters.db.incident_store import SqlIncidentStore
+from aegisnet.adapters.db.models import AlertAsset
 from aegisnet.adapters.db.session import make_session_factory
+from aegisnet.domain.assets import AssetSpec
 from aegisnet.domain.enums import (
+    AlertAssetRole,
     AlertStatus,
+    AssetEnvironment,
     EntityType,
     IncidentStatus,
     TimelineEntryType,
 )
+from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import (
     AlertFilter,
+    AlertRecord,
+    CaseRef,
     IncidentFilter,
     NewAlert,
     NewIncident,
@@ -39,6 +48,7 @@ T0 = datetime(2026, 9, 6, 10, 0, tzinfo=UTC)
 NOW = datetime(2026, 9, 6, 12, 0, tzinfo=UTC)
 HOST = "10.10.0.42"
 KEY = f"src_ip={HOST}"
+HOUR = Window(T0, T0 + timedelta(hours=1))
 
 
 @pytest.fixture(autouse=True)
@@ -51,6 +61,8 @@ async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
             "incidents",
             "alerts",
             "detection_rules",
+            "asset_networks",
+            "assets",
         ):
             await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
         await connection.execute(text("ALTER SEQUENCE incident_case_seq RESTART WITH 1"))
@@ -67,8 +79,8 @@ def store(sessions) -> SqlIncidentStore:  # type: ignore[no-untyped-def]
     return SqlIncidentStore(sessions)
 
 
-async def _alerts(sessions, count: int, *, rule: str = "D-001") -> list:  # type: ignore[no-untyped-def]
-    """`count` stored alerts to put in cases, through the real alert store."""
+async def _alerts(sessions, count: int, *, rule: str = "D-001", worst: int = 3) -> list:  # type: ignore[no-untyped-def]
+    """`count` stored alerts to put in cases, through the real alert store, the worst one last."""
     rules = SqlRuleStore(sessions)
     await rules.upsert(
         rule_id=rule,
@@ -88,7 +100,7 @@ async def _alerts(sessions, count: int, *, rule: str = "D-001") -> list:  # type
                 rule_id=rule,
                 rule_version=1,
                 dedup_key=f"{rule}:{KEY}:{index}",
-                severity=3,
+                severity=worst if index == count - 1 else 3,
                 confidence=0.8,
                 severity_rationale={"result": 3},
                 entity_type=EntityType.src_ip,
@@ -111,7 +123,7 @@ async def _alerts(sessions, count: int, *, rule: str = "D-001") -> list:  # type
 def _new_case(alert_ids: tuple, **overrides) -> NewIncident:  # type: ignore[no-untyped-def]
     values = {
         "correlation_key": KEY,
-        "title": f"D-001 on {HOST}",
+        "title": f"Port scan from {HOST}",
         "severity": 3,
         "severity_rationale": {"result": 3},
         "window_start": T0,
@@ -187,17 +199,48 @@ async def test_extending_a_case_grows_its_window_and_never_shrinks_it(
     alerts = await _alerts(sessions, 3)
     case = await store.open_case(_new_case((alerts[0].id,)), [], now=NOW)
 
-    linked = await store.extend(
-        case.id, [alerts[1].id], [], window_end=T0 + timedelta(hours=2), now=NOW
-    )
-    assert linked == 1
+    async def window_after(alert: AlertRecord, start: datetime, end: datetime) -> Window:
+        window = Window(start, end)
+        assert await store.extend(case.id, [alert.id], [], window=window, now=NOW) == 1
+        detail = await store.get(case.id)
+        assert detail is not None
+        return Window(detail.incident.window_start, detail.incident.window_end)
 
-    # An older window end must not pull the case backwards.
-    await store.extend(case.id, [alerts[2].id], [], window_end=T0 - timedelta(hours=1), now=NOW)
+    grown = await window_after(alerts[1], T0 - timedelta(hours=1), T0 + timedelta(hours=2))
+    assert grown == Window(T0 - timedelta(hours=1), T0 + timedelta(hours=2))
+    # Another alert that lies inside of it does not pull it together.
+    assert await window_after(alerts[2], T0, T0 + timedelta(hours=1)) == grown
     detail = await store.get(case.id)
-    assert detail is not None
-    assert detail.incident.window_end == T0 + timedelta(hours=2)
-    assert len(detail.alert_ids) == 3
+    assert detail is not None and len(detail.alert_ids) == 3
+
+
+async def test_a_case_is_named_after_the_machine_of_its_latest_alert_that_has_one(
+    store: SqlIncidentStore, sessions
+) -> None:  # type: ignore[no-untyped-def]
+    """The name from the inventory stands next to the address that keeps the case together."""
+    first, second, third = await _alerts(sessions, 3)
+    assets = SqlAssetStore(sessions)
+    before, after = [
+        await assets.create(AssetSpec(hostname=name, environment=AssetEnvironment.lab), T0)
+        for name in ("guest", "kitchen-plug")
+    ]
+    async with sessions() as session, session.begin():
+        for alert, asset in ((first, before), (third, after)):
+            session.add(
+                AlertAsset(alert_id=alert.id, asset_id=asset.id, role=AlertAssetRole.source)
+            )
+    record = await store.open_case(_new_case((first.id,)), [], now=NOW)
+    assert (record.title, record.primary_asset_id) == (f"Port scan from guest ({HOST})", before.id)
+    assert record.correlation_key == KEY
+
+    for alert, machine in ((second, before), (third, after)):
+        await store.extend(record.id, (alert.id,), [], window=HOUR, now=NOW)
+        detail = await store.get(record.id)
+        assert detail is not None
+        assert detail.incident.title == f"Port scan from {machine.hostname} ({HOST})"
+        assert detail.incident.primary_asset_id == machine.id
+    told = await SqlAlertStore(sessions).get(second.id)
+    assert told is not None and told.case == CaseRef(record.id, record.case_number)
 
 
 async def test_a_case_says_the_same_thing_about_an_alert_once(
@@ -211,7 +254,7 @@ async def test_a_case_says_the_same_thing_about_an_alert_once(
         alert_id=alert.id,
     )
     case = await store.open_case(_new_case((alert.id,)), [entry], now=NOW)
-    await store.extend(case.id, [alert.id], [entry], window_end=T0, now=NOW)
+    await store.extend(case.id, [alert.id], [entry], window=HOUR, now=NOW)
     detail = await store.get(case.id)
     assert detail is not None
     assert len(detail.timeline) == 1
@@ -228,13 +271,39 @@ async def test_the_open_case_for_an_entity_ignores_closed_ones(
             {"id": closed.id},
         )
 
-    assert await store.newest_open_for_key(KEY) is None
-    predecessor = await store.newest_closed_for_key(KEY)
-    assert predecessor is not None and predecessor.id == closed.id
+    assert await store.open_near(KEY, HOUR) == ()
+    assert [case.id for case in await store.closed_near(KEY, HOUR)] == [closed.id]
 
     fresh = await store.open_case(_new_case((alerts[1].id,)), [], now=NOW)
-    newest = await store.newest_open_for_key(KEY)
-    assert newest is not None and newest.id == fresh.id
+    assert [case.id for case in await store.open_near(KEY, HOUR)] == [fresh.id]
+    assert [case.id for case in await store.closed_near(KEY, HOUR)] == [closed.id]
+
+
+async def test_only_what_was_active_in_the_window_is_near(
+    store: SqlIncidentStore, sessions
+) -> None:  # type: ignore[no-untyped-def]
+    """A case touches the window when one of them begins as the other ends, on either side."""
+    alerts = await _alerts(sessions, 2)
+    hour, moment = timedelta(hours=1), timedelta(microseconds=1)
+    early, late = [
+        await store.open_case(
+            replace(
+                _new_case((alert.id,)), window_start=T0 + begins, window_end=T0 + begins + hour
+            ),
+            [],
+            now=NOW,
+        )
+        for alert, begins in zip(alerts, (0 * hour, 3 * hour), strict=True)
+    ]
+
+    async def near(start: datetime, end: datetime) -> list[UUID]:
+        return [case.id for case in await store.open_near(KEY, Window(start, end))]
+
+    assert await near(T0 + hour, T0 + 3 * hour) == [late.id, early.id], "the latest first"
+    assert await near(T0 + hour + moment, T0 + 3 * hour) == [late.id]
+    assert await near(T0 + hour, T0 + 3 * hour - moment) == [early.id]
+    assert await near(T0 + hour + moment, T0 + 3 * hour - moment) == []
+    assert await store.open_near("src_ip=10.10.0.9", Window(T0, T0 + 9 * hour)) == ()
 
 
 async def test_a_closure_without_its_timestamp_is_refused_by_the_database(
@@ -254,11 +323,11 @@ async def test_a_closure_without_its_timestamp_is_refused_by_the_database(
 async def test_listing_filters_by_status_severity_and_key(
     store: SqlIncidentStore, sessions, migrator_engine: AsyncEngine
 ) -> None:  # type: ignore[no-untyped-def]
-    alerts = await _alerts(sessions, 3)
-    low = await store.open_case(_new_case((alerts[0].id,), severity=2), [], now=NOW)
-    high = await store.open_case(_new_case((alerts[1].id,), severity=5), [], now=NOW)
+    alerts = await _alerts(sessions, 3, worst=5)
+    low = await store.open_case(_new_case((alerts[0].id,)), [], now=NOW)
+    high = await store.open_case(_new_case((alerts[2].id,)), [], now=NOW)
     other = await store.open_case(
-        _new_case((alerts[2].id,), correlation_key="src_ip=10.10.0.9"), [], now=NOW
+        _new_case((alerts[1].id,), correlation_key="src_ip=10.10.0.9"), [], now=NOW
     )
     async with migrator_engine.begin() as connection:
         await connection.execute(
@@ -328,8 +397,8 @@ async def test_a_status_change_moves_the_case_and_writes_one_line(
         now=NOW,
     )
     assert moved is not None
-    assert moved.status is IncidentStatus.triaging
-    assert moved.closed_at is None and moved.closure_reason is None
+    assert moved.incident.status is IncidentStatus.triaging
+    assert moved.incident.closed_at is None and moved.incident.closure_reason is None
     detail = await store.get(record.id)
     assert detail is not None
     assert [e.entry_type for e in detail.timeline] == [
@@ -379,8 +448,8 @@ async def test_closing_and_reopening_satisfy_the_check_constraint_in_both_direct
         now=NOW,
     )
     assert closed is not None
-    assert closed.closed_at == NOW
-    assert closed.closure_reason == "a known backup job"
+    assert closed.incident.closed_at == NOW
+    assert closed.incident.closure_reason == "a known backup job"
     # ck_incidents_closed_at_matches_status is an equality, so reopening has to clear both or
     # the statement fails outright rather than leaving a case that claims to be closed.
     later = NOW + timedelta(hours=1)
@@ -393,7 +462,7 @@ async def test_closing_and_reopening_satisfy_the_check_constraint_in_both_direct
         now=later,
     )
     assert reopened is not None
-    assert reopened.closed_at is None and reopened.closure_reason is None
+    assert reopened.incident.closed_at is None and reopened.incident.closure_reason is None
 
 
 async def test_a_case_takes_many_status_changes_because_nulls_are_distinct(
@@ -442,9 +511,7 @@ async def test_correlation_still_says_the_same_thing_about_an_alert_once(
         summary="D-001 fired (again)",
         alert_id=alerts[0].id,
     )
-    linked = await store.extend(
-        record.id, [alerts[0].id], [repeat], window_end=record.window_end, now=NOW
-    )
+    linked = await store.extend(record.id, [alerts[0].id], [repeat], window=HOUR, now=NOW)
     assert linked == 0
     detail = await store.get(record.id)
     assert detail is not None
@@ -657,7 +724,7 @@ async def test_a_case_closed_under_correlation_absorbs_nothing(
             )
             for a in alerts[1:]
         ],
-        window_end=T0 + timedelta(hours=2),
+        window=HOUR,
         now=NOW + timedelta(minutes=1),
     )
     assert linked == 0

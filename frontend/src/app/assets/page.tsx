@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 
+import { LoadError } from "@/components/load-error";
+import { Pager } from "@/components/pager";
 import { Timestamp } from "@/components/timestamp";
-import { ApiError } from "@/lib/api/client";
 import { listAssets } from "@/lib/api/inventory";
+import { assetEnvironments } from "@/lib/api/schemas";
 import { signInAgainIfEnded } from "@/lib/session-ended";
 import { visible } from "@/lib/visible";
 
@@ -12,27 +14,26 @@ export const dynamic = "force-dynamic";
 type Search = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" && v !== "" ? v : undefined);
 
-const ENVIRONMENTS = ["prod", "staging", "dev", "lab", "unknown"] as const;
-
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const params = await searchParams;
   const q = one(params.q);
   const environmentRaw = one(params.environment);
-  const environment = ENVIRONMENTS.find((value) => value === environmentRaw);
+  const environment = assetEnvironments.find((value) => value === environmentRaw);
+  const cursor = one(params.cursor);
 
   let page;
   try {
-    page = await listAssets({ q, environment });
+    page = await listAssets({ q, environment, cursor });
   } catch (error) {
     signInAgainIfEnded(error, "/assets");
     return (
       <main>
         <h2>Assets</h2>
-        <p className="error" role="alert">
-          {error instanceof ApiError && error.isForbidden
-            ? "This account may not read the asset inventory."
-            : "The inventory could not be loaded."}
-        </p>
+        <LoadError
+          error={error}
+          what="The inventory"
+          forbidden="This account may not read the asset inventory."
+        />
       </main>
     );
   }
@@ -51,7 +52,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           <label htmlFor="environment">Environment</label>
           <select id="environment" name="environment" defaultValue={environment ?? ""}>
             <option value="">Any</option>
-            {ENVIRONMENTS.map((value) => (
+            {assetEnvironments.map((value) => (
               <option key={value} value={value}>
                 {value}
               </option>
@@ -71,6 +72,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           <table>
             <caption>
               {page.items.length} asset{page.items.length === 1 ? "" : "s"}
+              {page.next_cursor || cursor ? " on this page" : ""}
             </caption>
             <thead>
               <tr>
@@ -103,6 +105,9 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           </table>
         </div>
       )}
+      <Pager path="/assets" filters={{ q, environment }} cursor={page.next_cursor}>
+        More assets
+      </Pager>
     </main>
   );
 }

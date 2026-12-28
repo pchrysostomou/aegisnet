@@ -166,6 +166,26 @@ async def test_resolution_order_most_specific_primary_then_oldest(
     assert await store.resolve(ip_address("192.0.2.1")) is None
 
 
+async def test_many_addresses_are_one_question(service: AssetService) -> None:
+    """A sweep asked once for every sender that it saw, and 30,000 forged ones took it 40 seconds,
+    each time that it looked at the hour."""
+    await service.create(_spec("laptop", "192.168.1.7/32", "2001:db8:1::/64"))
+    await service.create(_spec("phone", "192.168.1.8/32"))
+    retired = await service.create(_spec("old", "192.168.1.9/32"))
+    await service.deactivate(retired.id)
+    forged = [ip_address("10.99.0.0") + number for number in range(40_000)]
+    ours = {
+        ip_address("192.168.1.7"): ("laptop", "192.168.1.7/32"),
+        ip_address("2001:db8:1::7"): ("laptop", "2001:db8:1::/64"),
+        ip_address("192.168.1.8"): ("phone", "192.168.1.8/32"),
+    }
+    found = await service.resolve_many([*ours, *forged, ip_address("192.168.1.9")])
+    assert ours == {
+        address: (owner.asset.hostname, str(owner.matched_cidr)) for address, owner in found.items()
+    }
+    assert await service.resolve_many([]) == {}
+
+
 async def test_networks_lists_active_assets_only_by_default(
     service: AssetService, store: SqlAssetStore
 ) -> None:

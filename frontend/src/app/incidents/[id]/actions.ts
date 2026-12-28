@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import { ApiError } from "@/lib/api/client";
 import { addNote, changeStatus, generateBrief } from "@/lib/api/incidents";
@@ -26,11 +27,18 @@ const ENDED =
 function explain(error: unknown, fallback: string): string {
   if (hasEnded(error)) return ENDED;
   if (!(error instanceof ApiError)) return UNANSWERED;
-  if (error.isConflict) return error.message;
+  if (error.isConflict) return sentence(error.message);
   if (error.isForbidden) return "This account may not change a case.";
   if (error.isNotFound) return "That case no longer exists.";
-  if (error.status === 422) return error.details[0]?.issue ?? "The server would not accept that.";
+  if (error.status === 422) {
+    return sentence(error.details[0]?.issue ?? "the server would not accept that");
+  }
   return fallback;
+}
+
+/** The server words a refusal like the rest of a line in a log. */
+function sentence(words: string): string {
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${words.endsWith(".") ? "" : "."}`;
 }
 
 export async function moveStatus(_previous: ActionState, form: FormData): Promise<ActionState> {
@@ -45,9 +53,18 @@ export async function moveStatus(_previous: ActionState, form: FormData): Promis
     return { error: "A closure reason belongs on a closing status.", ok: false };
   }
 
+  // What this page showed. Nobody closes an alert that joined the case behind it (T-2.9).
+  const revision = z.coerce.number().int().positive().safeParse(text(form, "revision"));
+  if (!revision.success) return { error: "That case reference is not valid.", ok: false };
+
   try {
-    await changeStatus(id, parsed.data, reason || null);
+    const rememberServices = form.has("remember_services");
+    await changeStatus(id, parsed.data, { reason, rememberServices, revision: revision.data });
   } catch (error) {
+    // Whoever is asked to look again finds what is new on the page, beside what they typed.
+    if (error instanceof ApiError && error.code === "case_has_grown") {
+      revalidatePath(`/incidents/${id}`);
+    }
     return { error: explain(error, "The case could not be moved."), ok: false };
   }
   revalidatePath(`/incidents/${id}`);

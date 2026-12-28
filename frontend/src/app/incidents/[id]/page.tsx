@@ -6,12 +6,14 @@ import { SeverityBadge, StatusBadge } from "@/components/badges";
 import { CaseAlerts } from "@/components/case-alerts";
 import { CaseTitle } from "@/components/case-title";
 import { BriefPanel } from "@/components/brief-panel";
+import { LoadError } from "@/components/load-error";
 import { SafeMarkdown } from "@/components/safe-markdown";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
-import { getIncident, listBriefs, listNotes } from "@/lib/api/incidents";
+import { getIncident, listBriefs, listNotes, listRules } from "@/lib/api/incidents";
 import type { TimelineEntry } from "@/lib/api/schemas";
 import { canWrite, currentUserOrNull } from "@/lib/session";
+import { serviceText } from "@/lib/service-text";
 import { signInAgainIfEnded } from "@/lib/session-ended";
 
 import { BriefForm } from "./brief-form";
@@ -44,25 +46,28 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
   let incident;
   let notes;
   let briefs;
+  let rules;
   try {
-    [incident, notes, briefs] = await Promise.all([getIncident(id), listNotes(id), listBriefs(id)]);
+    [incident, notes, briefs, rules] = await Promise.all([
+      getIncident(id),
+      listNotes(id),
+      listBriefs(id),
+      listRules(),
+    ]);
   } catch (error) {
     signInAgainIfEnded(error, `/incidents/${id}`);
     if (error instanceof ApiError && (error.isNotFound || error.status === 422)) notFound();
-    if (error instanceof ApiError && error.isForbidden) {
-      return (
-        <main>
-          <p className="error" role="alert">
-            This account may not read incidents.
-          </p>
-        </main>
-      );
-    }
-    throw error;
+    return (
+      <main>
+        <h2>Case</h2>
+        <LoadError error={error} what="This case" forbidden="This account may not read incidents." />
+      </main>
+    );
   }
 
   const user = await currentUserOrNull();
   const mayWrite = canWrite(user);
+  const known = incident.services.filter((service) => service.known_since !== null);
 
   return (
     <main>
@@ -131,7 +136,9 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
         <StatusControl
           key={incident.status}
           id={incident.id}
+          revision={incident.revision}
           allowed={incident.allowed_transitions}
+          services={incident.services}
         />
       ) : (
         <p className="notice">
@@ -141,7 +148,19 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <section aria-labelledby="alerts-heading">
         <h3 id="alerts-heading">Alerts in this case</h3>
-        <CaseAlerts alerts={incident.alerts} />
+        <CaseAlerts
+          alerts={incident.alerts}
+          names={incident.names}
+          signatures={incident.signatures}
+          rules={rules}
+        />
+        {known.length === 0 ? null : (
+          <p className="notice">
+            Known, so later alerts about it open no case:{" "}
+            <span className="mono">{known.map(serviceText).join("; ")}</span>.{" "}
+            <Link href="/known-services">Known services</Link>
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="timeline-heading">
@@ -171,7 +190,9 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
         <h3 id="brief-heading">Investigation brief</h3>
         {/* A viewer reads a brief; only an analyst may ask for one (ADR-031). */}
         <BriefPanel briefs={briefs} />
-        {mayWrite ? <BriefForm id={incident.id} existing={briefs.length} /> : null}
+        {mayWrite ? (
+          <BriefForm id={incident.id} existing={briefs.length} offer={incident.brief_offer} />
+        ) : null}
       </section>
 
       <section aria-labelledby="notes-heading">

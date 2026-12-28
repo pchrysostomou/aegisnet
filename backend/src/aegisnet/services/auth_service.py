@@ -172,6 +172,11 @@ class LoginRejectedError(InvalidCredentialsError):
         super().__init__("invalid credentials")
 
 
+def _check_lifetime(ttl: timedelta) -> None:
+    if ttl <= timedelta(0) or ttl > timedelta(days=365):
+        raise ValueError("service token lifetime must be between 1 second and 365 days")
+
+
 class AuthService:
     def __init__(
         self,
@@ -535,14 +540,22 @@ class AuthService:
     ) -> tuple[str, ServiceTokenRecord]:
         if not 1 <= len(name.strip()) <= 64:
             raise ValueError("service token name must be 1 to 64 characters")
-        if ttl <= timedelta(0) or ttl > timedelta(days=365):
-            raise ValueError("service token lifetime must be between 1 second and 365 days")
+        _check_lifetime(ttl)
         now = self._clock()
         plaintext, digest = generate_token()
         record = await self._service.create(
             name.strip(), digest, ServiceTokenRole.ingest_service, created_by, now + ttl, now
         )
         return plaintext, record
+
+    async def renew_service_token(
+        self, name: str, *, ttl: timedelta
+    ) -> tuple[str, ServiceTokenRecord] | None:
+        """A new secret for the same sensor. The old one is worth nothing from this moment."""
+        _check_lifetime(ttl)
+        plaintext, digest = generate_token()
+        record = await self._service.renew(name.strip(), digest, self._clock() + ttl)
+        return None if record is None else (plaintext, record)
 
     async def revoke_service_token(self, token_id: uuid.UUID) -> ServiceTokenRecord | None:
         return await self._service.revoke(token_id, self._clock())

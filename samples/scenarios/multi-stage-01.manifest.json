@@ -1,14 +1,15 @@
 {
   "dataset_id": "demo-scenario-multi-stage-01",
   "generator": "tools/gen_demo_scenario.py",
-  "generator_version": 1,
+  "generator_version": 2,
   "seed": 20260906,
-  "events": 303,
+  "events": 318,
   "event_types": {
     "alert": 12,
-    "flow": 291
+    "flow": 291,
+    "tls": 15
   },
-  "sha256": "d0e8ef0987d2c182fc4d4c907760c8bcff4ebcb00f98cb3ec64a308827f5405e",
+  "sha256": "e609cb1bd381160c4d58860b7bc0bae4962a3685fb74d37f675ccea41d8b55a0",
   "history": {
     "from": "2026-08-29T09:00:00Z",
     "hours": 168,
@@ -34,7 +35,7 @@
           "D-004",
           "D-005"
         ],
-        "narrative": "One host scans a neighbour, fails to authenticate twelve times in ninety seconds, beacons to an external address every minute, and uploads 400 MiB - all inside one hour."
+        "narrative": "One host scans forty ports of one address, fails to authenticate twelve times in ninety seconds, beacons to an external address every minute, and uploads 400 MiB - all inside one hour."
       },
       {
         "id": "unrelated-scan",
@@ -46,7 +47,7 @@
         "expected_rules": [
           "D-001"
         ],
-        "narrative": "A second host scans the same neighbour in the same hour and has nothing to do with the first. It must get its own case."
+        "narrative": "A second host scans the same address in the same hour and has nothing to do with the first. It must get its own case."
       },
       {
         "id": "later-unrelated-scan",

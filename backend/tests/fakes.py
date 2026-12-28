@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Collection, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -47,7 +47,14 @@ from aegisnet.domain.enums import (
     TimelineEntryType,
     UserRole,
 )
-from aegisnet.domain.incidents import case_number, describe_case, is_closed, severity_rose
+from aegisnet.domain.incidents import (
+    Window,
+    case_number,
+    describe_case,
+    is_closed,
+    severity_rose,
+)
+from aegisnet.domain.known_services import now_known, reported_again, service_of, services_of
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
@@ -67,13 +74,18 @@ from aegisnet.domain.ports import (
     BatchProvenance,
     BatchSummary,
     BriefRecord,
+    CaseRef,
+    CaseService,
     DetectorRunRecord,
     EventQuery,
     EventRow,
     EventStats,
+    FirstContact,
     IncidentDetail,
     IncidentFilter,
     IncidentRecord,
+    KnownServiceRecord,
+    NameSeen,
     NetworkView,
     NewAlert,
     NewBrief,
@@ -87,11 +99,18 @@ from aegisnet.domain.ports import (
     RejectRow,
     ResolvedAsset,
     RuleRecord,
+    RulesRecord,
+    SensorRecord,
+    SensorReport,
+    Service,
     ServiceTokenRecord,
+    SignatureName,
+    StatusMoved,
     TimelineEntryRecord,
     UserRecord,
 )
 from aegisnet.services.account_service import AccountService
+from aegisnet.services.address_service import AddressService
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.audit_service import AuditReadService, AuditService
 from aegisnet.services.auth_service import AuthPolicy, AuthService
@@ -101,7 +120,9 @@ from aegisnet.services.detection_service import DetectionService
 from aegisnet.services.event_read_service import EventReadService
 from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
+from aegisnet.services.known_services import KnownServices
 from aegisnet.services.report_service import ReportService
+from aegisnet.services.sensor_service import SensorService
 
 
 class FakeIngestStore:
@@ -313,6 +334,12 @@ class FakeAssetStore:
         hit = resolve_ip(address, await self.networks())
         return None if hit is None else ResolvedAsset(self.rows[hit.asset_id], hit.cidr)
 
+    async def resolve_many(
+        self, addresses: Collection[IPAddress]
+    ) -> dict[IPAddress, ResolvedAsset]:
+        found = {address: await self.resolve(address) for address in addresses}
+        return {address: owner for address, owner in found.items() if owner is not None}
+
 
 def event_row_stub(
     event_id: UUID | None = None, payload: dict[str, object] | None = None
@@ -377,7 +404,12 @@ class FakeEventStore:
         return tuple(rows[:max_events]), len(rows) > max_events
 
     async def hourly_outbound_bytes(
-        self, networks: Sequence[IPNetwork], start: datetime, end: datetime
+        self,
+        networks: Sequence[IPNetwork],
+        start: datetime,
+        end: datetime,
+        *,
+        home: Sequence[IPNetwork] = (),
     ) -> tuple[tuple[datetime, int], ...]:
         totals: dict[datetime, int] = {}
         for r in self.rows.values():
@@ -385,7 +417,7 @@ class FakeEventStore:
                 continue
             if not (start <= r.event_time < end) or not r.bytes_toserver:
                 continue
-            if is_internal(str(r.dest_ip)) or not any(r.src_ip in n for n in networks):
+            if is_internal(r.dest_ip, home) or not any(r.src_ip in n for n in networks):
                 continue
             hour = r.event_time.replace(minute=0, second=0, microsecond=0)
             totals[hour] = totals.get(hour, 0) + r.bytes_toserver
@@ -668,8 +700,40 @@ class FakeServiceTokenStore:
         self._replace(token_id, revoked_at=now)
         return self.rows[token_id]
 
+    async def renew(
+        self, name: str, token_hash: bytes, expires_at: datetime
+    ) -> ServiceTokenRecord | None:
+        for row in self.rows.values():
+            if row.name == name and row.revoked_at is None:
+                self._replace(row.id, token_hash=token_hash, expires_at=expires_at)
+                return self.rows[row.id]
+        return None
+
     async def list(self) -> tuple[ServiceTokenRecord, ...]:
         return tuple(self.rows.values())
+
+
+class FakeSensorStore:
+    def __init__(self, tokens: FakeServiceTokenStore) -> None:
+        self._tokens = tokens
+        self.reports: dict[UUID, tuple[datetime, SensorReport]] = {}
+        self.state = RulesRecord(None, None)
+
+    async def write(self, token_id: UUID, report: SensorReport, now: datetime) -> None:
+        self.reports[token_id] = (now, report)
+
+    async def sensors(self, *, since: datetime) -> tuple[SensorRecord, ...]:
+        rows = [(self._tokens.rows[key], *value) for key, value in self.reports.items()]
+        return tuple(
+            SensorRecord(
+                token.id, token.name, token.expires_at, token.last_used_at or at, at, report
+            )
+            for token, at, report in sorted(rows, key=lambda row: row[0].name)
+            if token.revoked_at is None
+        )
+
+    async def rules(self, *, since: datetime, raised: tuple[datetime, datetime]) -> RulesRecord:
+        return self.state
 
 
 class FakeAuditStore:
@@ -831,17 +895,22 @@ class FakeIncidentStore:
     """The incident store in memory, with the two constraints that matter kept honest: an
     alert belongs to one case, and a case says the same thing about an alert once."""
 
-    def __init__(self, alert_store: FakeAlertStore | None = None) -> None:
+    def __init__(
+        self, alert_store: FakeAlertStore | None = None, asset_store: FakeAssetStore | None = None
+    ) -> None:
         self.rows: dict[UUID, IncidentRecord] = {}
         self.alerts: dict[UUID, UUID] = {}
         """alert id -> incident id, which is the UNIQUE that makes a re-run a no-op."""
         self.timeline: dict[UUID, list[TimelineEntryRecord]] = {}
         self.notes: dict[UUID, list[NoteRecord]] = {}
+        self.from_datasets: set[UUID] = set()
         self.ordinal = 0
         self._turn = asyncio.Lock()
         self._alert_store = alert_store
         """Where the linked alerts come from on a detail; ``None`` means the detail carries
         their ids only, which is all the correlation tests ever look at."""
+        self._asset_store = asset_store
+        self.known = FakeKnownServiceStore() if alert_store is None else alert_store.known
 
     @asynccontextmanager
     async def exclusive(self) -> AsyncIterator[None]:
@@ -877,25 +946,29 @@ class FakeIncidentStore:
         )
         self.rows[record.id] = record
         self.timeline[record.id] = []
-        self._link(record.id, incident.alert_ids)
+        if self._link(record.id, incident.alert_ids) and self._members(record.id):
+            self._describe(record.id, now)
         self._append(record.id, entries, now)
-        return record
+        return self.rows[record.id]
 
-    async def newest_open_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        candidates = [
+    async def open_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        return self._near(correlation_key, near, closed=False)
+
+    async def closed_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        return self._near(correlation_key, near, closed=True)
+
+    def _near(
+        self, correlation_key: str, near: Window, *, closed: bool
+    ) -> tuple[IncidentRecord, ...]:
+        rows = [
             row
             for row in self.rows.values()
-            if row.correlation_key == correlation_key and not is_closed(row.status)
+            if row.correlation_key == correlation_key
+            and is_closed(row.status) is closed
+            and row.window_end >= near.start
+            and row.window_start <= near.end
         ]
-        return max(candidates, key=lambda r: (r.window_end, r.created_at), default=None)
-
-    async def newest_closed_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        candidates = [
-            row
-            for row in self.rows.values()
-            if row.correlation_key == correlation_key and is_closed(row.status)
-        ]
-        return max(candidates, key=lambda r: (r.window_end, r.created_at), default=None)
+        return tuple(sorted(rows, key=lambda r: (r.window_end, r.created_at), reverse=True))
 
     async def extend(
         self,
@@ -903,7 +976,7 @@ class FakeIncidentStore:
         alert_ids: Sequence[UUID],
         entries: Sequence[NewTimelineEntry],
         *,
-        window_end: datetime,
+        window: Window,
         now: datetime,
         source: IncidentAlertSource = IncidentAlertSource.correlation_engine,
     ) -> int:
@@ -915,18 +988,40 @@ class FakeIncidentStore:
         linked = self._link(incident_id, alert_ids)
         self._append(incident_id, entries, now)
         if linked:
-            members = [(a.rule_id, a.severity) for a in self._members(incident_id)]
-            described = describe_case(current.correlation_key, members)
-            self.rows[incident_id] = replace(
-                current,
-                severity=described.severity.value,
-                severity_rationale=dict(described.severity.rationale()),
-                title=described.title,
-                window_end=max(current.window_end, window_end),
-                distinct_rule_count=described.severity.distinct_rules,
-                updated_at=now,
+            grown = Window(current.window_start, current.window_end).extended_to(
+                window.start, window.end
             )
+            self.rows[incident_id] = replace(
+                current, window_start=grown.start, window_end=grown.end
+            )
+            self._describe(incident_id, now)
         return linked
+
+    def _describe(self, incident_id: UUID, now: datetime) -> None:
+        current, members = self.rows[incident_id], self._members(incident_id)
+        machine = self._machine(members)
+        described = describe_case(
+            current.correlation_key,
+            [(alert.rule_id, alert.severity) for alert in members],
+            hostname=None if machine is None else machine.hostname,
+        )
+        self.rows[incident_id] = replace(
+            current,
+            severity=described.severity.value,
+            severity_rationale=dict(described.severity.rationale()),
+            title=described.title,
+            primary_asset_id=current.primary_asset_id if machine is None else machine.id,
+            distinct_rule_count=described.severity.distinct_rules,
+            updated_at=now,
+        )
+
+    def _machine(self, members: Sequence[AlertRecord]) -> AssetRecord | None:
+        if self._alert_store is None or self._asset_store is None:
+            return None
+        for alert in sorted(members, key=lambda a: (a.first_seen, a.id.int), reverse=True):
+            for asset_id, _ in self._alert_store.links.get(alert.id, ((), ()))[1]:
+                return self._asset_store.rows.get(asset_id)
+        return None
 
     async def follow_alerts(self, now: datetime) -> int:
         changed = 0
@@ -971,12 +1066,16 @@ class FakeIncidentStore:
         closure_reason: str | None,
         entry: NewTimelineEntry,
         now: datetime,
-    ) -> IncidentRecord | None:
+        remember_services: bool = False,
+        revision: int | None = None,
+    ) -> StatusMoved | None:
         current = self.rows.get(incident_id)
         # The compare half of the compare-and-set: a caller working from a stale read loses.
         if current is None or current.status is not expected:
             return None
         closing = is_closed(target)
+        if closing and revision is not None and revision != self._revision(incident_id):
+            return None
         updated = replace(
             current,
             status=target,
@@ -986,7 +1085,27 @@ class FakeIncidentStore:
         )
         self.rows[incident_id] = updated
         self._append_one(incident_id, entry, now)
-        return updated
+        by = entry.actor_user_id
+        remembered: tuple[Service, ...] = ()
+        taken_back: tuple[Service, ...] = ()
+        if remember_services:
+            remembered = self.known.remember(updated, self._services(incident_id), by, now)
+        elif not closing:
+            taken_back = self.known.take_back(incident_id, by, now)
+        for services, tell in ((remembered, now_known), (taken_back, reported_again)):
+            if services:
+                line = NewTimelineEntry(
+                    occurred_at=now + timedelta.resolution,
+                    entry_type=TimelineEntryType.observation,
+                    summary=tell(len(services)),
+                    actor_user_id=by,
+                )
+                self._append_one(incident_id, line, now)
+        return StatusMoved(updated, remembered=remembered, taken_back=taken_back)
+
+    def _services(self, incident_id: UUID) -> tuple[Service, ...]:
+        members = self._members(incident_id)
+        return services_of((a.rule_id, a.entity_value, a.evidence) for a in members)
 
     async def add_note(
         self,
@@ -1086,19 +1205,31 @@ class FakeIncidentStore:
                 return self._detail(row, timeline_limit)
         return None
 
+    async def is_from_datasets(self, incident_id: UUID) -> bool:
+        return incident_id in self.from_datasets
+
     # ---- internals
 
     def _detail(self, row: IncidentRecord, timeline_limit: int) -> IncidentDetail:
         alerts = tuple(a for a, incident in self.alerts.items() if incident == row.id)
         records = self._members(row.id)
         ordered = self._ordered_timeline(row.id)
+        known = {service: self.known.active(service) for service in self._services(row.id)}
         return IncidentDetail(
+            services=tuple(CaseService(s, k and k.created_at) for s, k in known.items()),
             incident=row,
             alert_ids=alerts,
             timeline=tuple(ordered[-timeline_limit:]),
             alerts=records,
             timeline_truncated=len(ordered) > timeline_limit,
+            revision=self._revision(row.id),
         )
+
+    def _revision(self, incident_id: UUID) -> int:
+        """The alerts alone: there is no record of a sensor here that a signature could be on."""
+        known = self._alert_store.rows if self._alert_store is not None else {}
+        mine = [alert for alert, case in self.alerts.items() if case == incident_id]
+        return sum(known[alert].severity if alert in known else 1 for alert in mine)
 
     def _members(self, incident_id: UUID) -> tuple[AlertRecord, ...]:
         if self._alert_store is None:
@@ -1121,6 +1252,8 @@ class FakeIncidentStore:
             if self._alert_store is not None and alert_id in self._alert_store.rows:
                 claimed = self._alert_store.rows[alert_id]
                 self._alert_store.rows[alert_id] = replace(claimed, status=AlertStatus.correlated)
+                case = CaseRef(incident_id, self.rows[incident_id].case_number)
+                self._alert_store.cases[alert_id] = case
         return linked
 
     def _append(
@@ -1205,8 +1338,98 @@ class FakeBriefStore:
         return found[0] if found else None
 
 
+class FakeAddressBook:
+    """Answers with what a test wrote into it, and remembers what it was asked."""
+
+    def __init__(self) -> None:
+        self.seen: list[NameSeen] = []
+        self.contacts: dict[Service, FirstContact] = {}
+        self.matched: dict[UUID, list[SignatureName]] = {}
+        self.asked: list[dict[str, object]] = []
+
+    async def names(
+        self, addresses: Sequence[str], *, device: str | None, since: datetime, until: datetime
+    ) -> tuple[NameSeen, ...]:
+        self.asked.append(
+            {"addresses": tuple(addresses), "device": device, "since": since, "until": until}
+        )
+        return tuple(name for name in self.seen if name.address in addresses)
+
+    async def first_contacts(self, services: Sequence[Service]) -> dict[Service, FirstContact]:
+        return {s: contact for s, contact in self.contacts.items() if s in services}
+
+    async def signatures(self, alerts: Sequence[UUID]) -> tuple[SignatureName, ...]:
+        found = {s.id: s for alert in alerts for s in self.matched.get(alert, ())}
+        return tuple(found[number] for number in sorted(found))
+
+
+class FakeKnownServiceStore:
+    """What the partial index of the real table promises holds here as well: a service is known
+    once at a time."""
+
+    def __init__(self) -> None:
+        self.rows: dict[UUID, KnownServiceRecord] = {}
+
+    def active(self, service: Service | None) -> KnownServiceRecord | None:
+        found = (r for r in self.rows.values() if r.service == service and r.removed_at is None)
+        return next(found, None)
+
+    def remember(
+        self, case: IncidentRecord, services: Iterable[Service], by: UUID | None, now: datetime
+    ) -> tuple[Service, ...]:
+        added = tuple(service for service in services if self.active(service) is None)
+        for service in added:
+            record = KnownServiceRecord(
+                id=uuid4(),
+                service=service,
+                incident_id=case.id,
+                case_number=case.case_number,
+                closure_reason=case.closure_reason,
+                created_by=by,
+                created_at=now,
+                removed_by=None,
+                removed_at=None,
+                last_seen=None,
+                last_alert_id=None,
+            )
+            self.rows[record.id] = record
+        return added
+
+    def take_back(self, case_id: UUID, by: UUID | None, now: datetime) -> tuple[Service, ...]:
+        mine = [r for r in self.rows.values() if r.incident_id == case_id and r.removed_at is None]
+        for record in mine:
+            self.rows[record.id] = replace(record, removed_by=by, removed_at=now)
+        return tuple(record.service for record in mine)
+
+    async def list(self, *, limit: int, cursor: str | None) -> Page[KnownServiceRecord]:
+        rows = [record for record in self.rows.values() if record.removed_at is None]
+        rows.sort(key=lambda r: (r.created_at, r.id.int), reverse=True)
+        if cursor is not None:
+            moment, last_id = decode_time_id(cursor)
+            rows = [r for r in rows if (r.created_at, r.id.int) < (moment, last_id.int)]
+        more, rows = len(rows) > limit, rows[:limit]
+        return Page(tuple(rows), encode_time_id(rows[-1].created_at, rows[-1].id) if more else None)
+
+    async def forget(
+        self, service_id: UUID, *, by: UUID | None, now: datetime
+    ) -> KnownServiceRecord | None:
+        record = self.rows.get(service_id)
+        if record is None or record.removed_at is not None:
+            return None
+        self.rows[service_id] = replace(record, removed_by=by, removed_at=now)
+        return self.rows[service_id]
+
+
 class FakeAlertStore:
     def __init__(self) -> None:
+        self.known = FakeKnownServiceStore()
+        self.cases: dict[UUID, CaseRef] = {}
+        """alert id -> the case that holds it, which the incident store writes down"""
+        self.quiet: dict[UUID, UUID] = {}
+        """alert id -> the known service that it was kept quiet for"""
+        self.judged: set[str] = set()
+        """the keys of those whose case was closed as benign, which stay as they are"""
+        self.handed_over = 0
         self.rows: dict[UUID, AlertRecord] = {}
         self.links: dict[
             UUID,
@@ -1216,7 +1439,10 @@ class FakeAlertStore:
     async def create_many(self, alerts: Sequence[NewAlert], now: datetime) -> int:
         existing = {row.dedup_key: row.id for row in self.rows.values()}
         created = 0
+        self.handed_over += len(alerts)
         for alert in alerts:
+            if alert.dedup_key in self.judged:
+                continue
             if alert.dedup_key in existing:
                 stored = self.rows[existing[alert.dedup_key]]
                 if stored.last_seen < alert.last_seen:
@@ -1233,6 +1459,7 @@ class FakeAlertStore:
                     )
                 self.rows[stored.id] = stored
                 continue
+            known = self.known.active(service_of(alert.rule_id, alert.entity_value, alert.evidence))
             record = AlertRecord(
                 id=uuid4(),
                 rule_id=alert.rule_id,
@@ -1247,14 +1474,30 @@ class FakeAlertStore:
                 last_seen=alert.last_seen,
                 evidence=dict(alert.evidence),
                 event_count=alert.event_count,
-                status=AlertStatus.open,
+                status=AlertStatus.open if known is None else AlertStatus.suppressed,
                 created_at=now,
             )
             self.rows[record.id] = record
+            if known is not None:
+                self.quiet[record.id] = known.id
             self.links[record.id] = (alert.samples, alert.assets)
             existing[alert.dedup_key] = record.id
             created += 1
         return created
+
+    async def expected(self, alerts: Sequence[NewAlert]) -> frozenset[str]:
+        return frozenset(
+            alert.dedup_key
+            for alert in alerts
+            if self.known.active(service_of(alert.rule_id, alert.entity_value, alert.evidence))
+        )
+
+    async def stored(self, keys: Collection[str]) -> dict[str, tuple[datetime, int]]:
+        return {
+            row.dedup_key: (row.last_seen, row.event_count)
+            for row in self.rows.values()
+            if row.dedup_key in keys
+        }
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]:
         rows = list(self.rows.values())
@@ -1291,7 +1534,14 @@ class FakeAlertStore:
         # for it rather than raising — a test that puts a row in `rows` directly should get the
         # same answer here.
         events, assets = self.links.get(alert_id, ((), ()))
-        return AlertDetail(alert=record, events=events, assets=assets)
+        known = self.known.rows[self.quiet[alert_id]] if alert_id in self.quiet else None
+        return AlertDetail(
+            alert=record,
+            events=events,
+            assets=assets,
+            case=self.cases.get(alert_id),
+            known_service=known,
+        )
 
 
 class FakeBaselineStore:
@@ -1381,8 +1631,17 @@ class FakeWiring:
         self.baselines = BaselineService(
             self.asset_store, self.event_store, self.baseline_store, clock=self.clock
         )
-        self.incident_store = FakeIncidentStore(self.alert_store)
+        self.incident_store = FakeIncidentStore(self.alert_store, self.asset_store)
         self.incidents = IncidentService(self.incident_store, clock=self.clock)
+        self.known_services = KnownServices(self.alert_store.known, clock=self.clock)
+        self.address_book = FakeAddressBook()
+        self.addresses = AddressService(self.address_book)
+        self.sensor_store = FakeSensorStore(self.service_tokens)
+        self.sensors = SensorService(
+            self.sensor_store,
+            cadence=timedelta(minutes=settings.sweep_cadence_minutes),
+            clock=self.clock,
+        )
         self.brief_store = FakeBriefStore()
         self.reports = ReportService(
             self.incident_store,
@@ -1391,6 +1650,7 @@ class FakeWiring:
             events=self.event_store,
             ingest=self.ingest_store,
             assets=self.assets,
+            addresses=self.addresses,
         )
         self.briefs = BriefService(
             self.incident_store,
@@ -1450,8 +1710,11 @@ class FakeWiring:
             baselines=self.baselines,
             enqueue_baselines=enqueue_baselines,
             incidents=self.incidents,
+            known_services=self.known_services,
+            addresses=self.addresses,
             briefs=self.briefs,
             reports=self.reports,
+            sensors=self.sensors,
         )
 
     def factory(self) -> object:

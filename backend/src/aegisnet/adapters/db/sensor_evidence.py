@@ -37,9 +37,10 @@ _OBSERVATIONS = text("""
     SELECT r.sample_id, e.id AS event_id, b.id AS batch_id, b.source_type, b.source_label,
            e.sensor_uid, e.event_time, e.event_type, host(e.src_ip) AS src_ip,
            host(e.dest_ip) AS dest_ip, e.src_port, e.dest_port, e.proto, e.bytes_toserver,
-           e.dns_query
-    FROM related r JOIN events e ON e.id = r.event_id JOIN ingest_batches b ON b.id = e.batch_id
-    ORDER BY r.sample_id, (e.id = r.sample_id) DESC, e.event_time, e.id
+           e.dns_query, e.sig_signature, e.sig_signature_id
+    FROM related r JOIN samples s ON s.id = r.sample_id
+    JOIN events e ON e.id = r.event_id JOIN ingest_batches b ON b.id = e.batch_id
+    ORDER BY s.event_time, s.id, (e.id = s.id) DESC, e.event_time, e.id
 """).columns(source_type=SOURCE_TYPE, event_type=EVENT_TYPE)
 
 

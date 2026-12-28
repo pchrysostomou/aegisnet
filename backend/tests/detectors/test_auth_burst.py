@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address, ip_network
 from uuid import uuid4
 
 import pytest
@@ -22,6 +23,8 @@ from tests.detectors.conftest import WINDOW_END, WINDOW_START, flow_row
 
 pytestmark = pytest.mark.unit
 
+COMMAND_AND_CONTROL = "Malware Command and Control Activity Detected"
+TROJAN = "A Network Trojan was detected"
 ATTACKER = "10.10.0.66"
 
 
@@ -77,7 +80,8 @@ def test_indicator_matching_reads_signature_and_category_case_insensitively() ->
     patterns = AuthBurstParams().signature_patterns
     assert is_auth_failure(alert_row(WINDOW_START), patterns)
     assert is_auth_failure(
-        alert_row(WINDOW_START, signature="x", category="attempted user PRIVILEGE GAIN"), patterns
+        alert_row(WINDOW_START, signature="x", category="UNSUCCESSFUL User Privilege Gain"),
+        patterns,
     )
     assert not is_auth_failure(
         alert_row(WINDOW_START, signature="ET INFO STUN", category="Misc activity"), patterns
@@ -85,6 +89,33 @@ def test_indicator_matching_reads_signature_and_category_case_insensitively() ->
     assert not is_auth_failure(flow_row(WINDOW_START, ATTACKER, "10.10.0.20", 22), patterns)
     custom = AuthBurstParams(signature_patterns=(" Kerberos Pre-Auth ",)).signature_patterns
     assert custom == ("kerberos pre-auth",)
+
+
+@pytest.mark.parametrize(
+    ("signature", "category", "counts"),
+    [
+        ("ET MALWARE Suspected Brute Ratel CnC Activity (POST)", COMMAND_AND_CONTROL, False),
+        ("ET MALWARE GoBrut/StealthWorker Service Bruter CnC Checkin", COMMAND_AND_CONTROL, False),
+        ("ET MALWARE Possible GoBruteforcer Payload Retrieval Attempt", TROJAN.upper(), False),
+        (
+            "ET HUNTING Invalid User-Agent - MSIE 9 on Windows NT 5",
+            "Potentially Bad Traffic",
+            False,
+        ),
+        ("GPL MISC CVS invalid user authentication response", "Misc Attack", True),
+        ("ET WEB_SERVER Wordpress Login Bruteforcing Detected", "Attempted Recon", True),
+        ("ET SCAN Tomcat Auth Brute Force attempt (admin)", "Web Application Attack", True),
+        ("GPL SQL sa login failed", "Attempted User Privilege Gain", True),
+        ("ET USER_AGENTS Malicious User-Agent (Brute Force Attacks)", "Misc Attack", True),
+    ],
+)
+def test_malware_that_calls_home_is_no_failed_login_whatever_it_is_called(
+    signature: str, category: str, counts: bool
+) -> None:
+    """Twelve check-ins of Brute Ratel were "failed logins" beside the alert of D-006 that knew
+    what they are. These are names of signatures in Emerging Threats' free set."""
+    row = alert_row(WINDOW_START, signature=signature, category=category)
+    assert is_auth_failure(row, AuthBurstParams().signature_patterns) is counts
 
 
 def test_densest_span_counts_the_busiest_interval() -> None:
@@ -165,21 +196,37 @@ def test_the_one_who_guesses_is_named_whichever_side_the_signature_matched() -> 
     assert unsaid.entity.value == ATTACKER
 
 
-def test_a_page_that_attacks_browsers_is_not_taken_for_a_server_that_refuses_logins() -> None:
-    """Both are the server's packets and both belong to a "privilege gain" class. Only what turns
-    a login down was provoked by the other side."""
+def test_an_attack_on_a_program_is_not_a_login() -> None:
+    """The class of a failed login says "privilege gain", and so do those of three thousand
+    signatures for something else: a request that attacks a web server, a page that attacks
+    a browser."""
     detector = AuthBurstDetector()
-    exploit = from_the_servers_side(
-        _burst(12, 60, signature="ET WEB_CLIENT Possible Browser Memory Corruption Attempt")
-    )
-    [hit] = detector.run(_window(exploit))
-    assert hit.entity.value == "10.10.0.20" and hit.evidence["distinct_targets"] == 1
+    for category in (
+        "Attempted Administrator Privilege Gain",
+        "Attempted User Privilege Gain",
+        "Successful Administrator Privilege Gain",
+    ):
+        attack = _burst(40, 60, signature="ET EXPLOIT Apache log4j RCE Attempt", category=category)
+        assert detector.run(_window(attack)) == []
+        assert detector.run(_window(from_the_servers_side(attack))) == []
 
-    refusal = from_the_servers_side(
-        _burst(12, 60, signature="Bad reply", category="Unsuccessful User Privilege Gain")
+
+def test_a_login_that_only_the_class_calls_unsuccessful_is_one_all_the_same() -> None:
+    refusal = _burst(
+        12, 60, signature="GPL INFO PCAnywhere", category="Unsuccessful User Privilege Gain"
     )
-    [hit] = detector.run(_window(refusal))
-    assert hit.entity.value == ATTACKER
+    [hit] = AuthBurstDetector().run(_window(from_the_servers_side(refusal)))
+    assert hit.entity.value == ATTACKER and hit.evidence["sample_targets"] == ["10.10.0.20:22"]
+
+
+def test_somebody_outside_cannot_have_a_machine_inside_named() -> None:
+    """A packet that came wrapped in another one names whomever its sender likes."""
+    detector, stranger = AuthBurstDetector(), ip_address("203.0.113.9")
+    outer = stranger, ip_address("10.10.0.20")
+    wrapped = [replace(row, wrapped_in=outer) for row in _burst(12, 60)]
+    assert detector.run(_window(wrapped)) == []
+    ours = replace(_window(wrapped), home=(ip_network(f"{stranger}/32"),))
+    assert [hit.entity.value for hit in detector.run(ours)] == [ATTACKER]
 
 
 def test_an_alert_with_half_its_addresses_is_not_guessed_at() -> None:

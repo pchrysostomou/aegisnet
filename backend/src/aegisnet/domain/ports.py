@@ -9,7 +9,7 @@ domain) holds in both directions (ADR-014). The ingest service writes through
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, fields
 from datetime import datetime
@@ -32,13 +32,17 @@ from aegisnet.domain.enums import (
     IncidentStatus,
     IngestMethod,
     IngestStatus,
+    NameSource,
     RejectReason,
     SampleRole,
+    SensorProblem,
     ServiceTokenRole,
     SourceType,
     TimelineEntryType,
+    Unfinished,
     UserRole,
 )
+from aegisnet.domain.incidents import Window
 from aegisnet.domain.models import NormalizedEvent, Reject
 from aegisnet.domain.pagination import DEFAULT_LIMIT
 
@@ -243,6 +247,12 @@ class AssetStore(Protocol):
 
     async def resolve(self, address: IPAddress) -> ResolvedAsset | None: ...
 
+    async def resolve_many(
+        self, addresses: Collection[IPAddress]
+    ) -> Mapping[IPAddress, ResolvedAsset]:
+        """The same for many, with one question. An address that nobody has is not in the answer."""
+        ...
+
 
 # ---------------------------------------------------------------- events, read-only (M1 API)
 
@@ -294,12 +304,22 @@ class EventRow:
     source_type: SourceType = SourceType.suricata_eve
     source_label: str = ""
     tcp_flags_toserver: int | None = None
-    """This and the two below come out of the stored record. They are filled where a detection
+    """This and the six below come out of the stored record. They are filled where a detection
     window is loaded and ``None`` everywhere else. A flow's flags say whether anybody answered."""
     tcp_flags_toclient: int | None = None
     direction: str | None = None
     """Of an alert, which side's packet raised it. After ``to_client`` it was the server's, and
     ``src_ip`` is the server."""
+    publisher_severity: str | None = None
+    """Of an alert, how bad whoever published the signature calls what it matches. This is not
+    ``sig_severity``, which belongs to the signature's class."""
+    publisher_confidence: str | None = None
+    """And how often they say that it is right: high, medium or low."""
+    http_status: int | None = None
+    """Of an alert about a web page, what the server answered: 200 is a page, 301 sends the caller
+    to another one and 404 says that there is none."""
+    wrapped_in: tuple[IPAddress, IPAddress] | None = None
+    """Of an alert whose packet came inside another one, who had sent that one and to whom."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -446,6 +466,100 @@ class SensorObservation:
     proto: str | None
     bytes_toserver: int | None
     dns_query: str | None
+    sig_signature: str | None
+    sig_signature_id: int | None
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class Service:
+    """What D-004 calls one relationship: a device, the network it calls, and the port."""
+
+    device: str
+    network: str
+    port: int
+
+    def __str__(self) -> str:
+        return f"{self.device} -> {self.network} port {self.port}"
+
+
+@dataclass(frozen=True, slots=True)
+class FirstContact:
+    """How far back the stored events know a service, and the device that uses it."""
+
+    at: datetime
+    device_since: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AddressName:
+    """A name that a device asked for when it reached this address, or the one in the inventory."""
+
+    address: str
+    name: str
+    source: NameSource
+
+
+@dataclass(frozen=True, slots=True)
+class NameSeen(AddressName):
+    times: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class SignatureName:
+    """What the publisher of a signature says that it recognises. For malware, that is its name."""
+
+    id: int
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class AddressFacts:
+    """What was found for the addresses and the signatures of some alerts."""
+
+    names: tuple[AddressName, ...] = ()
+    first_contacts: Mapping[Service, FirstContact] = field(default_factory=dict)
+    signatures: tuple[SignatureName, ...] = ()
+
+
+class AddressBook(Protocol):
+    """What is on record about an address besides the alert. Looked up when somebody reads."""
+
+    async def names(
+        self, addresses: Sequence[str], *, device: str | None, since: datetime, until: datetime
+    ) -> tuple[NameSeen, ...]:
+        """The names in the inventory, and those that ``device`` asked for in that time."""
+        ...
+
+    async def first_contacts(self, services: Sequence[Service]) -> dict[Service, FirstContact]: ...
+
+    async def signatures(self, alerts: Sequence[UUID]) -> tuple[SignatureName, ...]:
+        """Every signature of which one of these alerts keeps a match, by its number."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class KnownServiceRecord:
+    """A regular connection that is not reported, and what is known about who decided it."""
+
+    id: UUID
+    service: Service
+    incident_id: UUID
+    case_number: str
+    closure_reason: str | None
+    """What was written when that case was closed: whose service it is, usually."""
+    created_by: UUID | None
+    created_at: datetime
+    removed_by: UUID | None
+    removed_at: datetime | None
+    last_seen: datetime | None
+    """When it was last at work since then; ``None`` if it has not been."""
+    last_alert_id: UUID | None
+
+
+@dataclass(frozen=True, slots=True)
+class CaseRef:
+    id: UUID
+    case_number: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -454,6 +568,9 @@ class AlertDetail:
     events: tuple[tuple[UUID, SampleRole], ...]
     assets: tuple[tuple[UUID, AlertAssetRole], ...]
     observations: tuple[SensorObservation, ...] = ()
+    case: CaseRef | None = None
+    known_service: KnownServiceRecord | None = None
+    """Why nobody was told: this alert is about a service that somebody knows."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -479,7 +596,22 @@ class AlertStore(Protocol):
         included, when that covers more events and is no milder (ADR-044). What an analyst
         decided about its case is respected: after a closure as a false positive or as benign
         the alert stays as it was, and after a closure as a true positive activity seen since
-        then is raised as a new alert."""
+        then is raised as a new alert. A signature that had not matched when the case was closed
+        was not judged, and is raised as a new alert either way (ADR-046).
+
+        An alert about a service that somebody knows is stored as ``suppressed``, so that no
+        case is opened for it. Once that is taken back, activity seen since then is raised as a
+        new alert as well (ADR-048)."""
+        ...
+
+    async def expected(self, alerts: Sequence[NewAlert]) -> frozenset[str]:
+        """The keys of those that are about a service that somebody knows, so that nobody is told
+        of them (ADR-048)."""
+        ...
+
+    async def stored(self, keys: Collection[str]) -> Mapping[str, tuple[datetime, int]]:
+        """Those of the keys that an alert is stored under, with how far it has grown: when it was
+        last seen, and from how many events."""
         ...
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]: ...
@@ -487,6 +619,19 @@ class AlertStore(Protocol):
     async def get(
         self, alert_id: UUID, *, include_observations: bool = False
     ) -> AlertDetail | None: ...
+
+
+class KnownServiceStore(Protocol):
+    async def list(self, *, limit: int, cursor: str | None) -> Page[KnownServiceRecord]:
+        """What is known at the moment, newest first."""
+        ...
+
+    async def forget(
+        self, service_id: UUID, *, by: UUID | None, now: datetime
+    ) -> KnownServiceRecord | None:
+        """Have this service reported again. ``None`` when it is not known, or no longer. The row
+        stays, stamped, because it says who had decided what (ADR-048)."""
+        ...
 
 
 # ---------------------------------------------------------------- incidents (M3, ADR-023)
@@ -580,6 +725,31 @@ class IncidentDetail:
     timeline_truncated: bool = False
     """The timeline here is the newest ``DETAIL_TIMELINE_LIMIT`` entries. When this is true the
     case has more of a story than the detail carries, and the timeline endpoint has the rest."""
+    services: tuple[CaseService, ...] = ()
+    """The regular connections that this case is about, which its closure can make known."""
+    revision: int = 0
+    """How much there is to judge: how severe its alerts are, and the signatures that each of
+    them has a match of. Neither ever becomes less: an alert takes over nothing that is milder
+    (ADR-044), and retention keeps the records that an alert points at. So the same number means
+    that nothing has joined the case and that nothing in it has become worse."""
+
+
+@dataclass(frozen=True, slots=True)
+class CaseService:
+    service: Service
+    known_since: datetime | None
+    """``None`` while it is reported."""
+
+
+@dataclass(frozen=True, slots=True)
+class StatusMoved:
+    """A case after its status changed, and what that did to the services it is about."""
+
+    incident: IncidentRecord
+    remembered: tuple[Service, ...] = ()
+    """Not known before, and known since this closure."""
+    taken_back: tuple[Service, ...] = ()
+    """Known since this case was closed, and reported again now that it is open."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -610,15 +780,16 @@ class IncidentStore(Protocol):
         """Allocate a case number, create the case, link its alerts and write its story."""
         ...
 
-    async def newest_open_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        """The most recent case for this entity that is still open, or ``None``. A closed case
-        is never returned: it must not absorb new alerts (ADR-023)."""
+    async def open_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        """The cases for this entity that are still open and were active at some time in this
+        window, the latest first. A closed case is never among them: it must not absorb new
+        alerts (ADR-023)."""
         ...
 
-    async def newest_closed_for_key(self, correlation_key: str) -> IncidentRecord | None:
-        """The most recent *closed* case for this entity, or ``None``. Never extended — a new
-        case is opened beside it and names it, so the judgement somebody already made stays
-        where they left it (ADR-023)."""
+    async def closed_near(self, correlation_key: str, near: Window) -> tuple[IncidentRecord, ...]:
+        """The *closed* ones, likewise. Never extended — a new case is opened beside them and
+        names the latest, so the judgement somebody already made stays where they left it
+        (ADR-023)."""
         ...
 
     async def extend(
@@ -627,7 +798,7 @@ class IncidentStore(Protocol):
         alert_ids: Sequence[UUID],
         entries: Sequence[NewTimelineEntry],
         *,
-        window_end: datetime,
+        window: Window,
         now: datetime,
         source: IncidentAlertSource = IncidentAlertSource.correlation_engine,
     ) -> int:
@@ -656,13 +827,21 @@ class IncidentStore(Protocol):
         closure_reason: str | None,
         entry: NewTimelineEntry,
         now: datetime,
-    ) -> IncidentRecord | None:
+        remember_services: bool = False,
+        revision: int | None = None,
+    ) -> StatusMoved | None:
         """Move a case from ``expected`` to ``target`` and write ``entry`` in the same
         transaction, or return ``None`` because the case was no longer in ``expected``.
 
         The expected status is part of the write rather than something the caller checked
         first: two analysts deciding at the same moment is the ordinary case in a shift
         handover, and the one who loses must be told, not silently overwritten (T-2.3).
+
+        A closure judges the case. With a ``revision`` it is refused in the same way when the
+        case holds more by now than whoever closes it has seen.
+
+        ``remember_services`` makes every regular connection of the case known as it closes.
+        A case that is opened again takes back what it had made known (ADR-048).
         """
         ...
 
@@ -710,6 +889,12 @@ class IncidentStore(Protocol):
     async def get_by_case_number(
         self, case_number: str, *, timeline_limit: int = DETAIL_TIMELINE_LIMIT
     ) -> IncidentDetail | None: ...
+
+    async def is_from_datasets(self, incident_id: UUID) -> bool:
+        """Whether every event kept as evidence in this case came in with a registered dataset,
+        so that the case is a demonstration or a measurement and nobody's own network. A case
+        without a single event on record is not called one."""
+        ...
 
 
 # ---------------------------------------------------------------- briefs (M5, ADR-031)
@@ -817,11 +1002,16 @@ class BaselineStore(Protocol):
 
 class OutboundHistoryStore(Protocol):
     async def hourly_outbound_bytes(
-        self, networks: Sequence[IPNetwork], start: datetime, end: datetime
+        self,
+        networks: Sequence[IPNetwork],
+        start: datetime,
+        end: datetime,
+        *,
+        home: Sequence[IPNetwork] = (),
     ) -> tuple[tuple[datetime, int], ...]:
         """``(hour, bytes_toserver)`` per hour for flows whose source lies in any of
-        ``networks`` and whose destination is not internal, oldest first; hours with no
-        such flow are omitted."""
+        ``networks`` and whose destination is neither internal nor in one of the operator's own
+        public networks (``home``), oldest first; hours with no such flow are omitted."""
         ...
 
 
@@ -1024,7 +1214,84 @@ class ServiceTokenStore(Protocol):
 
     async def revoke(self, token_id: UUID, now: datetime) -> ServiceTokenRecord | None: ...
 
+    async def renew(
+        self, name: str, token_hash: bytes, expires_at: datetime
+    ) -> ServiceTokenRecord | None:
+        """A new secret and a new end for a token that nobody revoked. The old secret is worth
+        nothing from then on."""
+        ...
+
     async def list(self) -> tuple[ServiceTokenRecord, ...]: ...
+
+
+# ---------------------------------------------------------------- sensors (ADR-050)
+
+
+@dataclass(frozen=True, slots=True)
+class SensorReport:
+    """What a sensor counted since its last report, and the signatures that it knows."""
+
+    seconds: int
+    packets: int
+    lost: int
+    signatures: int
+    signatures_failed: int
+
+
+@dataclass(frozen=True, slots=True)
+class SensorRecord:
+    """A token that has reported about its sensor at least once."""
+
+    id: UUID
+    name: str
+    expires_at: datetime
+    heard_at: datetime
+    """The last time that this token was used, for records or for a report."""
+    reported_at: datetime
+    report: SensorReport
+    refused: bool = False
+    """Whether AegisNet took none of the records that it has sent of late."""
+
+
+@dataclass(frozen=True, slots=True)
+class UnfinishedRun:
+    """Hours that a rule was not able to examine, or not to tell of in full."""
+
+    rule_id: str
+    window_start: datetime
+    window_end: datetime
+    why: Unfinished
+
+
+@dataclass(frozen=True, slots=True)
+class RulesRecord:
+    ran_at: datetime | None
+    unfinished: UnfinishedRun | None
+    without_case: int = 0
+    """Alerts that should have a case by now and that nobody finds in the queue."""
+
+
+@dataclass(frozen=True, slots=True)
+class SensorHealth:
+    sensors: tuple[tuple[SensorRecord, tuple[SensorProblem, ...]], ...]
+    rules: RulesRecord
+    rules_stopped: bool
+
+
+class SensorStore(Protocol):
+    async def write(self, token_id: UUID, report: SensorReport, now: datetime) -> None:
+        """Keep this report in place of the last one."""
+        ...
+
+    async def sensors(self, *, since: datetime) -> tuple[SensorRecord, ...]:
+        """By name, without those whose token was revoked. ``refused`` speaks of what a sensor
+        has sent since then."""
+        ...
+
+    async def rules(self, *, since: datetime, raised: tuple[datetime, datetime]) -> RulesRecord:
+        """What the rules did not finish since then, and how many of the alerts that were raised
+        between the two moments still have no case."""
+        ...
 
 
 # ---------------------------------------------------------------- audit (FR-10.3, T-2.5)

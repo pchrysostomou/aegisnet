@@ -64,7 +64,7 @@ async def case(wiring: FakeWiring) -> UUID:
     incident = await wiring.incident_store.open_case(
         NewIncident(
             correlation_key=f"src_ip={HOST}",
-            title=f"D-004 on {HOST}",
+            title=f"Beaconing from {HOST}",
             severity=4,
             severity_rationale={"result": 4},
             window_start=T0,
@@ -82,6 +82,7 @@ async def case(wiring: FakeWiring) -> UUID:
         ],
         now=T0 + timedelta(minutes=20),
     )
+    wiring.incident_store.from_datasets.add(incident.id)
     return incident.id
 
 

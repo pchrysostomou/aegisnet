@@ -8,6 +8,7 @@ value objects by the ``from_*`` constructors, so a route never hand-assembles a 
 from __future__ import annotations
 
 import re
+from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
@@ -32,6 +33,7 @@ from aegisnet.domain.enums import (
     IngestStatus,
     RejectReason,
     SampleRole,
+    SensorProblem,
     SourceType,
     TimelineEntryType,
 )
@@ -41,7 +43,10 @@ from aegisnet.domain.incidents import (
     allowed_from,
     is_closed,
 )
+from aegisnet.domain.names import names_in
 from aegisnet.domain.ports import (
+    AddressFacts,
+    AddressName,
     AlertDetail,
     AlertRecord,
     AssetRecord,
@@ -52,15 +57,22 @@ from aegisnet.domain.ports import (
     DetectorRunRecord,
     EventRow,
     EventStats,
+    FirstContact,
     IncidentDetail,
     IncidentRecord,
+    KnownServiceRecord,
     NoteRecord,
     Page,
     RejectRow,
     ResolvedAsset,
     RuleRecord,
+    SensorHealth,
     SensorObservation,
+    SensorRecord,
+    SensorReport,
+    SignatureName,
     TimelineEntryRecord,
+    UnfinishedRun,
     UserRecord,
 )
 from aegisnet.domain.storable import in_utc, storable_text
@@ -480,16 +492,84 @@ class AlertAssetLink(BaseModel):
     role: AlertAssetRole
 
 
+class KnownServiceOut(BaseModel):
+    id: UUID
+    device: str
+    network: str
+    port: int
+    incident_id: UUID
+    """The case that was closed with "do not open a case for this again"."""
+    case_number: str
+    closure_reason: str | None
+    created_at: datetime
+    removed_at: datetime | None
+    last_seen: datetime | None
+    last_alert_id: UUID | None
+
+    @classmethod
+    def from_record(cls, record: KnownServiceRecord) -> KnownServiceOut:
+        return cls(
+            id=record.id,
+            device=record.service.device,
+            network=record.service.network,
+            port=record.service.port,
+            incident_id=record.incident_id,
+            case_number=record.case_number,
+            closure_reason=record.closure_reason,
+            created_at=record.created_at,
+            removed_at=record.removed_at,
+            last_seen=record.last_seen,
+            last_alert_id=record.last_alert_id,
+        )
+
+
+class KnownServicePage(BaseModel):
+    items: list[KnownServiceOut]
+    next_cursor: str | None
+
+    @classmethod
+    def from_page(cls, page: Page[KnownServiceRecord]) -> KnownServicePage:
+        items = [KnownServiceOut.from_record(record) for record in page.items]
+        return cls(items=items, next_cursor=page.next_cursor)
+
+
+class FirstContactOut(BaseModel):
+    at: datetime
+    device_since: datetime
+    """The first record of the device itself. A contact as old as that says little."""
+
+    @classmethod
+    def of(cls, contact: FirstContact | None) -> FirstContactOut | None:
+        return None if contact is None else cls(at=contact.at, device_since=contact.device_since)
+
+
 class AlertDetailOut(AlertOut):
+    incident_id: UUID | None
+    case_number: str | None
     observations: list[SensorObservation]
     events: list[AlertEventLink]
     assets: list[AlertAssetLink]
+    names: list[AddressName]
+    """What the addresses of this alert are called: asked for by the device, or in the inventory."""
+    signatures: list[SignatureName]
+    """What the signatures behind it recognise, in the words of their publisher."""
+    first_contact: FirstContactOut | None
+    """When the device first called the service that this alert is about, as far as is on record."""
+    known_service: KnownServiceOut | None
+    """Why this alert has no case: somebody knows the service that it is about."""
 
     @classmethod
-    def from_detail(cls, detail: AlertDetail) -> AlertDetailOut:
+    def from_detail(cls, detail: AlertDetail, facts: AddressFacts) -> AlertDetailOut:
         base = AlertOut.from_record(detail.alert).model_dump()
+        known, case = detail.known_service, detail.case
         return cls(
             **base,
+            incident_id=None if case is None else case.id,
+            case_number=None if case is None else case.case_number,
+            names=list(facts.names),
+            signatures=list(facts.signatures),
+            first_contact=FirstContactOut.of(next(iter(facts.first_contacts.values()), None)),
+            known_service=None if known is None else KnownServiceOut.from_record(known),
             observations=list(detail.observations),
             events=[AlertEventLink(event_id=e, role=r) for e, r in detail.events],
             assets=[AlertAssetLink(asset_id=a, role=r) for a, r in detail.assets],
@@ -532,6 +612,81 @@ class RuleOut(BaseModel):
             description=record.description,
             mitre_hint=record.mitre_hint,
             updated_at=record.updated_at,
+        )
+
+
+_COUNT: Final[Any] = Field(ge=0, le=2**63 - 1)
+_SMALL_COUNT: Final[Any] = Field(ge=0, le=2**31 - 1)
+
+
+class SensorReportIn(Inbound):
+    """What a sensor counted since its last report, and the signatures that it knows (ADR-050)."""
+
+    seconds: int = Field(ge=1, le=2**31 - 1)
+    packets: int = _COUNT
+    lost: int = _COUNT
+    signatures: int = _SMALL_COUNT
+    signatures_failed: int = _SMALL_COUNT
+
+    def to_report(self) -> SensorReport:
+        return SensorReport(**self.model_dump())
+
+
+class SensorReportOut(BaseModel):
+    received_at: datetime
+    seconds: int
+    packets: int
+    lost: int
+    signatures: int
+    signatures_failed: int
+
+
+class SensorOut(BaseModel):
+    id: UUID
+    name: str
+    heard_at: datetime
+    """The last time that this sensor sent anything, records or a report."""
+    token_expires_at: datetime
+    report: SensorReportOut
+    problems: list[SensorProblem]
+    """What is wrong with it, the worst first."""
+
+    @classmethod
+    def of(cls, sensor: SensorRecord, problems: tuple[SensorProblem, ...]) -> SensorOut:
+        return cls(
+            id=sensor.id,
+            name=sensor.name,
+            heard_at=sensor.heard_at,
+            token_expires_at=sensor.expires_at,
+            report=SensorReportOut(received_at=sensor.reported_at, **asdict(sensor.report)),
+            problems=list(problems),
+        )
+
+
+class RulesOut(BaseModel):
+    ran_at: datetime | None
+    """When a rule last did its work."""
+    stopped: bool
+    unfinished: UnfinishedRun | None
+    """The newest hours of the last day that a rule was not able to examine or to tell in full."""
+    without_case: int
+    """Alerts of the last week that have waited for their case for more than an hour."""
+
+
+class SensorHealthOut(BaseModel):
+    sensors: list[SensorOut]
+    rules: RulesOut
+
+    @classmethod
+    def from_health(cls, health: SensorHealth) -> SensorHealthOut:
+        return cls(
+            sensors=[SensorOut.of(sensor, problems) for sensor, problems in health.sensors],
+            rules=RulesOut(
+                ran_at=health.rules.ran_at,
+                stopped=health.rules_stopped,
+                unfinished=health.rules.unfinished,
+                without_case=health.rules.without_case,
+            ),
         )
 
 
@@ -699,22 +854,61 @@ class TimelinePage(BaseModel):
         )
 
 
+class CaseServiceOut(BaseModel):
+    device: str
+    network: str
+    port: int
+    known_since: datetime | None
+    first_contact: FirstContactOut | None
+    names: list[str]
+    """What the addresses of this network are called."""
+
+
 class IncidentDetailOut(IncidentOut):
+    services: list[CaseServiceOut]
+    """The regular connections that this case is about. Closing it as benign can make them known."""
+    names: list[AddressName]
+    """What the addresses in its alerts are called."""
+    signatures: list[SignatureName]
+    """What the signatures behind its alerts recognise, in the words of their publisher."""
     alerts: list[AlertOut]
     timeline: list[TimelineEntryOut]
     timeline_truncated: bool
+    revision: int
+    """Grows when an alert joins the case or another signature matches. A closure that hands it
+    back judges what this answer shows, and is refused when the case holds more by then."""
     allowed_transitions: list[IncidentStatus]
     """Where this case may go next, read from the same table the server enforces. It crosses
     the wire so a client never has to keep its own copy of the workflow and drift from it."""
+    brief_offer: BriefSource | None
+    """Where a brief about this case would come from if somebody asked now; null when nobody can
+    be asked, and then an ask is refused."""
 
     @classmethod
-    def from_detail(cls, detail: IncidentDetail) -> IncidentDetailOut:
+    def from_detail(
+        cls, detail: IncidentDetail, facts: AddressFacts, *, brief_offer: BriefSource | None
+    ) -> IncidentDetailOut:
         base = IncidentOut.from_record(detail.incident).model_dump()
         return cls(
             **base,
+            services=[
+                CaseServiceOut(
+                    device=found.service.device,
+                    network=found.service.network,
+                    port=found.service.port,
+                    known_since=found.known_since,
+                    first_contact=FirstContactOut.of(facts.first_contacts.get(found.service)),
+                    names=list(names_in(found.service.network, facts.names)),
+                )
+                for found in detail.services
+            ],
+            names=list(facts.names),
+            signatures=list(facts.signatures),
+            brief_offer=brief_offer,
             alerts=[AlertOut.from_record(a) for a in detail.alerts],
             timeline=[TimelineEntryOut.from_record(e) for e in detail.timeline],
             timeline_truncated=detail.timeline_truncated,
+            revision=detail.revision,
             allowed_transitions=sorted(allowed_from(detail.incident.status)),
         )
 
@@ -837,6 +1031,10 @@ class BriefOut(BaseModel):
 class StatusChangeRequest(Inbound):
     status: IncidentStatus
     closure_reason: str | None = Field(default=None, max_length=MAX_CLOSURE_REASON_CHARS)
+    remember_services: bool = False
+    """Open no case again for the regular connections that this one is about (ADR-048)."""
+    revision: int | None = Field(default=None, ge=0)
+    """The ``revision`` of the case that was looked at. Only a closure asks for it."""
 
     @model_validator(mode="after")
     def reason_belongs_to_a_closure(self) -> StatusChangeRequest:
@@ -844,6 +1042,16 @@ class StatusChangeRequest(Inbound):
         # that is still open, where it reads as a decision nobody made.
         if self.closure_reason is not None and not is_closed(self.status):
             raise ValueError("closure_reason is only for a closing status")
+        return self
+
+    @model_validator(mode="after")
+    def only_what_is_benign_is_known(self) -> StatusChangeRequest:
+        # "It was a false alarm" is about the rule, and "it was real" is about an attack. Only
+        # "it is what it should be" says something about the service.
+        if self.remember_services and self.status is not IncidentStatus.closed_benign:
+            raise ValueError("remember_services is only for closed_benign")
+        if self.remember_services and self.revision is None:
+            raise ValueError("remember_services needs the revision of the case that was looked at")
         return self
 
 
@@ -923,6 +1131,8 @@ __all__ = [
     "RejectPage",
     "ResolveOut",
     "RuleOut",
+    "SensorHealthOut",
+    "SensorReportIn",
     "SourceType",
     "StatsOut",
     "StatusChangeRequest",

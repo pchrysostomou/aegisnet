@@ -1,4 +1,5 @@
-# Signatures for D-002, the rule about bursts of failed logins (docs/live-sensor.md).
+# AegisNet's own signatures (docs/live-sensor.md): for D-002, the rule about bursts of failed
+# logins, and at the end one to try D-006 with.
 #
 # Suricata comes without signatures. These raise one alert for each login that failed, wherever
 # that can be read off the wire. They only report: every action is `alert`, and none blocks.
@@ -26,3 +27,9 @@ alert tcp any 23 -> any any (msg:"AEGISNET failed password, Telnet"; flow:establ
 # SSH does not show whether a password was right. Each session is counted, because a program that
 # guesses passwords opens many. Remove this line if yours are opened by scripts all day.
 alert ssh any any -> any any (msg:"AEGISNET password guess or login, SSH"; flow:established,to_server; flowbits:isnotset,aegisnet.ssh; ssh.proto; content:"2"; startswith; flowbits:set,aegisnet.ssh; classtype:misc-activity; sid:9200006; rev:1;)
+
+# A trial that harms nobody. No machine has this name, because nobody can register one that ends in
+# `.test`. Looking it up opens a case of D-006, which shows that everything between the network and
+# the queue works. It asks for $HOME_NET because nearly every signature about malware does: they
+# would be as silent as this one about a computer whose address is missing there.
+alert dns $HOME_NET any -> any any (msg:"AEGISNET trial of D-006, not malware"; dns.query; content:"known-malware.aegisnet.test"; nocase; classtype:trojan-activity; sid:9200008; rev:1;)

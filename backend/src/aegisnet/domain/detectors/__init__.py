@@ -11,6 +11,7 @@ from aegisnet.domain.detectors.auth_burst import AuthBurstDetector, AuthBurstPar
 from aegisnet.domain.detectors.baselines import Summary, summarize
 from aegisnet.domain.detectors.beaconing import BeaconingDetector, BeaconingParams
 from aegisnet.domain.detectors.dns_anomaly import DnsAnomalyDetector, DnsAnomalyParams
+from aegisnet.domain.detectors.known_malware import KnownMalwareDetector, KnownMalwareParams
 from aegisnet.domain.detectors.model import (
     MAX_EVIDENCE_CHARS,
     MAX_EVIDENCE_ITEMS,
@@ -18,6 +19,7 @@ from aegisnet.domain.detectors.model import (
     MAX_SAMPLES,
     MAX_WINDOW,
     MAX_WINDOW_EVENTS,
+    RULE_DISABLED,
     Baseline,
     DetectionError,
     DetectionResult,
@@ -51,6 +53,7 @@ __all__ = [
     "MAX_SAMPLES",
     "MAX_WINDOW",
     "MAX_WINDOW_EVENTS",
+    "RULE_DISABLED",
     "AuthBurstDetector",
     "AuthBurstParams",
     "Baseline",
@@ -65,6 +68,8 @@ __all__ = [
     "EntityType",
     "EventSample",
     "EventWindow",
+    "KnownMalwareDetector",
+    "KnownMalwareParams",
     "PortScanDetector",
     "PortScanParams",
     "RuleSpec",

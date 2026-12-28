@@ -2,7 +2,9 @@
 
 - Status: accepted; amended by
   [ADR-039](ADR-039-real-command-and-control-does-not-keep-perfect-time.md) (a growing case is
-  described from all of its alerts, and correlation runs after every sweep)
+  described from all of its alerts, and correlation runs after every sweep) and
+  [ADR-051](ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md) (what is too much
+  for one run waits for the next)
 - Date: 2026-09-06
 - Milestone: 3 (Chunk 15)
 
@@ -43,6 +45,12 @@ incident stays something a person can read in one sitting; the next alert opens 
 
 Both are constants with reasons written beside them rather than settings, because a knob here
 changes what "an incident" means, and that should be a decision somebody makes in a diff.
+
+*Corrected on 2026-12-28.* An hour after the last thing in a case is also "no more than an hour after", when
+the alert is from last week. So older days that somebody sent by hand went into the open case of today, whatever their
+age, and the case did not say so. An alert has to lie within an hour of the case now, before it or after it, and older
+days get cases of their own. A case also begins with its earliest alert now, even when that one is found later: a
+signature speaks at once, and a scan is known when its connections are over.
 
 ### Severity is derived, and escalation needs three rules
 

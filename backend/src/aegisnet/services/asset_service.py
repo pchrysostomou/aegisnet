@@ -8,7 +8,7 @@ Mutations are audited by the routes, which are where the authenticated actor is 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
@@ -74,6 +74,11 @@ class AssetService:
     async def resolve(self, address: IPAddress) -> ResolvedAsset | None:
         """Most specific CIDR wins; ``None`` means an unknown endpoint, never an error."""
         return await self._store.resolve(address)
+
+    async def resolve_many(
+        self, addresses: Collection[IPAddress]
+    ) -> Mapping[IPAddress, ResolvedAsset]:
+        return await self._store.resolve_many(addresses)
 
     # ---------------------------------------------------------------- writes
     async def create(self, spec: AssetSpec) -> AssetRecord:

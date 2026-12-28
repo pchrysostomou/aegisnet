@@ -1,15 +1,15 @@
 import { visible } from "@/lib/visible";
 
-const RULE = /(D-\d{3},?)/;
+const WITH_HYPHEN = /(\S*-\S*)/;
 
-/** A case's title, with the number of each rule in one piece. A browser may end a line behind any
- * hyphen, and a line that ends in `D-` names no rule. */
+/** A case's title, with the name of the machine in one piece. A browser may end a line behind any
+ * hyphen, and `ws-` at the end of one names no machine. */
 export function CaseTitle({ title }: Readonly<{ title: string }>) {
   return visible(title)
-    .split(RULE)
+    .split(WITH_HYPHEN)
     .map((part) =>
-      RULE.test(part) ? (
-        <span key={part} className="whole">
+      WITH_HYPHEN.test(part) ? (
+        <span key={part} className="one-piece">
           {part}
         </span>
       ) : (

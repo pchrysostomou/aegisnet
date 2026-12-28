@@ -13,6 +13,7 @@ from typing import Final, get_args
 
 from aegisnet.domain.detectors.beaconing import Pattern
 from aegisnet.domain.detectors.dns_anomaly import Signal
+from aegisnet.domain.detectors.known_malware import Opener, Threat
 
 # Every name Suricata gives a protocol it recognised: `src/app-layer.c` in its 7.0 and 8.0
 # branches, and the older `ikev2`. The rules read Suricata's records only. A protocol missing
@@ -30,6 +31,8 @@ VOCABULARIES: Final[Mapping[str, frozenset[str]]] = {
     "app_proto": APP_PROTOCOLS,
     # The rules' own words, read from the types the rules are checked against: a word added to
     # a rule is known here without anybody copying it.
+    "opened_by": frozenset(get_args(Opener)),
     "pattern": frozenset(get_args(Pattern)),
     "signals": frozenset(get_args(Signal)),
+    "threat": frozenset(get_args(Threat)),
 }

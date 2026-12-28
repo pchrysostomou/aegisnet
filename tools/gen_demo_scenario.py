@@ -379,9 +379,9 @@ def build() -> tuple[list[dict], dict]:
                 "window": span(ATTACK_HOUR),
                 "expected_rules": ["D-001", "D-002", "D-004", "D-005"],
                 "narrative": (
-                    "One host scans a neighbour, fails to authenticate twelve times in ninety "
-                    "seconds, beacons to an external address every minute, and uploads 400 MiB "
-                    "- all inside one hour."
+                    "One host scans forty ports of one address, fails to authenticate twelve "
+                    "times in ninety seconds, beacons to an external address every minute, and "
+                    "uploads 400 MiB - all inside one hour."
                 ),
             },
             {
@@ -390,7 +390,7 @@ def build() -> tuple[list[dict], dict]:
                 "window": span(ATTACK_HOUR),
                 "expected_rules": ["D-001"],
                 "narrative": (
-                    "A second host scans the same neighbour in the same hour and has nothing "
+                    "A second host scans the same address in the same hour and has nothing "
                     "to do with the first. It must get its own case."
                 ),
             },

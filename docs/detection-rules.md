@@ -425,8 +425,10 @@ from several. The destination with the lowest jitter leads and up to three are l
 
 **One alert a day.** The alert shows the evidence of the hour that held the most connections, and its
 `last_seen` moves forward while the beacon goes on. After an analyst closes its case as a false positive or as
-benign, the relationship stays quiet for the rest of that UTC day; `BEACON_ALLOWED_DESTINATIONS` in
-`.env` settles it for good. After a closure as a true positive, later activity raises a new alert.
+benign, the relationship stays quiet for the rest of that UTC day. Whoever closes it as benign can also make it a
+[known service](adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md): the alert is still stored
+on every later day and opens no case. `BEACON_ALLOWED_DESTINATIONS` in `.env` leaves a network out for every device.
+After a closure as a true positive, later activity raises a new alert.
 
 **Guards and the hard negatives behind them.**
 
@@ -452,7 +454,8 @@ irregular web flows from the same host to forty hosts), `beacon-unanswered-pairs
 - **Rhythm does not say who is on the other end.** A push service or a cloud keep-alive passes the
   same tests as a command-and-control server. On eight days of a network of household devices the
   rule raises 14 to 19 alerts a day as a running system judges them, and 10 to 15 when every hour is
-  judged once and as a whole. All of them are benign. Listing those services is the operator's part.
+  judged once and as a whole. All of them are benign. Saying once for each service that it is expected is the
+  operator's part.
 - **The severity says how clear the rhythm is, not who is at the other end.** Ordinary devices keep time
   very well, so most of those benign alerts are of severity 5, like that of an infected device.
 - **Ten connections in an hour are the least it can judge.** In the five unseen recordings that say which

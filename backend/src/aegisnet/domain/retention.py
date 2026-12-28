@@ -43,6 +43,7 @@ RETAINED_FOREVER: Final = (
     "alerts",
     "alert_events",
     "alert_assets",
+    "known_services",
     "investigation_briefs",
     "brief_citations",
     "assets",

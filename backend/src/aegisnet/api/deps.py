@@ -47,6 +47,7 @@ from aegisnet.services.detection_service import DetectionService
 from aegisnet.services.event_read_service import EventReadService
 from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService
+from aegisnet.services.known_services import KnownServices
 from aegisnet.services.report_service import ReportService
 
 logger = get_logger(__name__)
@@ -87,6 +88,7 @@ class AppServices:
     enqueue_baselines: Callable[[int], Awaitable[str]]
     """Queues ``recompute_baselines(window_days)``; returns a message id."""
     incidents: IncidentService
+    known_services: KnownServices
     briefs: BriefService
     reports: ReportService
 

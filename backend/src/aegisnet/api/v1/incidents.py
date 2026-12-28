@@ -147,6 +147,7 @@ async def change_status(
             incident_id,
             body.status,
             closure_reason=body.closure_reason,
+            remember_services=body.remember_services,
             actor_user_id=_actor(principal),
         )
     except StatusRefusedError as refusal:
@@ -178,6 +179,10 @@ async def change_status(
             # The reason itself stays on the case and in its timeline. The audit log records
             # that one was given and how long it was, so a later truncation would show.
             "closure_reason_chars": len(change.closure_reason or ""),
+            # In full. From here on nobody is told of these, and whoever asks later why they were
+            # not told finds the answer in the one table that nobody can edit.
+            **({"remembered": list(map(str, change.remembered))} if change.remembered else {}),
+            **({"taken_back": list(map(str, change.taken_back))} if change.taken_back else {}),
         },
         principal=principal,
         actor_ip=client_ip(request),

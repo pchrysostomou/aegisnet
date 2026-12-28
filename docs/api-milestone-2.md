@@ -9,7 +9,8 @@ Conventions, the error envelope, sign-in and rate limits are those of
 **`GET /api/v1/alerts`** — `alerts.read` · newest first by `first_seen`, keyset cursor, page size
 ≤ 200. Filters: `severity_min` (1–5), `rule_id` (`D-001`), `entity_type`
 (`asset|src_ip|dest_ip|domain`), `entity_value`, `status` (`open|correlated|suppressed`), `from`,
-`to` (on `first_seen`; `to` must be after `from`).
+`to` (on `first_seen`; `to` must be after `from`). A `suppressed` alert is about a
+[known service](api-milestone-3.md#known-services) and opened no case.
 ```json
 { "items": [ { "id": "…", "rule_id": "D-001", "rule_version": 1, "severity": 4, "confidence": 1.0,
   "severity_rationale": { "formula": "…", "base": 3, "asset_criticality": 5, "asset_criticality_source": "asset",
@@ -31,7 +32,9 @@ an alert is closed, a later sweep that finds more of the same makes `evidence`, 
 - `observations`: each saved sample again, with its columns, and up to five Zeek records that match it
   ([`sensor-evidence.md`](sensor-evidence.md)). A row has `sample_id`, `event_id`, `batch_id`,
   `source_type`, `source_label`, `sensor_uid`, `event_time`, `event_type`, `src_ip`, `dest_ip`,
-  `src_port`, `dest_port`, `proto`, `bytes_toserver` and `dns_query`.
+  `src_port`, `dest_port`, `proto`, `bytes_toserver` and `dns_query`;
+- `known_service`: why a `suppressed` alert opened no case, in the shape of the
+  [list](api-milestone-3.md#known-services), and null for every other alert.
 
 `404 not_found` otherwise.
 

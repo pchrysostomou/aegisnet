@@ -22,6 +22,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.fakes import FakeWiring
+
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
 NULLS = ("a\x00b", "\x00", "x\x00@example.test")
@@ -77,10 +79,11 @@ def _filters(app: FastAPI) -> list[tuple[str, str, dict[str, str], tuple[str, ..
 
 
 def test_no_filter_hands_the_database_what_it_cannot_read(
-    app: FastAPI, client: TestClient, admin_headers: dict[str, str]
+    app: FastAPI, client: TestClient, wiring: FakeWiring, admin_headers: dict[str, str]
 ) -> None:
     asked = set()
     for path, name, needed, values in _filters(app):
+        wiring.limiter.counts.clear()  # as many questions as there are routes, in one minute
         url = path.replace("{incident_id}", str(uuid4())).replace("{batch_id}", str(uuid4()))
         assert "{" not in url, f"{path} takes a parameter this test does not know"
         # A page of something that does not exist is a 404 before anybody reads its cursor.

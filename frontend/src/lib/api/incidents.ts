@@ -96,13 +96,17 @@ export async function listTimeline(
 export async function changeStatus(
   id: string,
   status: IncidentStatus,
-  closureReason: string | null,
+  closing: { reason?: string; rememberServices?: boolean } = {},
 ): Promise<IncidentDetail> {
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/status`, {
     schema: incidentDetail,
     method: "POST",
     accessToken: await requireAccessToken(),
-    body: closureReason ? { status, closure_reason: closureReason } : { status },
+    body: {
+      status,
+      ...(closing.reason ? { closure_reason: closing.reason } : {}),
+      ...(closing.rememberServices ? { remember_services: true } : {}),
+    },
   });
   return data;
 }

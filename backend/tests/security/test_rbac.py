@@ -120,6 +120,8 @@ CASES: list[Case] = [
         {"body": "looked at this"},
         None,
     ),
+    ("GET", "/api/v1/known-services", Permission.incidents_read, None, None),
+    ("DELETE", f"/api/v1/known-services/{ZERO}", Permission.incidents_write, None, None),
     ("GET", f"/api/v1/incidents/{ZERO}/briefs", Permission.briefs_read, None, None),
     ("GET", f"/api/v1/incidents/{ZERO}/briefs/1", Permission.briefs_read, None, None),
     ("POST", f"/api/v1/incidents/{ZERO}/briefs", Permission.briefs_generate, None, None),

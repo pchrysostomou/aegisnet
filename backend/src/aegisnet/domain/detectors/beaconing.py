@@ -186,7 +186,8 @@ def steady_rhythm(times: list[float], params: BeaconingParams) -> Rhythm | None:
     return Rhythm("steady_rate", len(times), average, spread / average, share, 0.5)
 
 
-def _network(address: IPv4Address | IPv6Address) -> str:
+def network_of(address: IPv4Address | IPv6Address) -> str:
+    """The network that a relationship with this address is a relationship with."""
     return str(ip_network((address, NETWORK_PREFIX[address.version]), strict=False))
 
 
@@ -278,7 +279,8 @@ class BeaconingDetector:
             by_destination = per_source.setdefault(str(event.src_ip), {})
             slot = by_destination.get(key)
             if slot is None:
-                slot = by_destination[key] = _Destination(_network(event.dest_ip), event.dest_port)
+                network = network_of(event.dest_ip)
+                slot = by_destination[key] = _Destination(network, event.dest_port)
             slot.events.append(event)
             slot.bytes_out += event.bytes_toserver or 0
         return per_source

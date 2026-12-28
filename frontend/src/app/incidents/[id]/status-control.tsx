@@ -3,9 +3,10 @@
 import { useState } from "react";
 
 import { STATUS_WORDS } from "@/components/badges";
-import { isClosed, type IncidentStatus } from "@/lib/api/schemas";
+import { isClosed, type CaseService, type IncidentStatus } from "@/lib/api/schemas";
 
 import { moveStatus } from "./actions";
+import { RememberServices } from "./remember-services";
 import { useCaseForm } from "./use-case-form";
 
 /** The moves the *server* says are legal, drawn from `allowed_transitions` on the case. The
@@ -14,9 +15,11 @@ import { useCaseForm } from "./use-case-form";
 export function StatusControl({
   id,
   allowed,
+  services,
 }: {
   id: string;
   allowed: readonly IncidentStatus[];
+  services: readonly CaseService[];
 }) {
   const { state, pending, form } = useCaseForm(moveStatus);
   const [target, setTarget] = useState<IncidentStatus | "">("");
@@ -68,6 +71,7 @@ export function StatusControl({
           />
         </div>
       ) : null}
+      {target === "closed_benign" ? <RememberServices services={services} /> : null}
       <button type="submit" disabled={pending || target === ""}>
         {pending ? "Moving…" : "Move"}
       </button>

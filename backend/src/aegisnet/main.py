@@ -40,6 +40,7 @@ from aegisnet.adapters.db.detection_store import (
 from aegisnet.adapters.db.event_read_store import SqlEventReadStore
 from aegisnet.adapters.db.incident_store import SqlIncidentStore
 from aegisnet.adapters.db.ingest_store import SqlIngestStore
+from aegisnet.adapters.db.known_services import SqlKnownServiceStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.adapters.files.spool import Spool
 from aegisnet.adapters.perplexity import PerplexityClient, RedisDailyBudget
@@ -60,6 +61,7 @@ from aegisnet.api.v1 import (
     health,
     incidents,
     ingest,
+    known_services,
     meta,
     reports,
 )
@@ -75,6 +77,7 @@ from aegisnet.services.detection_service import DetectionService, detectors_from
 from aegisnet.services.event_read_service import EventReadService
 from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
+from aegisnet.services.known_services import KnownServices
 from aegisnet.services.report_service import ReportService
 from aegisnet.version import APP_VERSION
 
@@ -150,6 +153,7 @@ def build_services(settings: Settings, engine: AsyncEngine, cache: Redis) -> App
         baselines=BaselineService(asset_store, events_store, baseline_store),
         enqueue_baselines=enqueue_baselines,
         incidents=IncidentService(incident_store),
+        known_services=KnownServices(SqlKnownServiceStore(sessions)),
         reports=ReportService(
             incident_store,
             brief_store,
@@ -281,6 +285,7 @@ def create_app(
     app.include_router(alerts.router)
     app.include_router(detections.router)
     app.include_router(incidents.router)
+    app.include_router(known_services.router)
     app.include_router(briefs.router)
     app.include_router(reports.router)
     return app

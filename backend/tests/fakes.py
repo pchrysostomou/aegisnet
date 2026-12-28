@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -48,6 +48,7 @@ from aegisnet.domain.enums import (
     UserRole,
 )
 from aegisnet.domain.incidents import case_number, describe_case, is_closed, severity_rose
+from aegisnet.domain.known_services import now_known, reported_again, service_of, services_of
 from aegisnet.domain.models import NormalizedEvent
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
@@ -67,6 +68,7 @@ from aegisnet.domain.ports import (
     BatchProvenance,
     BatchSummary,
     BriefRecord,
+    CaseService,
     DetectorRunRecord,
     EventQuery,
     EventRow,
@@ -74,6 +76,7 @@ from aegisnet.domain.ports import (
     IncidentDetail,
     IncidentFilter,
     IncidentRecord,
+    KnownServiceRecord,
     NetworkView,
     NewAlert,
     NewBrief,
@@ -87,7 +90,9 @@ from aegisnet.domain.ports import (
     RejectRow,
     ResolvedAsset,
     RuleRecord,
+    Service,
     ServiceTokenRecord,
+    StatusMoved,
     TimelineEntryRecord,
     UserRecord,
 )
@@ -101,6 +106,7 @@ from aegisnet.services.detection_service import DetectionService
 from aegisnet.services.event_read_service import EventReadService
 from aegisnet.services.incident_service import IncidentService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
+from aegisnet.services.known_services import KnownServices
 from aegisnet.services.report_service import ReportService
 
 
@@ -843,6 +849,7 @@ class FakeIncidentStore:
         self._alert_store = alert_store
         """Where the linked alerts come from on a detail; ``None`` means the detail carries
         their ids only, which is all the correlation tests ever look at."""
+        self.known = FakeKnownServiceStore() if alert_store is None else alert_store.known
 
     @asynccontextmanager
     async def exclusive(self) -> AsyncIterator[None]:
@@ -972,7 +979,8 @@ class FakeIncidentStore:
         closure_reason: str | None,
         entry: NewTimelineEntry,
         now: datetime,
-    ) -> IncidentRecord | None:
+        remember_services: bool = False,
+    ) -> StatusMoved | None:
         current = self.rows.get(incident_id)
         # The compare half of the compare-and-set: a caller working from a stale read loses.
         if current is None or current.status is not expected:
@@ -987,7 +995,27 @@ class FakeIncidentStore:
         )
         self.rows[incident_id] = updated
         self._append_one(incident_id, entry, now)
-        return updated
+        by = entry.actor_user_id
+        remembered: tuple[Service, ...] = ()
+        taken_back: tuple[Service, ...] = ()
+        if remember_services:
+            remembered = self.known.remember(updated, self._services(incident_id), by, now)
+        elif not closing:
+            taken_back = self.known.take_back(incident_id, by, now)
+        for services, tell in ((remembered, now_known), (taken_back, reported_again)):
+            if services:
+                line = NewTimelineEntry(
+                    occurred_at=now + timedelta.resolution,
+                    entry_type=TimelineEntryType.observation,
+                    summary=tell(len(services)),
+                    actor_user_id=by,
+                )
+                self._append_one(incident_id, line, now)
+        return StatusMoved(updated, remembered=remembered, taken_back=taken_back)
+
+    def _services(self, incident_id: UUID) -> tuple[Service, ...]:
+        members = self._members(incident_id)
+        return services_of((a.rule_id, a.entity_value, a.evidence) for a in members)
 
     async def add_note(
         self,
@@ -1096,7 +1124,9 @@ class FakeIncidentStore:
         alerts = tuple(a for a, incident in self.alerts.items() if incident == row.id)
         records = self._members(row.id)
         ordered = self._ordered_timeline(row.id)
+        known = {service: self.known.active(service) for service in self._services(row.id)}
         return IncidentDetail(
+            services=tuple(CaseService(s, k and k.created_at) for s, k in known.items()),
             incident=row,
             alert_ids=alerts,
             timeline=tuple(ordered[-timeline_limit:]),
@@ -1209,8 +1239,68 @@ class FakeBriefStore:
         return found[0] if found else None
 
 
+class FakeKnownServiceStore:
+    """What the partial index of the real table promises holds here as well: a service is known
+    once at a time."""
+
+    def __init__(self) -> None:
+        self.rows: dict[UUID, KnownServiceRecord] = {}
+
+    def active(self, service: Service | None) -> KnownServiceRecord | None:
+        found = (r for r in self.rows.values() if r.service == service and r.removed_at is None)
+        return next(found, None)
+
+    def remember(
+        self, case: IncidentRecord, services: Iterable[Service], by: UUID | None, now: datetime
+    ) -> tuple[Service, ...]:
+        added = tuple(service for service in services if self.active(service) is None)
+        for service in added:
+            record = KnownServiceRecord(
+                id=uuid4(),
+                service=service,
+                incident_id=case.id,
+                case_number=case.case_number,
+                closure_reason=case.closure_reason,
+                created_by=by,
+                created_at=now,
+                removed_by=None,
+                removed_at=None,
+                last_seen=None,
+                last_alert_id=None,
+            )
+            self.rows[record.id] = record
+        return added
+
+    def take_back(self, case_id: UUID, by: UUID | None, now: datetime) -> tuple[Service, ...]:
+        mine = [r for r in self.rows.values() if r.incident_id == case_id and r.removed_at is None]
+        for record in mine:
+            self.rows[record.id] = replace(record, removed_by=by, removed_at=now)
+        return tuple(record.service for record in mine)
+
+    async def list(self, *, limit: int, cursor: str | None) -> Page[KnownServiceRecord]:
+        rows = [record for record in self.rows.values() if record.removed_at is None]
+        rows.sort(key=lambda r: (r.created_at, r.id.int), reverse=True)
+        if cursor is not None:
+            moment, last_id = decode_time_id(cursor)
+            rows = [r for r in rows if (r.created_at, r.id.int) < (moment, last_id.int)]
+        more, rows = len(rows) > limit, rows[:limit]
+        return Page(tuple(rows), encode_time_id(rows[-1].created_at, rows[-1].id) if more else None)
+
+    async def forget(
+        self, service_id: UUID, *, by: UUID | None, now: datetime
+    ) -> KnownServiceRecord | None:
+        record = self.rows.get(service_id)
+        if record is None or record.removed_at is not None:
+            return None
+        self.rows[service_id] = replace(record, removed_by=by, removed_at=now)
+        return self.rows[service_id]
+
+
 class FakeAlertStore:
     def __init__(self) -> None:
+        self.known = FakeKnownServiceStore()
+        self.quiet: dict[UUID, UUID] = {}
+        """alert id -> the known service that it was kept quiet for"""
         self.rows: dict[UUID, AlertRecord] = {}
         self.links: dict[
             UUID,
@@ -1237,6 +1327,7 @@ class FakeAlertStore:
                     )
                 self.rows[stored.id] = stored
                 continue
+            known = self.known.active(service_of(alert.rule_id, alert.entity_value, alert.evidence))
             record = AlertRecord(
                 id=uuid4(),
                 rule_id=alert.rule_id,
@@ -1251,10 +1342,12 @@ class FakeAlertStore:
                 last_seen=alert.last_seen,
                 evidence=dict(alert.evidence),
                 event_count=alert.event_count,
-                status=AlertStatus.open,
+                status=AlertStatus.open if known is None else AlertStatus.suppressed,
                 created_at=now,
             )
             self.rows[record.id] = record
+            if known is not None:
+                self.quiet[record.id] = known.id
             self.links[record.id] = (alert.samples, alert.assets)
             existing[alert.dedup_key] = record.id
             created += 1
@@ -1295,7 +1388,8 @@ class FakeAlertStore:
         # for it rather than raising — a test that puts a row in `rows` directly should get the
         # same answer here.
         events, assets = self.links.get(alert_id, ((), ()))
-        return AlertDetail(alert=record, events=events, assets=assets)
+        known = self.known.rows[self.quiet[alert_id]] if alert_id in self.quiet else None
+        return AlertDetail(alert=record, events=events, assets=assets, known_service=known)
 
 
 class FakeBaselineStore:
@@ -1387,6 +1481,7 @@ class FakeWiring:
         )
         self.incident_store = FakeIncidentStore(self.alert_store)
         self.incidents = IncidentService(self.incident_store, clock=self.clock)
+        self.known_services = KnownServices(self.alert_store.known, clock=self.clock)
         self.brief_store = FakeBriefStore()
         self.reports = ReportService(
             self.incident_store,
@@ -1454,6 +1549,7 @@ class FakeWiring:
             baselines=self.baselines,
             enqueue_baselines=enqueue_baselines,
             incidents=self.incidents,
+            known_services=self.known_services,
             briefs=self.briefs,
             reports=self.reports,
         )

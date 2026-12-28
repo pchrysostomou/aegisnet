@@ -130,7 +130,7 @@ aegisnet/
 │   │   ├── adapters/
 │   │   │   ├── db/                    engine, session, models, the SQL stores, sensor_evidence.py
 │   │   │   │                          (the records that match an alert's samples), and
-│   │   │   │                          migrations/ (Alembic in-package, ADR-012; head 0008)
+│   │   │   │                          migrations/ (Alembic in-package, ADR-012; head 0009)
 │   │   │   ├── queue/                 broker factory, queue and actor names, the enqueuers
 │   │   │   │                          (the actors themselves live in workers/: ADR-014)
 │   │   │   ├── cache/                 redis_client.py, rate_limiter.py (the limiter, and the used

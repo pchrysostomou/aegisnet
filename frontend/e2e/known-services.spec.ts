@@ -1,0 +1,39 @@
+import { expect, test } from "./fixtures";
+
+/**
+ * "This is my doorbell. Do not open a case for it again", and taking it back (ADR-048).
+ *
+ * The case ends as it began, because the other tests and the next run read it too.
+ */
+test("a case closed as expected is remembered until somebody undoes it", async ({ page }) => {
+  await page.goto("/incidents");
+  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
+  await row.getByRole("link", { name: /AEG-/ }).click();
+  const number = (await page.locator(".case-ref").innerText()).trim();
+
+  const form = page.getByRole("form", { name: "Move this case" });
+  const box = form.getByRole("checkbox", { name: /open no case for this again/ });
+  await form.getByLabel("New status").selectOption("closed_false_positive");
+  await expect(box).toHaveCount(0);
+  await form.getByLabel("New status").selectOption("closed_benign");
+  await expect(box).not.toBeChecked();
+  const service = (await form.locator("#remember-what li").innerText()).trim();
+  await box.check();
+  await form.getByLabel(/Why/).fill("the lab's own beacon");
+  await form.getByRole("button", { name: "Move" }).click();
+  await expect(page.locator(".notice").filter({ hasText: service })).toBeVisible();
+
+  await page.getByRole("link", { name: "Known services" }).first().click();
+  await expect(page.getByRole("heading", { level: 2, name: "Known services" })).toBeVisible();
+  const known = page.getByRole("row").filter({ has: page.getByRole("link", { name: number }) });
+  await expect(known).toContainText("the lab's own beacon");
+  await known.getByRole("button", { name: `Report again: ${service}` }).click();
+  await expect(known).toHaveCount(0);
+
+  await page.goBack();
+  await page.reload();
+  await expect(page.getByText(service)).toHaveCount(0);
+  await form.getByLabel("New status").selectOption("investigating");
+  await form.getByRole("button", { name: "Move" }).click();
+  await expect(page.locator(".case-head .badge.status").first()).toHaveText("investigating");
+});

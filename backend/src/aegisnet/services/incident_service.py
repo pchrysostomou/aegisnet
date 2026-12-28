@@ -38,6 +38,7 @@ from aegisnet.domain.ports import (
     NewTimelineEntry,
     NoteRecord,
     Page,
+    Service,
     TimelineEntryRecord,
 )
 from aegisnet.logging import get_logger
@@ -73,6 +74,10 @@ class StatusChange:
     incident: IncidentRecord
     previous: IncidentStatus
     closure_reason: str | None
+    remembered: tuple[Service, ...] = ()
+    """Regular connections that nobody is told of from now on."""
+    taken_back: tuple[Service, ...] = ()
+    """Regular connections that are reported again from now on."""
 
 
 def utc_now() -> datetime:
@@ -99,7 +104,7 @@ class IncidentService:
     async def timeline(
         self, incident_id: UUID, *, limit: int = DEFAULT_LIMIT, cursor: str | None = None
     ) -> Page[TimelineEntryRecord]:
-        await self._require(incident_id)
+        await self._detail(incident_id)
         return await self._incidents.list_timeline(
             incident_id, limit=check_limit(limit), cursor=cursor
         )
@@ -107,7 +112,7 @@ class IncidentService:
     async def notes(
         self, incident_id: UUID, *, limit: int = DEFAULT_LIMIT, cursor: str | None = None
     ) -> Page[NoteRecord]:
-        await self._require(incident_id)
+        await self._detail(incident_id)
         return await self._incidents.list_notes(
             incident_id, limit=check_limit(limit), cursor=cursor
         )
@@ -118,16 +123,18 @@ class IncidentService:
         target: IncidentStatus,
         *,
         closure_reason: str | None = None,
+        remember_services: bool = False,
         actor_user_id: UUID | None = None,
     ) -> StatusChange:
         """Move a case, or refuse and say why.
 
-        The refusal is a ``StatusRefusedError`` in both cases the workflow can produce: a move
-        the table does not allow, and a move whose starting point somebody else changed first.
-        They are told apart by ``reason``, because "you cannot do that" and "you are looking at
-        a stale case" need different things from the analyst.
+        The refusal is a ``StatusRefusedError`` in all three cases: a move the table does not
+        allow, services to remember in a case that is about none, and a move whose starting point
+        somebody else changed first. They are told apart by ``reason``, because "you cannot do
+        that" and "you are looking at a stale case" need different things from the analyst.
         """
-        current = await self._require(incident_id)
+        detail = await self._detail(incident_id)
+        current = detail.incident
         try:
             check_transition(current.status, target)
         except IllegalTransitionError as error:
@@ -138,9 +145,17 @@ class IncidentService:
                 message=str(error),
             ) from error
 
+        if remember_services and not detail.services:
+            raise StatusRefusedError(
+                current=current.status,
+                target=target,
+                reason="nothing_to_remember",
+                message="this case is not about a regular connection, so there is none to know",
+            )
+
         reason = clean_closure_reason(closure_reason)
         now = self._clock()
-        record = await self._incidents.set_status(
+        moved = await self._incidents.set_status(
             incident_id,
             expected=current.status,
             target=target,
@@ -160,8 +175,9 @@ class IncidentService:
                 actor_user_id=actor_user_id,
             ),
             now=now,
+            remember_services=remember_services,
         )
-        if record is None:
+        if moved is None:
             raise StatusRefusedError(
                 current=current.status,
                 target=target,
@@ -171,12 +187,20 @@ class IncidentService:
         logger.info(
             "incident_status_changed",
             extra={
-                "case_number": record.case_number,
+                "case_number": moved.incident.case_number,
                 "from": current.status.value,
                 "to": target.value,
+                "services_remembered": len(moved.remembered),
+                "services_taken_back": len(moved.taken_back),
             },
         )
-        return StatusChange(incident=record, previous=current.status, closure_reason=reason)
+        return StatusChange(
+            incident=moved.incident,
+            previous=current.status,
+            closure_reason=reason,
+            remembered=moved.remembered,
+            taken_back=moved.taken_back,
+        )
 
     async def add_note(
         self, incident_id: UUID, body: str, *, actor_user_id: UUID | None = None
@@ -202,11 +226,11 @@ class IncidentService:
             raise IncidentNotFoundError(str(incident_id))
         return note
 
-    async def _require(self, incident_id: UUID) -> IncidentRecord:
+    async def _detail(self, incident_id: UUID) -> IncidentDetail:
         detail = await self._incidents.get(incident_id, timeline_limit=1)
         if detail is None:
             raise IncidentNotFoundError(str(incident_id))
-        return detail.incident
+        return detail
 
 
 __all__ = [

@@ -64,6 +64,7 @@ from aegisnet.services.detection_service import AlertNotFoundError, SweepError
 from aegisnet.services.event_read_service import EventNotFoundError, EventQueryError
 from aegisnet.services.incident_service import IncidentNotFoundError
 from aegisnet.services.ingest_service import BatchNotFoundError, IngestLimitExceededError
+from aegisnet.services.known_services import KnownServiceNotFoundError
 from aegisnet.services.report_service import ReportIncidentNotFoundError
 from aegisnet.version import schema_revision
 
@@ -407,6 +408,7 @@ def register_error_handlers(app: FastAPI) -> None:
         AlertNotFoundError,
         DatasetNotFoundError,
         IncidentNotFoundError,
+        KnownServiceNotFoundError,
         BriefIncidentNotFoundError,
         BriefNotFoundError,
         ReportIncidentNotFoundError,

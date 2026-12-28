@@ -273,8 +273,8 @@ async def test_a_sweep_and_a_correlation_that_need_the_same_alerts_take_turns(
         await alerts.create_many([found[rule]], NOW)
     seen_again, linking = detection_store._seen_again, []
 
-    async def then_the_correlation_begins(session, key, alert):  # type: ignore[no-untyped-def]
-        told = await seen_again(session, key, alert)
+    async def then_the_correlation_begins(*stored):  # type: ignore[no-untyped-def]
+        told = await seen_again(*stored)
         if not linking:
             linking.append(asyncio.create_task(correlation.correlate(T0, T0 + timedelta(hours=1))))
             await somebody_waits(app_engine)

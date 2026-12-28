@@ -12,6 +12,7 @@ import { ApiError } from "@/lib/api/client";
 import { getIncident, listBriefs, listNotes } from "@/lib/api/incidents";
 import type { TimelineEntry } from "@/lib/api/schemas";
 import { canWrite, currentUserOrNull } from "@/lib/session";
+import { serviceText } from "@/lib/service-text";
 import { signInAgainIfEnded } from "@/lib/session-ended";
 
 import { BriefForm } from "./brief-form";
@@ -63,6 +64,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
   const user = await currentUserOrNull();
   const mayWrite = canWrite(user);
+  const known = incident.services.filter((service) => service.known_since !== null);
 
   return (
     <main>
@@ -132,6 +134,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
           key={incident.status}
           id={incident.id}
           allowed={incident.allowed_transitions}
+          services={incident.services}
         />
       ) : (
         <p className="notice">
@@ -142,6 +145,13 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
       <section aria-labelledby="alerts-heading">
         <h3 id="alerts-heading">Alerts in this case</h3>
         <CaseAlerts alerts={incident.alerts} />
+        {known.length === 0 ? null : (
+          <p className="notice">
+            Known, so later alerts about it open no case:{" "}
+            <span className="mono">{known.map(serviceText).join("; ")}</span>.{" "}
+            <Link href="/known-services">Known services</Link>
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="timeline-heading">

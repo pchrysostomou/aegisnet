@@ -46,7 +46,8 @@ export async function moveStatus(_previous: ActionState, form: FormData): Promis
   }
 
   try {
-    await changeStatus(id, parsed.data, reason || null);
+    const rememberServices = form.has("remember_services");
+    await changeStatus(id, parsed.data, { reason, rememberServices });
   } catch (error) {
     return { error: explain(error, "The case could not be moved."), ok: false };
   }

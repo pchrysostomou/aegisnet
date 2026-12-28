@@ -453,12 +453,45 @@ class SensorObservation:
     dns_query: str | None
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class Service:
+    """What D-004 calls one relationship: a device, the network it calls, and the port."""
+
+    device: str
+    network: str
+    port: int
+
+    def __str__(self) -> str:
+        return f"{self.device} -> {self.network} port {self.port}"
+
+
+@dataclass(frozen=True, slots=True)
+class KnownServiceRecord:
+    """A regular connection that is not reported, and what is known about who decided it."""
+
+    id: UUID
+    service: Service
+    incident_id: UUID
+    case_number: str
+    closure_reason: str | None
+    """What was written when that case was closed: whose service it is, usually."""
+    created_by: UUID | None
+    created_at: datetime
+    removed_by: UUID | None
+    removed_at: datetime | None
+    last_seen: datetime | None
+    """When it was last at work since then; ``None`` if it has not been."""
+    last_alert_id: UUID | None
+
+
 @dataclass(frozen=True, slots=True)
 class AlertDetail:
     alert: AlertRecord
     events: tuple[tuple[UUID, SampleRole], ...]
     assets: tuple[tuple[UUID, AlertAssetRole], ...]
     observations: tuple[SensorObservation, ...] = ()
+    known_service: KnownServiceRecord | None = None
+    """Why nobody was told: this alert is about a service that somebody knows."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -484,7 +517,11 @@ class AlertStore(Protocol):
         included, when that covers more events and is no milder (ADR-044). What an analyst
         decided about its case is respected: after a closure as a false positive or as benign
         the alert stays as it was, and after a closure as a true positive activity seen since
-        then is raised as a new alert."""
+        then is raised as a new alert.
+
+        An alert about a service that somebody knows is stored as ``suppressed``, so that no
+        case is opened for it. Once that is taken back, activity seen since then is raised as a
+        new alert as well (ADR-048)."""
         ...
 
     async def list(self, query: AlertFilter) -> Page[AlertRecord]: ...
@@ -492,6 +529,19 @@ class AlertStore(Protocol):
     async def get(
         self, alert_id: UUID, *, include_observations: bool = False
     ) -> AlertDetail | None: ...
+
+
+class KnownServiceStore(Protocol):
+    async def list(self, *, limit: int, cursor: str | None) -> Page[KnownServiceRecord]:
+        """What is known at the moment, newest first."""
+        ...
+
+    async def forget(
+        self, service_id: UUID, *, by: UUID | None, now: datetime
+    ) -> KnownServiceRecord | None:
+        """Have this service reported again. ``None`` when it is not known, or no longer. The row
+        stays, stamped, because it says who had decided what (ADR-048)."""
+        ...
 
 
 # ---------------------------------------------------------------- incidents (M3, ADR-023)
@@ -585,6 +635,26 @@ class IncidentDetail:
     timeline_truncated: bool = False
     """The timeline here is the newest ``DETAIL_TIMELINE_LIMIT`` entries. When this is true the
     case has more of a story than the detail carries, and the timeline endpoint has the rest."""
+    services: tuple[CaseService, ...] = ()
+    """The regular connections that this case is about, which its closure can make known."""
+
+
+@dataclass(frozen=True, slots=True)
+class CaseService:
+    service: Service
+    known_since: datetime | None
+    """``None`` while it is reported."""
+
+
+@dataclass(frozen=True, slots=True)
+class StatusMoved:
+    """A case after its status changed, and what that did to the services it is about."""
+
+    incident: IncidentRecord
+    remembered: tuple[Service, ...] = ()
+    """Not known before, and known since this closure."""
+    taken_back: tuple[Service, ...] = ()
+    """Known since this case was closed, and reported again now that it is open."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -661,13 +731,17 @@ class IncidentStore(Protocol):
         closure_reason: str | None,
         entry: NewTimelineEntry,
         now: datetime,
-    ) -> IncidentRecord | None:
+        remember_services: bool = False,
+    ) -> StatusMoved | None:
         """Move a case from ``expected`` to ``target`` and write ``entry`` in the same
         transaction, or return ``None`` because the case was no longer in ``expected``.
 
         The expected status is part of the write rather than something the caller checked
         first: two analysts deciding at the same moment is the ordinary case in a shift
         handover, and the one who loses must be told, not silently overwritten (T-2.3).
+
+        ``remember_services`` makes every regular connection of the case known as it closes.
+        A case that is opened again takes back what it had made known (ADR-048).
         """
         ...
 

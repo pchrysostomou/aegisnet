@@ -1,6 +1,6 @@
 # The database
 
-PostgreSQL 16: 23 tables, built by eight Alembic migrations. The head is `0008_account_security`.
+PostgreSQL 16: 24 tables, built by nine Alembic migrations. The head is `0009_known_services`.
 
 | Migration | What it adds |
 |---|---|
@@ -12,6 +12,7 @@ PostgreSQL 16: 23 tables, built by eight Alembic migrations. The head is `0008_a
 | `0006_retention_role` | the grants of the `aegisnet_retention` role |
 | `0007_sensor_evidence` | the Zeek source types, `events.sensor_uid` and the index that finds a connection |
 | `0008_account_security` | two-step sign-in, `mfa_recovery_codes`, `password_resets` and `session_epoch` |
+| `0009_known_services` | `known_services`, and the reason why an alert opened no case |
 
 **Conventions.** Primary keys are `uuid` (`gen_random_uuid()`, built into PostgreSQL), except in the two
 link tables of an alert, the link table of a case, and `audit_log`. Every time is a `timestamptz` in UTC.
@@ -20,7 +21,7 @@ also have `updated_at`. Open-ended values are `jsonb`, whose shape the applicati
 that is looked up carries a check on its length of 32 bytes.
 
 **Reserved labels.** Some enum labels are written by nothing yet: `asset`, `dest_ip` and `domain` in
-`alerts.entity_type`, `suppressed` in `alerts.status`, `destination` in `alert_assets.role`,
+`alerts.entity_type`, `destination` in `alert_assets.role`,
 `distinct_dest_per_hour` and `dns_queries_per_hour` in `asset_baselines.metric`, `analyst` in
 `incident_alerts.added_by`, and `asset_linked` and `report_exported` in `incident_timeline.entry_type`.
 
@@ -54,6 +55,8 @@ erDiagram
     INCIDENTS ||--o{ INCIDENT_ALERTS : holds
     INCIDENTS ||--o{ INCIDENT_TIMELINE : has
     INCIDENTS ||--o{ INCIDENT_NOTES : has
+    INCIDENTS ||--o{ KNOWN_SERVICES : "makes known"
+    KNOWN_SERVICES ||--o{ ALERTS : "keeps quiet"
     INCIDENTS ||--o{ INVESTIGATION_BRIEFS : "is summarised by"
     INVESTIGATION_BRIEFS ||--o{ BRIEF_CITATIONS : cites
     USERS ||--o{ INCIDENT_NOTES : writes
@@ -193,7 +196,7 @@ Index: `(created_at DESC)`.
 | `id` | uuid PK | |
 | `rule_id` | uuid → `detection_rules` ON DELETE RESTRICT | |
 | `rule_version` | int | the version that fired |
-| `dedup_key` | text UNIQUE | the rule, the entity and the time bucket; what keeps a second sweep from raising the same alert again. D-004 adds the destination and uses the UTC day as its bucket. An alert raised after its predecessor's case was closed as a true positive ends in `:after=<case number>` (ADR-039) |
+| `dedup_key` | text UNIQUE | the rule, the entity and the time bucket; what keeps a second sweep from raising the same alert again. D-004 adds the destination and uses the UTC day as its bucket. An alert raised after its predecessor's case was closed as a true positive ends in `:after=<case number>` (ADR-039), and one about a service that is reported again in `:after=<its id>` (ADR-048) |
 | `severity` | smallint 1–5 | |
 | `confidence` | numeric(3,2), 0–1 | |
 | `severity_rationale` | jsonb | the arithmetic: `formula`, `base`, `asset_criticality`, `asset_criticality_source`, `signal_strength`, `raw`, `result` |
@@ -202,7 +205,8 @@ Index: `(created_at DESC)`.
 | `first_seen` / `last_seen` | timestamptz | `last_seen` moves forward while later sweeps find the same key, until the alert's case is closed. While it does, `evidence`, `event_count`, `confidence`, `severity`, its rationale and `rule_version` become those of the sweep that found the most ([ADR-044](adr/ADR-044-an-alert-grows-with-what-it-describes.md)). Apart from `status`, nothing else about a stored alert changes |
 | `evidence` | jsonb | **derived and bounded**: counts, ports, intervals, thresholds. The ids of the events are in `alert_events` |
 | `event_count` | int ≥ 1 | every event that counted, which may be more than the saved samples |
-| `status` | enum(`open`,`correlated`,`suppressed`) | `correlated` once a case holds it |
+| `status` | enum(`open`,`correlated`,`suppressed`) | `correlated` once a case holds it; `suppressed` when it is about a known service and opens none |
+| `known_service_id` | uuid NULL → `known_services` | set exactly while the status is `suppressed`, which a check enforces |
 | `created_at` | timestamptz | |
 
 Indexes: `(first_seen DESC, id DESC)`, `(severity DESC, first_seen DESC)`,
@@ -268,6 +272,16 @@ ordered by `(occurred_at, id)`, which is what the keyset cursor carries.
 
 Notes are never edited. This is the **only** place where the text of a note is stored: the timeline and the
 audit trail say that a note exists and how long it is (ADR-024).
+
+### `known_services`
+A regular connection that somebody expects, from the case that was closed with it
+([ADR-048](adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)).
+
+`id`, `device` inet, `network` cidr, `port` int, `incident_id` → `incidents`, `created_by` uuid NULL → `users`,
+`created_at`, `removed_by` uuid NULL → `users`, `removed_at` timestamptz NULL.
+
+A service that is reported again keeps its row, with `removed_at`. `(device, network, port)` is UNIQUE over the rows
+without one: a service is known once, whoever says it.
 
 ### `investigation_briefs`
 **Append-only**: the application holds `SELECT` and `INSERT` and nothing else, the same grant `audit_log`

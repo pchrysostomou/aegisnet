@@ -5,7 +5,8 @@ re-sweep over the same window hands the store keys it already holds, and
 ``ON CONFLICT DO NOTHING`` keeps the original rows and their links. What may change about them is
 ``last_seen``, because D-004 tells a relationship once a day and the alert has to say that the
 beacon is still going (ADR-039), and what was measured, because a sweep that runs every minute
-meets a scan at its first twenty ports and not at its last thousand (ADR-044).
+meets a scan at its first twenty ports and not at its last thousand (ADR-044). An alert about a
+service that somebody knows is stored like any other, and nobody is told of it (ADR-048).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from aegisnet.adapters.db.known_services import known_id, read_known
 from aegisnet.adapters.db.models import (
     Alert,
     AlertAsset,
@@ -30,6 +32,7 @@ from aegisnet.adapters.db.models import (
     DetectorRun,
     Incident,
     IncidentAlert,
+    KnownService,
 )
 from aegisnet.adapters.db.sensor_evidence import read_observations
 from aegisnet.domain.enums import (
@@ -41,6 +44,7 @@ from aegisnet.domain.enums import (
     IncidentStatus,
     SampleRole,
 )
+from aegisnet.domain.known_services import service_of
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
     AlertDetail,
@@ -257,6 +261,8 @@ async def _insert(
     session: AsyncSession, rule_id: UUID, alert: NewAlert, now: datetime
 ) -> UUID | None:
     """The new row's id, or ``None`` when an alert already stored covers this result."""
+    service = service_of(alert.rule_id, alert.entity_value, alert.evidence)
+    known = await known_id(session, service)
     key: str | None = alert.dedup_key
     while key is not None:
         statement = (
@@ -268,7 +274,8 @@ async def _insert(
                 entity_value=alert.entity_value,
                 first_seen=alert.first_seen,
                 last_seen=alert.last_seen,
-                status=AlertStatus.open,
+                status=AlertStatus.open if known is None else AlertStatus.suppressed,
+                known_service_id=known,
                 created_at=now,
                 **_measured(alert),
             )
@@ -278,11 +285,37 @@ async def _insert(
         alert_id = (await session.execute(statement)).scalar_one_or_none()
         if alert_id is not None:
             return alert_id
-        key = await _seen_again(session, key, alert)
+        key = await _seen_again(session, key, alert, known)
     return None
 
 
-async def _seen_again(session: AsyncSession, key: str, alert: NewAlert) -> str | None:
+async def _heard_again(
+    session: AsyncSession, key: str, alert: NewAlert, known: UUID | None
+) -> tuple[bool, str | None]:
+    """Whether the alert under ``key`` was kept quiet for a service that is reported again, and the
+    key that raises it anew if the service has been at work since (ADR-048)."""
+    quiet = (
+        await session.execute(
+            select(KnownService.id, KnownService.removed_at)
+            .join(Alert, Alert.known_service_id == KnownService.id)
+            .where(Alert.dedup_key == key)
+        )
+    ).one_or_none()
+    if quiet is None:
+        return False, None
+    if known is not None:
+        # Known once more, by another case. The alert says which one keeps it quiet now.
+        await session.execute(
+            update(Alert).where(Alert.dedup_key == key).values(known_service_id=known)
+        )
+        return False, None
+    since = quiet.removed_at is not None and quiet.removed_at < alert.last_seen
+    return True, f"{key}:after={quiet.id}" if since else None
+
+
+async def _seen_again(
+    session: AsyncSession, key: str, alert: NewAlert, known: UUID | None
+) -> str | None:
     """An alert under ``key`` is stored already. While its case is open, or it has none yet,
     the activity goes on and the stored alert grows with it. Once an analyst has confirmed the
     threat and closed the case, the same activity after that moment is news: the answer is the
@@ -291,6 +324,9 @@ async def _seen_again(session: AsyncSession, key: str, alert: NewAlert) -> str |
     # A statement reads the case as it was when the statement began. So whoever has the alert is
     # waited for first: another sweep, or an analyst who is closing its case.
     await hold_alerts(session, Alert.dedup_key == key)
+    heard_again, news = await _heard_again(session, key, alert, known)
+    if heard_again:
+        return news
     judged = (
         select(IncidentAlert.alert_id)
         .join(Incident, Incident.id == IncidentAlert.incident_id)
@@ -439,8 +475,11 @@ class SqlAlertStore:
             observations = (
                 await read_observations(session, alert_id) if include_observations else ()
             )
+            quiet_for = row.known_service_id
+            known = None if quiet_for is None else await read_known(session, quiet_for)
         return AlertDetail(
             observations=observations,
+            known_service=known,
             alert=alert_record(row, rule_id),
             events=tuple((event_id, SampleRole(role)) for event_id, role in events),
             assets=tuple((asset_id, AlertAssetRole(role)) for asset_id, role in assets),

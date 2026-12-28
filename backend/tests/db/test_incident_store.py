@@ -328,8 +328,8 @@ async def test_a_status_change_moves_the_case_and_writes_one_line(
         now=NOW,
     )
     assert moved is not None
-    assert moved.status is IncidentStatus.triaging
-    assert moved.closed_at is None and moved.closure_reason is None
+    assert moved.incident.status is IncidentStatus.triaging
+    assert moved.incident.closed_at is None and moved.incident.closure_reason is None
     detail = await store.get(record.id)
     assert detail is not None
     assert [e.entry_type for e in detail.timeline] == [
@@ -379,8 +379,8 @@ async def test_closing_and_reopening_satisfy_the_check_constraint_in_both_direct
         now=NOW,
     )
     assert closed is not None
-    assert closed.closed_at == NOW
-    assert closed.closure_reason == "a known backup job"
+    assert closed.incident.closed_at == NOW
+    assert closed.incident.closure_reason == "a known backup job"
     # ck_incidents_closed_at_matches_status is an equality, so reopening has to clear both or
     # the statement fails outright rather than leaving a case that claims to be closed.
     later = NOW + timedelta(hours=1)
@@ -393,7 +393,7 @@ async def test_closing_and_reopening_satisfy_the_check_constraint_in_both_direct
         now=later,
     )
     assert reopened is not None
-    assert reopened.closed_at is None and reopened.closure_reason is None
+    assert reopened.incident.closed_at is None and reopened.incident.closure_reason is None
 
 
 async def test_a_case_takes_many_status_changes_because_nulls_are_distinct(

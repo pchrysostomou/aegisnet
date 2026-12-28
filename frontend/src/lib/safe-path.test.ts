@@ -12,6 +12,7 @@ describe("safeNext", () => {
   it("keeps a section this app serves", () => {
     expect(safeNext("/incidents")).toBe("/incidents");
     expect(safeNext("/assets")).toBe("/assets");
+    expect(safeNext("/known-services")).toBe("/known-services");
     expect(safeNext("/audit")).toBe("/audit");
     expect(safeNext("/account")).toBe("/account");
   });

@@ -163,8 +163,8 @@ detector logic, so every detector is unit-testable against fixtures. Full specs 
 
 ## 9. Out-of-scope backlog (post-v1)
 
-Zeek JSON ingestion · ML anomaly scoring · MITRE ATT&CK technique mapping · SSO/OIDC · alert suppression &
-tuning workflow · Sigma rule import · multi-node deployment · notification channels · case assignment and SLA
+Zeek JSON ingestion · ML anomaly scoring · MITRE ATT&CK technique mapping · SSO/OIDC · tuning a rule in the
+dashboard · Sigma rule import · multi-node deployment · notification channels · case assignment and SLA
 tracking.
 
 ---

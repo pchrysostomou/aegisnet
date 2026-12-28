@@ -54,6 +54,7 @@ describe("the incident contract", () => {
       timeline_truncated: false,
       allowed_transitions: ["triaging", "investigating"],
       brief_offer: null,
+      services: [{ device: "10.10.0.42", network: "203.0.113.0/24", port: 443, known_since: null }],
     });
     expect(detail.allowed_transitions).toEqual(["triaging", "investigating"]);
     expect(detail.timeline_truncated).toBe(false);

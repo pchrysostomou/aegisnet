@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aegisnet.adapters.db.detection_store import alert_record, hold_alerts
+from aegisnet.adapters.db.known_services import known_since, remember, take_back
 from aegisnet.adapters.db.models import (
     Alert,
     AlertEvent,
@@ -34,6 +35,7 @@ from aegisnet.adapters.db.models import (
     IncidentNote,
     IncidentTimelineEntry,
     IngestBatch,
+    KnownService,
 )
 from aegisnet.domain.correlation import MAX_INCIDENT_SPAN
 from aegisnet.domain.enums import (
@@ -49,10 +51,12 @@ from aegisnet.domain.incidents import (
     is_closed,
     severity_rose,
 )
+from aegisnet.domain.known_services import now_known, reported_again, services_of
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import (
     DETAIL_TIMELINE_LIMIT,
     AlertRecord,
+    CaseService,
     IncidentDetail,
     IncidentFilter,
     IncidentRecord,
@@ -60,6 +64,8 @@ from aegisnet.domain.ports import (
     NewTimelineEntry,
     NoteRecord,
     Page,
+    Service,
+    StatusMoved,
     TimelineEntryRecord,
 )
 
@@ -335,7 +341,8 @@ class SqlIncidentStore:
         closure_reason: str | None,
         entry: NewTimelineEntry,
         now: datetime,
-    ) -> IncidentRecord | None:
+        remember_services: bool = False,
+    ) -> StatusMoved | None:
         closing = is_closed(target)
         async with self._sessions() as session, session.begin():
             if closing:
@@ -361,10 +368,38 @@ class SqlIncidentStore:
             if changed is None:
                 return None
             await self._append_one(session, incident_id, entry, now=now)
+            by = entry.actor_user_id
+            remembered: tuple[Service, ...] = ()
+            taken_back: tuple[Service, ...] = ()
+            if remember_services:
+                services = await self._services(session, incident_id)
+                remembered = await remember(session, incident_id, services, by=by, now=now)
+            elif not closing:
+                mine = KnownService.incident_id == incident_id
+                taken_back = await take_back(session, mine, by=by, now=now)
+            for services, tell in ((remembered, now_known), (taken_back, reported_again)):
+                if services:
+                    line = NewTimelineEntry(
+                        # A moment later than the move itself, so that the timeline tells it after.
+                        occurred_at=now + timedelta.resolution,
+                        entry_type=TimelineEntryType.observation,
+                        summary=tell(len(services)),
+                        actor_user_id=by,
+                    )
+                    await self._append_one(session, incident_id, line, now=now)
             row = (
                 await session.execute(select(Incident).where(Incident.id == incident_id))
             ).scalar_one()
-            return _incident(row)
+            return StatusMoved(_incident(row), remembered=remembered, taken_back=taken_back)
+
+    async def _services(self, session: AsyncSession, incident_id: UUID) -> tuple[Service, ...]:
+        members = await session.execute(
+            select(DetectionRule.rule_id, Alert.entity_value, Alert.evidence)
+            .join(Alert, Alert.rule_id == DetectionRule.id)
+            .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+            .where(IncidentAlert.incident_id == incident_id)
+        )
+        return services_of(member._tuple() for member in members)
 
     async def add_note(
         self,
@@ -549,7 +584,10 @@ class SqlIncidentStore:
         records: tuple[AlertRecord, ...] = tuple(
             alert_record(alert, rule) for alert, rule in alerts
         )
+        services = services_of((a.rule_id, a.entity_value, a.evidence) for a in records)
+        since = await known_since(session, services)
         return IncidentDetail(
+            services=tuple(CaseService(service, since.get(service)) for service in services),
             incident=_incident(row),
             alert_ids=tuple(record.id for record in records),
             timeline=tuple(_entry(entry) for entry in reversed(newest[:timeline_limit])),

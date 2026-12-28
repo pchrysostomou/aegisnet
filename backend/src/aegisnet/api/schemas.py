@@ -54,6 +54,7 @@ from aegisnet.domain.ports import (
     EventStats,
     IncidentDetail,
     IncidentRecord,
+    KnownServiceRecord,
     NoteRecord,
     Page,
     RejectRow,
@@ -480,16 +481,61 @@ class AlertAssetLink(BaseModel):
     role: AlertAssetRole
 
 
+class KnownServiceOut(BaseModel):
+    id: UUID
+    device: str
+    network: str
+    port: int
+    incident_id: UUID
+    """The case that was closed with "do not open a case for this again"."""
+    case_number: str
+    closure_reason: str | None
+    created_at: datetime
+    removed_at: datetime | None
+    last_seen: datetime | None
+    last_alert_id: UUID | None
+
+    @classmethod
+    def from_record(cls, record: KnownServiceRecord) -> KnownServiceOut:
+        return cls(
+            id=record.id,
+            device=record.service.device,
+            network=record.service.network,
+            port=record.service.port,
+            incident_id=record.incident_id,
+            case_number=record.case_number,
+            closure_reason=record.closure_reason,
+            created_at=record.created_at,
+            removed_at=record.removed_at,
+            last_seen=record.last_seen,
+            last_alert_id=record.last_alert_id,
+        )
+
+
+class KnownServicePage(BaseModel):
+    items: list[KnownServiceOut]
+    next_cursor: str | None
+
+    @classmethod
+    def from_page(cls, page: Page[KnownServiceRecord]) -> KnownServicePage:
+        items = [KnownServiceOut.from_record(record) for record in page.items]
+        return cls(items=items, next_cursor=page.next_cursor)
+
+
 class AlertDetailOut(AlertOut):
     observations: list[SensorObservation]
     events: list[AlertEventLink]
     assets: list[AlertAssetLink]
+    known_service: KnownServiceOut | None
+    """Why this alert has no case: somebody knows the service that it is about."""
 
     @classmethod
     def from_detail(cls, detail: AlertDetail) -> AlertDetailOut:
         base = AlertOut.from_record(detail.alert).model_dump()
+        known = detail.known_service
         return cls(
             **base,
+            known_service=None if known is None else KnownServiceOut.from_record(known),
             observations=list(detail.observations),
             events=[AlertEventLink(event_id=e, role=r) for e, r in detail.events],
             assets=[AlertAssetLink(asset_id=a, role=r) for a, r in detail.assets],
@@ -699,7 +745,16 @@ class TimelinePage(BaseModel):
         )
 
 
+class CaseServiceOut(BaseModel):
+    device: str
+    network: str
+    port: int
+    known_since: datetime | None
+
+
 class IncidentDetailOut(IncidentOut):
+    services: list[CaseServiceOut]
+    """The regular connections that this case is about. Closing it as benign can make them known."""
     alerts: list[AlertOut]
     timeline: list[TimelineEntryOut]
     timeline_truncated: bool
@@ -717,6 +772,15 @@ class IncidentDetailOut(IncidentOut):
         base = IncidentOut.from_record(detail.incident).model_dump()
         return cls(
             **base,
+            services=[
+                CaseServiceOut(
+                    device=found.service.device,
+                    network=found.service.network,
+                    port=found.service.port,
+                    known_since=found.known_since,
+                )
+                for found in detail.services
+            ],
             brief_offer=brief_offer,
             alerts=[AlertOut.from_record(a) for a in detail.alerts],
             timeline=[TimelineEntryOut.from_record(e) for e in detail.timeline],
@@ -843,6 +907,8 @@ class BriefOut(BaseModel):
 class StatusChangeRequest(Inbound):
     status: IncidentStatus
     closure_reason: str | None = Field(default=None, max_length=MAX_CLOSURE_REASON_CHARS)
+    remember_services: bool = False
+    """Open no case again for the regular connections that this one is about (ADR-048)."""
 
     @model_validator(mode="after")
     def reason_belongs_to_a_closure(self) -> StatusChangeRequest:
@@ -850,6 +916,14 @@ class StatusChangeRequest(Inbound):
         # that is still open, where it reads as a decision nobody made.
         if self.closure_reason is not None and not is_closed(self.status):
             raise ValueError("closure_reason is only for a closing status")
+        return self
+
+    @model_validator(mode="after")
+    def only_what_is_benign_is_known(self) -> StatusChangeRequest:
+        # "It was a false alarm" is about the rule, and "it was real" is about an attack. Only
+        # "it is what it should be" says something about the service.
+        if self.remember_services and self.status is not IncidentStatus.closed_benign:
+            raise ValueError("remember_services is only for closed_benign")
         return self
 
 

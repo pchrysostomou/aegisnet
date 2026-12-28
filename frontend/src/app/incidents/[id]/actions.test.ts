@@ -31,13 +31,28 @@ describe("moveStatus", () => {
     changeStatus.mockResolvedValue({});
     const state = await moveStatus(idle, form({ id: ID, status: "triaging" }));
     expect(state).toEqual({ error: null, ok: true });
-    expect(changeStatus).toHaveBeenCalledWith(ID, "triaging", null);
+    expect(changeStatus).toHaveBeenCalledWith(ID, "triaging", {
+      reason: "",
+      rememberServices: false,
+    });
   });
 
   it("sends a closure reason only with a closing status", async () => {
     changeStatus.mockResolvedValue({});
     await moveStatus(idle, form({ id: ID, status: "closed_benign", closure_reason: " known " }));
-    expect(changeStatus).toHaveBeenCalledWith(ID, "closed_benign", "known");
+    expect(changeStatus).toHaveBeenCalledWith(ID, "closed_benign", {
+      reason: "known",
+      rememberServices: false,
+    });
+  });
+
+  it("asks for silence only when somebody ticked the box", async () => {
+    changeStatus.mockResolvedValue({});
+    await moveStatus(idle, form({ id: ID, status: "closed_benign", remember_services: "on" }));
+    expect(changeStatus).toHaveBeenCalledWith(ID, "closed_benign", {
+      reason: "",
+      rememberServices: true,
+    });
   });
 
   it("refuses a closure reason on a move that closes nothing, before calling the API", async () => {

@@ -8,6 +8,7 @@ export function SectionNav({ showAudit }: Readonly<{ showAudit: boolean }>) {
   const sections = [
     { href: "/incidents", label: "Incidents" },
     { href: "/assets", label: "Assets" },
+    { href: "/known-services", label: "Known services" },
   ];
   if (showAudit) sections.push({ href: "/audit", label: "Audit" });
 

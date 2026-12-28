@@ -43,8 +43,10 @@ page size ≤ 200. Filters: `status`, `open` (`true` hides closed cases), `sever
 
 **`GET /api/v1/incidents/{id}`** — `incidents.read` · the case, plus `alerts` (the linked
 alerts in full, oldest first, in the shape `GET /alerts` returns), `timeline` (the newest 200
-entries, in the order they happened), `timeline_truncated`, `allowed_transitions`, and `brief_offer`: where
-[a brief](api-milestone-5.md) would come from if somebody asked now, or null.
+entries, in the order they happened), `timeline_truncated`, `allowed_transitions`, `brief_offer`: where
+[a brief](api-milestone-5.md) would come from if somebody asked now, or null, and `services`: the regular
+connections that the case is about, as `{ "device", "network", "port", "known_since" }`, where `known_since` is null
+while they are reported.
 `404 not_found` otherwise. A timeline entry is:
 ```json
 { "id": "…", "occurred_at": "…", "entry_type": "status_change", "summary": "Status changed from new to triaging",
@@ -52,7 +54,8 @@ entries, in the order they happened), `timeline_truncated`, `allowed_transitions
 ```
 `entry_type` is one of `alert_fired`, `observation`, `status_change`, `note_added`,
 `brief_generated`, `report_exported`, `asset_linked`. An `observation` is a remark of the correlation: the case
-was opened beside one that was already closed, or it became more severe because one of its alerts grew.
+was opened beside one that was already closed, it became more severe because one of its alerts grew, or its services
+became known or are reported again.
 
 **`GET /api/v1/incidents/{id}/timeline?limit=&cursor=`** — `incidents.read` · the whole story,
 oldest first, keyset-paginated. This is how a case longer than the detail's 200 entries is read.
@@ -60,7 +63,8 @@ oldest first, keyset-paginated. This is how a case longer than the detail's 200 
 **`POST /api/v1/incidents/{id}/status`** — `incidents.write` · body
 `{ "status": "triaging" }`, or `{ "status": "closed_benign", "closure_reason": "known backup job" }`
 (≤ 500 characters, and only on a closing status — otherwise `422`). Answers `200` with the same
-body as the detail route.
+body as the detail route. `"remember_services": true` makes every service of the case a [known one](#known-services).
+It is only for `closed_benign`, and answers `409` when the case is about none.
 
 Writes an `incident_timeline` entry of type `status_change` carrying `from`, `to` and, when
 closing, the reason; and an audit entry `incident.status_changed`. A move the workflow forbids —
@@ -104,3 +108,24 @@ keyset-paginated, bodies in full.
 - [x] Timeline entries are ordered, typed, and include the status changes made during the test — asserted over HTTP against the real router.
 - [x] Correlation is idempotent and unaffected by the new write path — `tests/db/test_incident_store.py` proves the `ON CONFLICT` still no-ops after `_append_one` was split out.
 - [x] A scripted multi-stage scenario opens three cases, and exactly one of them holds four alerts from four distinct rules — `make demo-scenario` (ADR-025); asserted in `tests/detectors/test_demo_scenario.py`.
+
+### Known services
+
+A regular connection of one device to one network and port that somebody called benign
+([ADR-048](adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)). What D-004 says about it is
+stored as `suppressed` and opens no case. Services become known only with the closure of a case, and opening that
+case again takes them back.
+
+**`GET /api/v1/known-services?limit=&cursor=`** — `incidents.read` · the ones in force, newest first, keyset cursor,
+page size ≤ 200.
+```json
+{ "items": [ { "id": "…", "device": "10.10.0.42", "network": "203.0.113.0/24", "port": 443,
+  "incident_id": "…", "case_number": "AEG-2026-0001", "closure_reason": "the smart plug",
+  "created_at": "…", "removed_at": null, "last_seen": "…", "last_alert_id": "…" } ], "next_cursor": null }
+```
+`last_seen` and `last_alert_id` tell of the latest alert that was kept quiet, and are null before the first one.
+
+**`DELETE /api/v1/known-services/{id}`** — `incidents.write` · the service is reported again from the next sweep on.
+Answers `200` with the row, which now has a `removed_at`: nothing is deleted. `404` when it is not in force. Audit:
+`known_service.removed`. What a closure or a reopening changed is in the audit entry `incident.status_changed`, as
+`remembered` and `taken_back`.

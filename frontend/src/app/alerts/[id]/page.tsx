@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { BeaconEvidence } from "@/components/beacon-evidence";
+import { Timestamp } from "@/components/timestamp";
 import { VolumeEvidence } from "@/components/volume-evidence";
 import { ApiError } from "@/lib/api/client";
 import { getAlert } from "@/lib/api/incidents";
+import { serviceText } from "@/lib/service-text";
 import { signInAgainIfEnded } from "@/lib/session-ended";
 import { visible } from "@/lib/visible";
 
@@ -26,11 +28,26 @@ export default async function AlertPage({ params }: Readonly<{ params: Promise<{
     if (error instanceof ApiError && (error.isNotFound || error.status === 422)) notFound();
     throw error;
   }
+  const known = alert.known_service;
   return (
     <main>
       <p className="crumb"><Link href="/incidents">← Incidents</Link></p>
       <h2>{alert.rule_id} · Alert evidence</h2>
       <p>{visible(alert.entity_value)} · Severity {alert.severity} · {alert.event_count} detector events</p>
+      {known ? (
+        <p className="notice">
+          This alert opened no case, because <span className="mono">{serviceText(known)}</span> is
+          a <Link href="/known-services">known service</Link>:{" "}
+          <Link href={`/incidents/${known.incident_id}`}>{known.case_number}</Link> was closed as
+          benign on <Timestamp value={known.created_at} />
+          {known.closure_reason ? ` (“${visible(known.closure_reason)}”)` : ""}.
+          {known.removed_at ? (
+            <>
+              {" "}It has been reported again since <Timestamp value={known.removed_at} />.
+            </>
+          ) : null}
+        </p>
+      ) : null}
       <VolumeEvidence alert={alert} />
       <BeaconEvidence alert={alert} />
       <h3>Sensor observations</h3>

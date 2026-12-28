@@ -19,7 +19,7 @@ DOMAIN = REPO_ROOT / "backend" / "src" / "aegisnet" / "domain"
 MAY_IMPORT = {
     *("__future__", "collections", "contextlib", "dataclasses", "enum", "functools", "typing"),
     *("base64", "binascii", "hashlib", "hmac", "json", "re", "unicodedata", "urllib.parse"),
-    *("bisect", "datetime", "ipaddress", "itertools", "math", "statistics", "uuid"),
+    *("bisect", "datetime", "ipaddress", "itertools", "math", "statistics", "types", "uuid"),
     *("aegisnet", "pydantic", "secrets"),
 }
 """``secrets`` is the one that is not a function of its input: a new token, code or salt has to

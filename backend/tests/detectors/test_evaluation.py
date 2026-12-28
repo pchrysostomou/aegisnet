@@ -45,7 +45,7 @@ pytestmark = pytest.mark.unit
 CORPUS = REPO_ROOT / "samples" / "synthetic" / "benign-baseline-01.ndjson"
 DOC = REPO_ROOT / "docs" / "evaluation.md"
 BUCKET = datetime(2026, 9, 1, 10, tzinfo=UTC)
-VERSIONS = {"D-001": 2, "D-002": 2, "D-003": 1, "D-004": 2, "D-005": 1}
+VERSIONS = {"D-001": 2, "D-002": 2, "D-003": 1, "D-004": 2, "D-005": 1, "D-006": 1}
 SCANNER = Entity(EntityType.src_ip, "10.10.0.99")
 OTHER = Entity(EntityType.src_ip, "10.10.0.5")
 
@@ -150,7 +150,7 @@ def test_the_committed_cases_all_meet_their_labels_and_the_document_is_current()
     report = run_evaluation(LABELLED, CORPUS)
     assert report.failures == ()
     assert len(report.outcomes) == 49 and report.corpus_events == 2000
-    assert {m.rule_id for m in report.metrics} == {"D-001", "D-002", "D-003", "D-004", "D-005"}
+    assert {m.rule_id for m in report.metrics} == set(VERSIONS)
     assert all(m.precision == m.recall == 1.0 for m in report.metrics)
     document = DOC.read_text(encoding="utf-8")
     block = render(report, corpus_commit=recorded_commit(document))
@@ -234,13 +234,7 @@ def test_the_cli_takes_no_paths_writes_the_block_and_needs_no_settings(
     assert payload["failures"] == [] and payload["corpus"]["events"] == 2000
     assert payload["corpus"]["commit"] == FAKE_COMMIT and payload["corpus"]["seed"] == 20260905
     assert payload["rule_versions"] == VERSIONS
-    assert {m["rule_id"] for m in payload["metrics"]} == {
-        "D-001",
-        "D-002",
-        "D-003",
-        "D-004",
-        "D-005",
-    }
+    assert {m["rule_id"] for m in payload["metrics"]} == set(VERSIONS)
 
 
 def test_the_cli_refuses_to_publish_a_number_it_cannot_place_in_history(

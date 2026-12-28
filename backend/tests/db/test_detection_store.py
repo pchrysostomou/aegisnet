@@ -355,7 +355,7 @@ async def test_the_sweep_runs_end_to_end_on_postgres(sessions, service: Detectio
     assert alert.dedup_key == f"D-001:src_ip=10.10.0.99:{WINDOW_START.isoformat()}"
     detail = await service.get_alert(alert.id)
     assert len(detail.events) == 20 and len(detail.assets) == 1
-    runs = [r for r in await service.list_runs(limit=10) if r.rule_id == "D-001"]
+    runs = [r for r in await service.list_runs(limit=20) if r.rule_id == "D-001"]
     assert [r.alerts_created for r in runs] == [0, 1]
     assert [r.version for r in await service.list_rules()] == [2, 2, 1, 2, 1, 1]
 

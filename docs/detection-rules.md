@@ -111,9 +111,9 @@ An `alert` record is written from the side of the packet that raised it, and its
 side that was. After `to_client` the packet was the server's, so the record's source is the
 server and its destination the client. D-002 asks this one, and then whether the packet turned a login down.
 
-Neither the flags nor the direction are columns, and neither is what the publisher of a signature says of it: how
-bad and how sure it is, which D-006 asks. The sweep reads these five values out of the stored record, so events
-imported by an earlier version answer too
+Neither the flags nor the direction are columns. Nor is what D-006 asks: how bad and how sure the publisher of a
+signature calls it, and with which status a web server answered. The sweep reads these six values out of the stored
+record, so events imported by an earlier version answer too
 ([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
 
 ## What is inside the network (ADR-046)
@@ -591,7 +591,9 @@ out:
 
 - what a machine outside sends to one inside;
 - the answer that it gets, when that only repeats the question. A name server's answer holds the name that was asked
-  for, and a ping comes back with what it carried;
+  for, and a ping comes back with what it carried. The same goes for the answers over SMTP, IMAP, POP3, FTP and SIP,
+  for a web server's redirects and errors (any status from 300 up), and for every answer in which a signature finds
+  what it has found in the question;
 - a DNS question that another machine asks this one in the same window, for the same signature. Such questions are followed
   from a machine that nobody asked, so a circle of them excuses nobody, and a question from outside does not either.
 
@@ -613,7 +615,7 @@ out:
 | Guard | Hard negative that motivates it (fixture) |
 |---|---|
 | Whoever knocks from outside accuses nobody inside | `negative/knocking-from-outside`: a worm on the internet tries a web server fifty times and is recognised each time. Counting every match would accuse the server |
-| An answer that only repeats the question accuses nobody | a ping from outside that carries what a worm's ping carries (`tests/detectors/test_known_malware.py`) |
+| An answer that only repeats the question accuses nobody | a ping from outside that carries what a worm's ping carries, and a redirect that names the page it was asked for (`tests/detectors/test_known_malware.py`) |
 | The publisher of a signature is taken at their word | `negative/harmless-by-their-publishers-own-words`: 180 matches in a class that speaks of trojans, by signatures that their publisher calls informational, minor or of low confidence |
 | Only the classes that speak of malware count | `negative/signatures-about-other-things`: 200 matches about remote support and an installer with extras |
 
@@ -625,6 +627,7 @@ informational alerts and 30 ordinary connections). The last one labels `expected
 **Known limitations (version 1).** The rule knows what the authors of the signatures have seen. Malware that nobody
 has described yet goes past it, and so does most of what HTTPS hides. Without signatures on the sensor it stays
 silent. A wrong signature is a wrong alert, and it is switched off on the sensor, by its number. A name server is
-named when nobody else was seen to ask. A back door that answers in the payload of a ping is not named, because every
-machine answers with what it was sent. Somebody inside the network who forges the address of another machine has that
-one named ([T-1.14](../THREAT_MODEL.md)).
+named when nobody else was seen to ask. A back door that answers in the payload of a ping, in a mail
+server's words or with an HTTP error is not named, because an innocent machine answers with what it was sent. A web page
+that shows what strangers wrote, as a forum's does, can have its server named, and somebody inside the network who
+forges the address of another machine has that one named ([T-1.14](../THREAT_MODEL.md)).

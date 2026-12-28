@@ -21,6 +21,7 @@ Suricata 7 adds the ACK of that packet to what the client sent (ADR-046)."""
 CONGESTION: Final = 0x40 | 0x80
 """ECE and CWR. A first packet may carry them to offer congestion notification."""
 _FLAGS: Final = re.compile(r"[0-9A-Fa-f]{1,2}")
+_STATUS: Final = re.compile(r"[1-9][0-9]{2}")
 EMPTY_FRAME: Final = {4: 64, 6: 78}
 """The most that one packet without content weighs, a VLAN tag and padding included."""
 FIRST_CLIENT_PORT: Final = 32_768
@@ -32,6 +33,13 @@ def parse_tcp_flags(value: object) -> int | None:
     """Suricata writes the union as two hexadecimal digits. Anything else is unknown."""
     if isinstance(value, str) and _FLAGS.fullmatch(value):
         return int(value, 16)
+    return None
+
+
+def parse_http_status(value: object) -> int | None:
+    """What a web server answered, in three digits. Anything else is unknown."""
+    if isinstance(value, str) and _STATUS.fullmatch(value):
+        return int(value)
     return None
 
 

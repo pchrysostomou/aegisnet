@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aegisnet.adapters.db.models import AssetNetwork, Event, IngestBatch
 from aegisnet.domain.assets import IPAddress, IPNetwork
 from aegisnet.domain.detectors.addresses import INTERNAL_NETWORKS
-from aegisnet.domain.detectors.flows import parse_tcp_flags
+from aegisnet.domain.detectors.flows import parse_http_status, parse_tcp_flags
 from aegisnet.domain.enums import EventType, SourceType
 from aegisnet.domain.pagination import decode_time_id, encode_time_id
 from aegisnet.domain.ports import EventQuery, EventReadStore, EventRow, EventStats, Page
@@ -65,11 +65,12 @@ FROM_THE_RECORD = tuple(
         ("direction", EventType.alert, ("direction",)),
         ("said_severity", EventType.alert, ("alert", "metadata", "signature_severity", "0")),
         ("said_confidence", EventType.alert, ("alert", "metadata", "confidence", "0")),
+        ("http_status", EventType.alert, ("http", "status")),
     )
 )
-"""Whether anybody answered a connection, which side's packet raised an alert, and what the
-publisher of a signature says of it are not columns. They are read out of the stored record, so
-events imported before a rule asked for them answer too (ADR-043)."""
+"""Whether anybody answered a connection, which side's packet raised an alert, what the publisher
+of a signature says of it and how a web server answered are not columns. They are read out of the
+stored record, so events imported before a rule asked for them answer too (ADR-043)."""
 
 
 def _address(value: object) -> IPAddress | None:
@@ -115,6 +116,7 @@ def _row(row: Any, payload: dict[str, Any] | None, *, recorded: bool = False) ->
         direction=row.direction if recorded else None,
         publisher_severity=row.said_severity if recorded else None,
         publisher_confidence=row.said_confidence if recorded else None,
+        http_status=parse_http_status(row.http_status) if recorded else None,
     )
 
 
@@ -181,7 +183,7 @@ class SqlEventReadStore(EventReadStore):
         self, start: datetime, end: datetime, *, max_events: int
     ) -> tuple[tuple[EventRow, ...], bool]:
         """The window loader for the detection sweep (``EventWindowStore``): oldest first,
-        nothing of the payload but the five fields named above, and one row past the cap to
+        nothing of the payload but the six fields named above, and one row past the cap to
         learn whether the cap was hit."""
         statement = (
             select(*COLUMNS, *FROM_THE_RECORD)

@@ -87,10 +87,12 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 @pytest.fixture
-def yaml_file(tmp_path: Path) -> Path:
+def yaml_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    assert str(tool.CONFIGURATION) == "/etc/suricata/suricata.yaml"
     path = tmp_path / "suricata.yaml"
     path.write_text(UBUNTU, encoding="utf-8")
     path.chmod(0o640)
+    monkeypatch.setattr(tool, "CONFIGURATION", path)
     return path
 
 
@@ -107,7 +109,7 @@ def test_they_go_beside_the_private_ranges_and_nothing_else_changes(
     machine: Any, yaml_file: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     machine(HOUSE)
-    assert tool.main(["--write", str(yaml_file)]) == 0
+    assert tool.main(["--write"]) == 0
     written = yaml_file.read_text(encoding="utf-8")
     line = f'    HOME_NET: "[{PRIVATE},2001:db8:1:1::/64]"    {tool.REMARK}'
     assert written.splitlines()[3] == line
@@ -123,12 +125,12 @@ def test_they_go_beside_the_private_ranges_and_nothing_else_changes(
 
 def test_another_day_brings_another_prefix(machine: Any, yaml_file: Path) -> None:
     machine(HOUSE)
-    tool.main(["--write", str(yaml_file)])
+    tool.main(["--write"])
     first = yaml_file.stat()
-    tool.main(["--write", str(yaml_file)])
+    tool.main(["--write"])
     assert yaml_file.stat() == first, "a file that says it already is left alone"
     machine([card("192.168.1.20/24", "2001:db8:2:2::20/64")])
-    tool.main(["--write", str(yaml_file)])
+    tool.main(["--write"])
     written = yaml_file.read_text(encoding="utf-8")
     assert "2001:db8:2:2::/64" in written and "2001:db8:1:1::" not in written
     assert written.count(tool.REMARK) == 1
@@ -139,7 +141,7 @@ def test_a_network_stays_while_the_machine_has_no_address_of_its_kind(
 ) -> None:
     """The daily job may run right after a start, when IPv6 is not there yet. The line would lose
     the prefix of the house, and the signatures would say nothing about it until the next day."""
-    write = ["--write", str(yaml_file)]
+    write = ["--write"]
     machine(RENTED)
     tool.main(write)
     before = yaml_file.read_text(encoding="utf-8")
@@ -164,7 +166,7 @@ def test_the_line_that_counts_is_the_last_one(machine: Any, yaml_file: Path) -> 
     for first, last in ((shipped, own), (own, shipped)):
         before = UBUNTU.replace(shipped, f"{first}\n{last}")
         yaml_file.write_text(before, encoding="utf-8")
-        assert tool.main(["--write", str(yaml_file)]) == 0
+        assert tool.main(["--write"]) == 0
         lines = yaml_file.read_text(encoding="utf-8").splitlines()
         assert lines[3] == first and (lines[4] == own) == (last == own)
         assert (tool.REMARK in lines[4]) == (last == shipped)
@@ -174,7 +176,7 @@ def test_a_file_with_the_line_ends_of_windows_keeps_them(machine: Any, yaml_file
     yaml_file.write_bytes(UBUNTU.replace("\n", "\r\n").encode())
     machine(HOUSE)
     for _ in range(2):
-        assert tool.main(["--write", str(yaml_file)]) == 0
+        assert tool.main(["--write"]) == 0
         written = yaml_file.read_bytes()
         assert written.count(b"\r\n") == written.count(b"\n") == UBUNTU.count("\n")
         assert b"2001:db8:1:1::/64" in written and written.count(tool.REMARK.encode()) == 1
@@ -195,7 +197,7 @@ def test_a_line_that_somebody_wrote_stays(
     before = UBUNTU.replace(UBUNTU.splitlines()[3], own)
     yaml_file.write_text(before, encoding="utf-8")
     machine(HOUSE)
-    assert tool.main(["--write", str(yaml_file)]) == 0
+    assert tool.main(["--write"]) == 0
     assert yaml_file.read_text(encoding="utf-8") == before
     said = capsys.readouterr().out
     assert "by hand and stays" in said and "2001:db8:1:1::/64" in said, "so that they can add it"
@@ -207,17 +209,26 @@ def test_what_cannot_be_done_is_said_and_changes_nothing(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    write = ["--write", str(yaml_file)]
+    write = ["--write"]
     machine(HOUSE, code=1)
     assert tool.main(write) == 1 and "not today" in capsys.readouterr().err
     machine(HOUSE)
-    assert tool.main(["--write", str(yaml_file.with_name("nowhere.yaml"))]) == 1
-    assert "nowhere.yaml" in capsys.readouterr().err
+    yaml_file.unlink()
+    assert tool.main(write) == 1 and str(yaml_file) in capsys.readouterr().err
     yaml_file.write_text("vars: {}\n", encoding="utf-8")
     assert tool.main(write) == 1 and "has no line HOME_NET" in capsys.readouterr().err
     monkeypatch.setenv("PATH", str(yaml_file.parent))
     assert tool.main(write) == 1 and "apt install iproute2" in capsys.readouterr().err
     assert yaml_file.read_text(encoding="utf-8") == "vars: {}\n"
+
+
+def test_nobody_can_hand_it_another_file(yaml_file: Path, tmp_path: Path) -> None:
+    """It runs as root. The one file that it writes to is not a matter of who calls it."""
+    other = tmp_path / "other.yaml"
+    other.write_text(UBUNTU, encoding="utf-8")
+    with pytest.raises(SystemExit):
+        tool.main(["--write", str(other)])
+    assert other.read_text(encoding="utf-8") == yaml_file.read_text(encoding="utf-8") == UBUNTU
 
 
 def test_the_public_ones_are_what_aegisnet_wants_to_be_told(

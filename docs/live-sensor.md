@@ -33,7 +33,7 @@ sudo apt update && sudo apt install suricata
 ip -br link                              # the name of the card to listen on, for example eth0
 sudo nano /etc/suricata/suricata.yaml    # put that name in the first "interface:" under "af-packet:"
 sudo install -m 755 tools/home_networks.py /usr/local/bin/aegisnet-home-networks
-sudo aegisnet-home-networks --write /etc/suricata/suricata.yaml    # which addresses are yours, IPv6 included
+sudo aegisnet-home-networks --write      # writes into the same file which addresses are yours, IPv6 included
 sudo sed -i 's/copytruncate/daily\n\tcreate/' /etc/logrotate.d/suricata    # begin a new file every day
 sudo cp infra/sensor/aegisnet.rules infra/sensor/*.conf infra/sensor/update.yaml /etc/suricata/
 sudo suricata-update                     # fetches the signatures, which takes a minute

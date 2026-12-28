@@ -180,7 +180,7 @@ def test_the_sensor_learns_every_day_which_addresses_are_the_network_s_own() -> 
     IPv4 ranges only. The daily job must read it again even when no signature is new, and its own
     failure must not cost the signatures of the day."""
     [installed] = re.findall(r"^sudo install -m 755 tools/home_networks.py (\S+)$", guide(), re.M)
-    [written] = re.findall(r"^sudo aegisnet-home-networks (--write \S+)", guide(), re.M)
+    [written] = re.findall(r"^sudo aegisnet-home-networks (\S+)", guide(), re.M)
     unit = settings("aegisnet-signatures.service")
     [fetch] = [line for line in unit if line.startswith("ExecStart=")]
 

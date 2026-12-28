@@ -8,12 +8,13 @@ say nothing at all.
 
 Run it on the machine that has the sensor (docs/live-sensor.md):
 
-    sudo python3 tools/home_networks.py --write /etc/suricata/suricata.yaml
+    sudo python3 tools/home_networks.py --write
 
-It puts the private ranges into that line, and beside them the public networks in which this
-machine itself has an address. The sensor does it again every day, because a provider may give a
-house another prefix at any time. While the machine has no public address over IPv6, or none over
-IPv4, what the line said about that kind stays. A line that somebody wrote by hand stays as it is.
+It puts the private ranges into that line of /etc/suricata/suricata.yaml, and beside them the
+public networks in which this machine itself has an address. The sensor does it again every day,
+because a provider may give a house another prefix at any time. While the machine has no public
+address over IPv6, or none over IPv4, what the line said about that kind stays. A line that
+somebody wrote by hand stays as it is.
 
     python3 tools/home_networks.py             # says what it would write, and writes nothing
     python3 tools/home_networks.py --public    # only the public ones, for HOME_NETWORKS in .env
@@ -39,6 +40,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:  # Python 3.9 cannot read this line
     Networks = set[IPv4Network | IPv6Network]
 
+CONFIGURATION = Path("/etc/suricata/suricata.yaml")
+"""The one file that it writes to. It runs as root, so nobody can hand it another one."""
 PRIVATE = ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "fc00::/7", "fe80::/10")
 AS_SHIPPED = '"[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12]"'
 REMARK = "# kept up to date by aegisnet-home-networks, unless you delete this remark"
@@ -138,23 +141,23 @@ def replace(path: Path, text: str) -> None:
         raise
 
 
-def write(path: Path, public: Networks) -> str:
+def write(public: Networks) -> str:
     """Puts the networks into the file, and returns what there is to say about it."""
-    with path.open(encoding="utf-8", errors="surrogateescape", newline="") as file:
+    with CONFIGURATION.open(encoding="utf-8", errors="surrogateescape", newline="") as file:
         before = file.read()
     done = rewritten(before, public)
     if done is None:
         return f"HOME_NET was written by hand and stays. This would be: {home_net(public)}"
     after, networks = done
     if after != before:
-        replace(path.resolve(), after)
+        replace(CONFIGURATION.resolve(), after)
     return f"HOME_NET: {networks}"
 
 
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     what = parser.add_mutually_exclusive_group()
-    what.add_argument("--write", type=Path, metavar="FILE", help="put it into this suricata.yaml")
+    what.add_argument("--write", action="store_true", help=f"put it into {CONFIGURATION}")
     what.add_argument("--public", action="store_true", help="say only the public networks")
     options = parser.parse_args(arguments)
     try:
@@ -162,7 +165,7 @@ def main(arguments: list[str] | None = None) -> int:
         if options.public:
             said = ",".join(in_order(public))
         elif options.write:
-            said = write(options.write, public)
+            said = write(public)
         else:
             said = f"HOME_NET: {home_net(public)}"
     except (HomeNetworksError, OSError) as error:

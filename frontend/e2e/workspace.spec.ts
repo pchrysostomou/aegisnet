@@ -23,6 +23,14 @@ test("a narrow queue keeps every case reachable and counts the filtered severiti
   await expect(page.getByRole("heading", { name: "Timeline", exact: true })).toBeInViewport();
 });
 
+test("a case's title is underlined to its end when somebody points at it", async ({ page }) => {
+  await page.goto("/incidents");
+  const machine = page.locator(".case-title .one-piece").first();
+  await expect(machine).toHaveCSS("text-decoration-line", "none");
+  await machine.hover();
+  await expect(machine).toHaveCSS("text-decoration-line", "underline");
+});
+
 test("no name, address or hour in a table is cut in two, on a phone or on a tablet", async ({ page }) => {
   await openTheAttack(page);
   const inCase = new URL(page.url()).pathname;

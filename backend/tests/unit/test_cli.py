@@ -274,18 +274,26 @@ def test_a_renewed_token_is_printed_once_and_the_change_is_written_down(
     assert len(wiring.audit_store.entries) == 1
 
 
-def test_export_of_an_unknown_case_fails_the_way_every_other_command_does(
+def test_a_case_that_does_not_exist_is_reported_in_the_terminal_and_never_in_the_document(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from io import StringIO
-
+    """`make export REF=… > case.md` keeps what is printed. The error of a mistyped number stood
+    in the file, and the terminal said nothing but `Error 1`. The answer also says where the right
+    numbers are."""
     from aegisnet import cli
 
     monkeypatch.setattr(cli, "_run", lambda _settings, _action: None)
-    out = StringIO()
-    assert cli.cmd_export(object(), "AEG-2026-9999", out) == EXIT_FAILED  # type: ignore[arg-type]
-    assert out.getvalue() == "", "no half a document"
-    assert json.loads(capsys.readouterr().out) == {"error": "no incident AEG-2026-9999"}
+    monkeypatch.setattr(cli, "get_settings", make_settings)
+    monkeypatch.setattr(cli, "configure_logging", lambda **_kwargs: None)
+    said = {"error": "no incident AEG-2026-9999: `make incidents` lists the cases"}
+
+    assert cli.main(["export", "AEG-2026-9999"]) == EXIT_FAILED
+    printed = capsys.readouterr()
+    assert (printed.out, json.loads(printed.err)) == ("", said)
+
+    for command in ("incident", "brief"):
+        assert cli.main([command, "AEG-2026-9999"]) == EXIT_FAILED, command
+        assert json.loads(capsys.readouterr().out) == said, command
 
 
 def test_export_of_a_uuid_that_is_not_a_case_prints_an_envelope_not_a_traceback(
@@ -296,14 +304,18 @@ def test_export_of_a_uuid_that_is_not_a_case_prints_an_envelope_not_a_traceback(
     back as an exception — which `main` has to know about, or the operator gets a stack trace
     where every other command prints `{"error": ...}`. `brief` had the same hole."""
     from aegisnet import cli
+    from aegisnet.adapters.db.engine import DatabaseUnreachableError
     from aegisnet.services.brief_service import BriefIncidentNotFoundError, BriefsOffError
     from aegisnet.services.report_service import ReportIncidentNotFoundError
 
     missing = "00000000-0000-0000-0000-000000000000"
-    for command, error in (
-        ("export", ReportIncidentNotFoundError(missing)),
-        ("brief", BriefIncidentNotFoundError(missing)),
-        ("brief", BriefsOffError()),
+    nobody = f"no incident {missing}: `make incidents` lists the cases"
+    unreachable = DatabaseUnreachableError("The database cannot be reached.")
+    for command, error, said in (
+        ("export", ReportIncidentNotFoundError(missing), nobody),
+        ("export", unreachable, str(unreachable)),
+        ("brief", BriefIncidentNotFoundError(missing), nobody),
+        ("brief", BriefsOffError(), str(BriefsOffError())),
     ):
 
         def raise_it(_settings: object, _action: object, err: Exception = error) -> None:
@@ -313,4 +325,7 @@ def test_export_of_a_uuid_that_is_not_a_case_prints_an_envelope_not_a_traceback(
         monkeypatch.setattr(cli, "get_settings", make_settings)
         monkeypatch.setattr(cli, "configure_logging", lambda **_kwargs: None)
         assert cli.main([command, missing]) == EXIT_FAILED, command
-        assert json.loads(capsys.readouterr().out) == {"error": str(error)}, command
+        printed = capsys.readouterr()
+        # What an export prints is the document, so its errors go to stderr.
+        kept, told = (printed.err, printed.out) if command == "export" else printed
+        assert (json.loads(kept), told) == ({"error": said}, ""), command

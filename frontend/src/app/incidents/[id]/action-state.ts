@@ -19,3 +19,8 @@ export const idle: ActionState = { error: null, ok: false };
 export const UNANSWERED =
   "AegisNet did not answer. Open this case in another tab to see whether that was saved. " +
   "What you typed is still here.";
+
+/** For a page that was open while AegisNet was updated: sending it again can never work. */
+export const OUTDATED =
+  "AegisNet was updated while this page was open, so that was not saved. " +
+  "Copy what you typed, then load the page again.";

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./fixtures";
+import { ANALYST, expect, givePassword, test } from "./fixtures";
 
 /**
  * What somebody typed outlives everything that can go wrong with sending it.
@@ -9,6 +9,16 @@ import { expect, test } from "./fixtures";
  * nobody answers used to replace the page, so every unit test passed while the note was gone.
  */
 const NOTE = "Called the owner. The device is a camera, and it has been taken off the network.";
+
+/** Every build names its forms anew. This page sends a name that the server does not know, as one
+ * does that was open while AegisNet was updated. */
+async function beOlderThanTheServer(page: Page) {
+  await page.route("**/*", async (route) => {
+    const headers = route.request().headers();
+    if (!headers["next-action"]) return route.fallback();
+    await route.continue({ headers: { ...headers, "next-action": `40${"0".repeat(40)}` } });
+  });
+}
 
 test.describe("on a case", () => {
   test.beforeEach(async ({ page }) => {
@@ -38,6 +48,14 @@ test.describe("on a case", () => {
       await expect(said).toContainText("did not answer");
       await expect(box).toHaveValue(NOTE);
       await context.setOffline(false);
+    });
+
+    await test.step("when AegisNet was updated in the meantime", async () => {
+      await beOlderThanTheServer(page);
+      await add.click();
+      await expect(said).toContainText("was updated while this page was open");
+      await expect(box).toHaveValue(NOTE);
+      await page.unrouteAll();
     });
 
     await test.step("when the session is over", async () => {
@@ -205,5 +223,28 @@ test.describe("signing in", () => {
     await expect(page.locator("form [role=alert]")).toContainText("not accepted");
     await expect(page.getByLabel("Email")).toHaveValue("nobody@example.test");
     await expect(page.getByLabel("Password")).toHaveValue("");
+  });
+
+  test("a page from before an update says so, and loading it again is enough", async ({ page }) => {
+    await page.goto("/login");
+    await beOlderThanTheServer(page);
+    const outdated = page.getByRole("heading", { name: "This page is out of date" });
+    const loadAgain = page.getByRole("button", { name: "Load it again" });
+    await givePassword(page, ANALYST);
+    await expect(outdated).toBeVisible();
+    await page.unrouteAll();
+    await loadAgain.click();
+    await givePassword(page, ANALYST);
+    await page.waitForURL(/\/incidents/);
+
+    // "Sign out" stands outside the page. Nobody may believe that it worked.
+    const signOut = page.getByRole("button", { name: "Sign out" });
+    await beOlderThanTheServer(page);
+    await signOut.click();
+    await expect(outdated).toBeVisible();
+    await page.unrouteAll();
+    await loadAgain.click();
+    await signOut.click();
+    await page.waitForURL(/\/login/);
   });
 });

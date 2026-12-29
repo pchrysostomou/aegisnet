@@ -23,7 +23,8 @@ in: put `RATE_LIMIT_LOGIN_PER_15MIN=20` and `RATE_LIMIT_LOGIN_IP_PER_15MIN=50` i
   same regular calls and the same malware signatures of that machine from opening another until midnight, and nothing
   on the page said so.
 - `from_status` in the request that moves a case: the status that whoever moves it has seen.
-- The dashboard has pages of its own for an address that leads nowhere and for an error that no page expected.
+- The dashboard has pages of its own for an address that leads nowhere and for an error that no page expected, and
+  its mark stands in the tab of the browser.
 
 ### Changed
 

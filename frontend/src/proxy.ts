@@ -178,6 +178,6 @@ async function answer(request: NextRequest, headers: Headers, nonce: string) {
 }
 
 export const config = {
-  // Everything but Next's own assets and the favicon.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Everything but Next's own assets and the icon of the tab, which a stranger may have as well.
+  matcher: ["/((?!_next/static|_next/image|icon.svg|favicon.ico).*)"],
 };

@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { proxy } from "./proxy";
+import { config, proxy } from "./proxy";
 
 const QUEUE = "http://localhost:3000/incidents";
 
@@ -207,5 +207,11 @@ describe("everything else", () => {
       expect(open.headers.get("location"), path).toBeNull();
     }
     expect(answer).not.toHaveBeenCalled();
+  });
+
+  it("passes by here, but for what the sign-in page is drawn with", () => {
+    const passes = new RegExp(`^${config.matcher[0]}$`);
+    expect(["/", "/login", "/incidents", "/api/health"].filter((path) => !passes.test(path))).toEqual([]);
+    expect(["/icon.svg", "/_next/static/chunks/a.js"].filter((path) => passes.test(path))).toEqual([]);
   });
 });

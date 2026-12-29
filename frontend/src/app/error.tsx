@@ -6,8 +6,7 @@ export default function Failed({ reset }: Readonly<{ error: Error; reset: () => 
     <main>
       <h2>This page could not be shown</h2>
       <p className="error" role="alert">
-        Something went wrong while it was drawn, and nothing was changed. The log of the dashboard
-        says what it was.
+        Something went wrong while it was drawn. The log of the dashboard says what it was.
       </p>
       <button type="button" onClick={reset}>
         Try again

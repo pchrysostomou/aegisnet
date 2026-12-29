@@ -117,7 +117,7 @@ button, .button {
   color: var(--accent-text); cursor: pointer; text-decoration: none; display: inline-block;
 }
 button:hover, .button:hover { filter: brightness(0.93); }
-button:disabled { opacity: 0.58; cursor: default; }
+button:disabled, button[aria-disabled="true"] { opacity: 0.58; cursor: default; }
 button.secondary, .button.secondary { background: transparent; color: var(--text); border-color: var(--rule); }
 .table-scroll { max-width: 100%; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: var(--surface); }
@@ -161,6 +161,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, var(--surface)
 .login-picture { min-height: 29rem; background: #263c32 url("./patch-panel.svg") center / cover; }
 .skip-link { position: absolute; left: -9999px; top: 0; background: var(--surface); padding: 0.5rem 0.75rem; }
 .skip-link:focus { left: 0.5rem; top: 0.5rem; z-index: 10; }
+.unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---- case view ---- */
 .crumb { margin: 0 0 0.75rem; }

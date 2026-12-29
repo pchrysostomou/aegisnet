@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { STATUS_MEANS, STATUS_WORDS } from "@/components/badges";
+import { Done } from "@/components/done";
 import type { CaseService, IncidentStatus } from "@/lib/api/schemas";
 import { isClosed } from "@/lib/case-status";
 
@@ -26,7 +27,7 @@ export function StatusControl({
   allowed: readonly IncidentStatus[];
   services: readonly CaseService[];
 }) {
-  const { state, pending, form } = useCaseForm(moveStatus);
+  const { state, pending, done, form } = useCaseForm(moveStatus);
   // A choice is about the case that was on the page when it was made. If a colleague has moved it
   // since, or something has joined it, the choice is made again. "Investigating" is a step onward
   // for an open case, and the same word opens a closed one.
@@ -117,9 +118,15 @@ export function StatusControl({
         </p>
       )}
       {target === "closed_benign" ? <RememberServices services={services} /> : null}
-      <button type="submit" disabled={pending || target === ""}>
+      {/* Off until something is chosen, but not under the hand that has just used it. */}
+      <button
+        type="submit"
+        disabled={target === "" && !state.ok}
+        aria-disabled={pending || target === ""}
+      >
         {pending ? "Moving…" : "Move"}
       </button>
+      <Done when={done}>The case is moved.</Done>
     </form>
   );
 }

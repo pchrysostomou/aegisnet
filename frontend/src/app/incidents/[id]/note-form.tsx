@@ -1,12 +1,14 @@
 "use client";
 
+import { Done } from "@/components/done";
+
 import { writeNote } from "./actions";
 import { useCaseForm } from "./use-case-form";
 
 /** Notes are never edited or deleted, which is why the form says so before it is used rather
  * than after (ADR-024). */
 export function NoteForm({ id }: { id: string }) {
-  const { state, pending, form } = useCaseForm(writeNote);
+  const { state, pending, done, form } = useCaseForm(writeNote);
   return (
     <form {...form} className="note-form" aria-labelledby="note-heading">
       <h3 id="note-heading" className="control-heading">
@@ -24,9 +26,10 @@ export function NoteForm({ id }: { id: string }) {
       </label>
       {/* Read-only on its way, because what is added then would be emptied with the rest. */}
       <textarea id="body" name="body" rows={5} maxLength={8000} readOnly={pending} required />
-      <button type="submit" disabled={pending}>
+      <button type="submit" aria-disabled={pending}>
         {pending ? "Saving…" : "Add note"}
       </button>
+      <Done when={done}>The note is saved.</Done>
     </form>
   );
 }

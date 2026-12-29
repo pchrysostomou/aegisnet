@@ -1,3 +1,5 @@
+import type { Locator } from "@playwright/test";
+
 import { expect, test } from "./fixtures";
 
 /** The Milestone 4 criterion: the list, the detail and the status control are reachable and
@@ -30,6 +32,46 @@ test("the status control is operable from the keyboard", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Move" })).toBeDisabled();
   await select.selectOption("triaging");
   await expect(page.getByRole("button", { name: "Move" })).toBeEnabled();
+});
+
+/** Nobody who has the page read to them sees the note in the list or the new status. They hear it,
+ * and the keyboard is still where they pressed: a button that is switched off lets go of it. */
+test("a form that worked says so, and the keyboard keeps its place", async ({ page }) => {
+  await page.goto("/incidents");
+  await page.getByRole("link", { name: /AEG-/ }).first().click();
+  const writing = page.getByRole("form", { name: "Write a note" });
+  const moving = page.getByRole("form", { name: "Move this case" });
+  // Only what is written into a region that was there before is read out.
+  for (const form of [writing, moving]) await expect(form.getByRole("status")).toBeEmpty();
+  const press = async (form: Locator, name: string, said: string) => {
+    const button = form.getByRole("button", { name });
+    await page.keyboard.press("Tab");
+    await expect(button).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(form.getByRole("status")).toHaveText(said);
+    await expect(button).toBeFocused();
+    await expect(form.getByRole("alert")).toHaveCount(0);
+  };
+
+  await writing.getByLabel(/What you found/).fill("Written without a mouse.");
+  await writing.getByLabel(/What you found/).focus();
+  await press(writing, "Add note", "The note is saved.");
+
+  const status = moving.getByLabel("New status");
+  const now = moving.locator("input[name=from_status]");
+  const move = async (to: string) => {
+    await status.focus();
+    await status.selectOption(to);
+    await press(moving, "Move", "The case is moved.");
+    await expect(now).toHaveValue(to);
+  };
+  if ((await now.inputValue()) === "investigating") await move("triaging");
+  await move("investigating"); // where the other tests leave a case as well
+
+  // Nothing is chosen any more, so whoever presses once more is asked for a choice.
+  await page.keyboard.press("Enter");
+  await expect(status).toBeFocused();
+  await expect(now).toHaveValue("investigating");
 });
 
 /* This asserted nothing at all until Chunk 33. It called

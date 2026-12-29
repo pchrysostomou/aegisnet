@@ -12,9 +12,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from aegisnet.adapters.db.retention_store import TableOutcome
+from aegisnet.adapters.db.engine import DatabaseUnreachableError
+from aegisnet.adapters.db.retention_store import PruneFailedError, TableOutcome
 from aegisnet.domain.enums import AuditResult
-from aegisnet.domain.retention import AUDIT_LOG, EVENTS
+from aegisnet.domain.retention import AUDIT_LOG, DETECTOR_RUNS, EVENTS
 from aegisnet.services.audit_service import AuditService
 from aegisnet.services.retention_service import RetentionService
 from tests.fakes import FakeAuditStore
@@ -31,11 +32,19 @@ PERIODS = {
 
 
 class StubStore:
-    """Counts what it was asked, and pretends everything old was removed in one pass."""
+    """Counts what it was asked, and pretends everything old was removed in one pass, or half of it
+    from the table at which the database `gives_up`."""
 
-    def __init__(self, present: dict[str, int] | None = None, *, leftover: int = 0) -> None:
+    def __init__(
+        self,
+        present: dict[str, int] | None = None,
+        *,
+        leftover: int = 0,
+        gives_up: str | None = None,
+    ) -> None:
         self.present = present or {}
         self.leftover = leftover
+        self.gives_up = gives_up
         self.counted: list[tuple[str, datetime]] = []
         self.pruned: list[tuple[str, datetime, int, int]] = []
 
@@ -47,6 +56,9 @@ class StubStore:
         self, table: str, before: datetime, *, batch: int, max_batches: int
     ) -> TableOutcome:
         self.pruned.append((table, before, batch, max_batches))
+        if table == self.gives_up:
+            reason = DatabaseUnreachableError("PostgreSQL has gone.")
+            raise PruneFailedError(table, self.present.get(table, 0) // 2, reason)
         return TableOutcome(
             table=table, removed=self.present.get(table, 0), remaining=self.leftover
         )
@@ -135,6 +147,29 @@ async def test_a_run_that_hit_its_ceiling_says_so_rather_than_claiming_success(
     assert entry.result is AuditResult.error, "an incomplete run is not a success"
     assert entry.detail["complete"] is False
     assert entry.detail[f"remaining_{EVENTS}"] == 1_200
+
+
+async def test_a_run_that_the_database_refused_is_on_record_with_what_it_had_removed(
+    audit: AuditService, audit_store: FakeAuditStore
+) -> None:
+    """Whole batches were gone by then. Without a record nobody learns of them, nor that the policy
+    has stopped working: every other sign of it is a line in the log of the worker."""
+    store = StubStore({EVENTS: 500, DETECTOR_RUNS: 40, AUDIT_LOG: 3}, gives_up=DETECTOR_RUNS)
+    with pytest.raises(DatabaseUnreachableError):
+        await _service(store, audit).run()
+
+    assert AUDIT_LOG not in [table for table, *_ in store.pruned], "it stops there"
+    (entry,) = audit_store.entries
+    assert (entry.action, entry.result) == ("retention.pruned", AuditResult.error)
+    assert entry.detail == {
+        "removed": 520,
+        "complete": False,
+        "failed_at": DETECTOR_RUNS,
+        "reason": "PostgreSQL has gone.",
+        "removed_events": 500,
+        "removed_ingest_rejects": 0,
+        "removed_detector_runs": 20,
+    }
 
 
 async def test_the_batch_settings_reach_the_store(audit: AuditService) -> None:

@@ -44,11 +44,13 @@ export function StatusControl({
     }
   }
   // What was chosen while the scripts of the page were on their way stands in the list, and no
-  // event has told of it.
+  // event has told of it. An event of our own would empty the list for a moment, and whoever was
+  // choosing just then would lose what they chose.
   const list = useRef<HTMLSelectElement>(null);
   useEffect(() => {
-    if (list.current?.value) list.current.dispatchEvent(new Event("change", { bubbles: true }));
-  }, []);
+    const early = list.current?.value;
+    if (early) setChosen({ seen, to: early as IncidentStatus });
+  }, [seen]);
   const target = chosen.seen === seen ? chosen.to : "";
   const closing = target !== "" && isClosed(target);
 

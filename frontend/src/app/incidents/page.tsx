@@ -4,6 +4,7 @@ import Link from "next/link";
 import { SeverityBadge, StatusBadge } from "@/components/badges";
 import { CaseTitle } from "@/components/case-title";
 import { LoadError } from "@/components/load-error";
+import { NetworkText } from "@/components/network-text";
 import { Pager } from "@/components/pager";
 import { SensorHealth } from "@/components/sensor-health";
 import { SeverityProfile } from "@/components/severity-profile";
@@ -13,7 +14,6 @@ import { incidentStatus, type IncidentStatus } from "@/lib/api/schemas";
 import { signInAgainIfEnded } from "@/lib/session-ended";
 
 import { Filters } from "./filters";
-import { visible } from "@/lib/visible";
 
 export const metadata: Metadata = { title: "Incidents — AegisNet" };
 // The queue is a live view of what the API holds; nothing here may be pre-rendered.
@@ -117,7 +117,9 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
                 <td>
                   <StatusBadge value={incident.status} />
                 </td>
-                <td className="mono" data-label="Entity">{visible(incident.correlation_key)}</td>
+                <td className="mono address" data-label="Entity">
+                  <NetworkText text={incident.correlation_key} />
+                </td>
                 <td className="numeric" data-label="Rules">{incident.distinct_rule_count}</td>
                 <td className="wide" data-label="Last activity">
                   <Timestamp value={incident.window_end} />

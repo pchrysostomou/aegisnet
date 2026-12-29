@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { LoadError } from "@/components/load-error";
+import { NetworkText } from "@/components/network-text";
 import { Pager } from "@/components/pager";
 import { Timestamp } from "@/components/timestamp";
 import { listKnownServices } from "@/lib/api/inventory";
@@ -47,7 +48,7 @@ export default async function KnownServicesPage({ searchParams }: { searchParams
         </p>
       ) : (
         <div className="table-scroll" role="region" aria-label="Known services" tabIndex={0}>
-          <table>
+          <table className="stacks">
             <thead>
               <tr>
                 <th scope="col">Device</th>
@@ -61,20 +62,20 @@ export default async function KnownServicesPage({ searchParams }: { searchParams
             <tbody>
               {page.items.map((row) => (
                 <tr key={row.id}>
-                  <td className="mono">{row.device}</td>
-                  <td className="mono">
-                    {row.network}, port {row.port}
+                  <td data-label="Device" className="mono address">{row.device}</td>
+                  <td data-label="Calls" className="mono address">
+                    <NetworkText text={`${row.network}, port ${row.port}`} />
                   </td>
-                  <td>
+                  <td data-label="Known because" className="wide">
                     {row.closure_reason ? `${visible(row.closure_reason)} — ` : ""}
                     <Link className="whole" href={`/incidents/${row.incident_id}`}>
                       {row.case_number}
                     </Link>
                   </td>
-                  <td>
+                  <td data-label="Known since">
                     <Timestamp value={row.created_at} />
                   </td>
-                  <td>
+                  <td data-label="Last seen">
                     {row.last_seen && row.last_alert_id ? (
                       <Link href={`/alerts/${row.last_alert_id}`}>
                         <Timestamp value={row.last_seen} />
@@ -84,7 +85,7 @@ export default async function KnownServicesPage({ searchParams }: { searchParams
                     )}
                   </td>
                   {mayWrite ? (
-                    <td>
+                    <td className="wide">
                       <ReportAgain id={row.id} service={serviceText(row)} />
                     </td>
                   ) : null}

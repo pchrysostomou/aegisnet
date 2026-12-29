@@ -186,7 +186,7 @@ main h3[id] { scroll-margin-top: 1rem; }
 .first-contact { display: block; font-size: 0.82rem; color: var(--muted-text); }
 .rule-name { display: block; }
 .finding { overflow-wrap: anywhere; }
-.address { min-width: 15ch; }  /* four numbers of an IPv4 address stay on one line, and IPv6 may wrap */
+.address { box-sizing: content-box; min-width: 15ch; }  /* four numbers of an IPv4 address stay on one line, and IPv6 may wrap */
 .case-head > .finding { max-width: 65ch; margin: 0 0 1rem; font-size: 1.05rem; }
 .evidence th[scope="row"], .sensors th[scope="row"] { font: inherit; text-transform: none; letter-spacing: 0; color: inherit; background: none; border-top: 0; }
 .table-scroll + .control-note { margin-top: 0.65rem; }
@@ -233,7 +233,7 @@ section h3, main > h3 { font: 500 1.75rem/1.2 var(--display); margin: 0 0 0.9rem
 }
 .note-meta { margin: 0 0 0.4rem; color: var(--muted-text); font-size: 0.82rem; overflow-wrap: anywhere; }
 .note-meta strong { color: var(--text); }
-.action { overflow-wrap: break-word; }
+.action, .host { overflow-wrap: break-word; }  /* a column is as wide as the longest part of a name */
 .actor-id { display: block; color: var(--muted-text); font-size: 0.8rem; overflow-wrap: anywhere; }
 .prose p { margin: 0 0 0.6rem; }
 .prose p:last-child { margin-bottom: 0; }
@@ -348,7 +348,7 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
 
 @media (max-width: 60rem) {
   .masthead-inner, main { width: calc(100% - 3rem); }
-  .queue-table th, .queue-table td { padding-inline: 0.55rem; }
+  th, td { padding-inline: 0.55rem; }
 }
 
 @media (max-width: 45rem) {
@@ -373,7 +373,6 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
   .stacks td, .stacks tbody th { padding: 0; border: 0; }
   .stacks .wide { width: auto; grid-column: 1 / -1; }
   .stacks td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }
-  th, td { padding-inline: 0.6rem; }
   .recovery-codes { columns: 1; }
   .login-spread { grid-template-columns: minmax(0, 1fr); }
   .login-picture { order: -1; min-height: 7.5rem; background-position: 50% 38%; }

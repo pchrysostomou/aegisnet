@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, openTheAttack, test } from "./fixtures";
 
 test("a narrow queue keeps every case reachable and counts the filtered severities", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -21,4 +21,41 @@ test("a narrow queue keeps every case reachable and counts the filtered severiti
   await page.getByRole("navigation", { name: "In this case" }).getByRole("link", { name: "Timeline" }).click();
   await expect(page).toHaveURL(/#timeline-heading$/);
   await expect(page.getByRole("heading", { name: "Timeline", exact: true })).toBeInViewport();
+});
+
+test("no name, address or hour in a table is cut in two, on a phone or on a tablet", async ({ page }) => {
+  await openTheAttack(page);
+  const inCase = new URL(page.url()).pathname;
+  await page.getByRole("link", { name: "Periodic beaconing" }).click();
+  await page.waitForURL(/\/alerts\//);
+  const alert = new URL(page.url()).pathname;
+
+  for (const width of [360, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of ["/incidents", "/assets", inCase, alert]) {
+      await page.goto(path);
+      // The sensors stand in a table of their own, which is folded as long as all is well.
+      await page.locator("main details").evaluateAll((all) => all.forEach((one) => one.toggleAttribute("open", true)));
+      await expect(page.locator("main table").first()).toBeVisible();
+      const cut = await page.locator("main td").evaluateAll((cells) => {
+        const found: string[] = [];
+        for (const cell of cells) {
+          const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          while (texts.nextNode()) {
+            const text = texts.currentNode as Text;
+            // An address, an hour, or one part of a name.
+            for (const match of text.data.matchAll(/\d+(\.\d+){3}|\d\d:\d\d:\d\dZ|[a-z0-9]+/gi)) {
+              const range = document.createRange();
+              range.setStart(text, match.index);
+              range.setEnd(text, match.index + match[0].length);
+              const lines = new Set(Array.from(range.getClientRects(), (box) => Math.round(box.top)));
+              if (lines.size > 1) found.push(match[0]);
+            }
+          }
+        }
+        return found;
+      });
+      expect(cut, `${path} at ${width} pixels`).toEqual([]);
+    }
+  }
 });

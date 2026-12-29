@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { LoadError } from "@/components/load-error";
+import { NetworkText } from "@/components/network-text";
 import { Pager } from "@/components/pager";
 import { Timestamp } from "@/components/timestamp";
 import { listAssets } from "@/lib/api/inventory";
@@ -69,7 +70,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
         <p className="empty">No asset matches.</p>
       ) : (
         <div className="table-scroll" role="region" aria-label="Asset inventory" tabIndex={0}>
-          <table>
+          <table className="stacks">
             <caption>
               {page.items.length} asset{page.items.length === 1 ? "" : "s"}
               {page.next_cursor || cursor ? " on this page" : ""}
@@ -88,15 +89,17 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
             <tbody>
               {page.items.map((row) => (
                 <tr key={row.id} className={row.is_active ? undefined : "inactive"}>
-                  <td className="mono">{row.hostname ?? "—"}</td>
-                  <td>{row.environment}</td>
-                  <td className="numeric">{row.criticality}</td>
-                  <td>{visible(row.owner ?? "—")}</td>
-                  <td className="mono">
-                    {row.networks.map((network) => network.cidr).join(", ") || "—"}
+                  <td className="mono host wide">
+                    <NetworkText text={row.hostname ?? "—"} />
                   </td>
-                  <td>{row.tags.join(", ") || "—"}</td>
-                  <td>
+                  <td data-label="Environment">{row.environment}</td>
+                  <td data-label="Criticality" className="numeric">{row.criticality}</td>
+                  <td data-label="Owner">{visible(row.owner ?? "—")}</td>
+                  <td data-label="Networks" className="mono address">
+                    <NetworkText text={row.networks.map(({ cidr }) => cidr).join(", ") || "—"} />
+                  </td>
+                  <td data-label="Tags">{row.tags.join(", ") || "—"}</td>
+                  <td data-label="Updated">
                     <Timestamp value={row.updated_at} />
                   </td>
                 </tr>

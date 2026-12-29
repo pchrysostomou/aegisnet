@@ -14,12 +14,14 @@ export async function Masthead() {
           <>
             <SectionNav showAudit={user.role === "admin"} />
             <div className="account">
+              {/* Named by the words that stand there, because somebody who speaks to the browser
+                  says what they see. */}
               <Link
                 href="/account"
                 className="identity"
-                aria-label={`${user.display_name}, ${user.role}: your account`}
+                aria-label={`${user.display_name} ${user.role}, your account`}
               >
-                <strong>{user.display_name}</strong><span>{user.role}</span>
+                <strong>{user.display_name}</strong> <span>{user.role}</span>
               </Link>
               <form action={signOut}><button type="submit" className="sign-out">Sign out</button></form>
             </div>

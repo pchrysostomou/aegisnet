@@ -108,7 +108,7 @@ test.describe("tour", () => {
     const heading = (name: string) => page.getByRole("heading", { name, exact: true });
 
     await page.goto("/incidents");
-    const found = page.getByRole("link", { name: /AEG-2026-0001/ }).first();
+    const found = page.getByRole("link", { name: /AEG-\d{4}-0001/ }).first();
     await scene("A sensor's log went in, and three cases came out.", {
       from: heading("Incidents"),
       next: found,
@@ -165,7 +165,7 @@ test.describe("tour", () => {
 // After the pictures of the queue, because it is a case that somebody has begun to work on.
 test("case", async ({ page }) => {
   await page.goto("/incidents");
-  await page.getByRole("link", { name: /AEG-2026-0001/ }).first().click();
+  await page.getByRole("link", { name: /AEG-\d{4}-0001/ }).first().click();
   const status = page.locator(".case-head .badge.status").first();
   if ((await status.innerText()) === "new") {
     await page.getByLabel("New status").selectOption("triaging");

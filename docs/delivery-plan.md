@@ -207,7 +207,7 @@ through a mock transport, and a checkout without a key is served the offline sam
       transport failure records the exception's *type*, and the value is in `secret_values()` so the scrubber would
       catch it even if the client were wrong.
 
-**Commands.** `make brief REF=AEG-2026-0001` · `make test-security` · `make export REF=AEG-2026-0001`.
+**Commands.** `make brief REF=…` · `make test-security` · `make export REF=…`.
 (Both were planned as `INCIDENT=`; every neighbouring case-scoped target uses `REF=`, and these match them.)
 
 ---

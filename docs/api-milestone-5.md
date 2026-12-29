@@ -194,10 +194,12 @@ its cache without spending any of the budget; it still counts towards the two da
 ### From the command line
 
 ```bash
-make brief REF=AEG-2026-0001            # the brief, as JSON
-make export REF=AEG-2026-0001 > case.md # the case, as the document above
+make brief REF=…
+make export REF=… > case.md
 ```
-Both use the services behind the routes and write the same audit entries, with `via: cli` in the detail.
-They ask for no permission, and the two daily limits do not apply to them; the daily budget does.
+The first prints the brief as JSON, the second writes the case as the document above. `REF` is a case number that
+`make incidents` lists, or an id. Both use the services behind the routes and write the same audit entries, with
+`via: cli` in the detail. They ask for no permission, and the two daily limits do not apply to them; the daily
+budget does.
 `export` writes the document to stdout rather than through the CLI's usual JSON wrapper, because the
 point of it is the bytes: running it twice with nothing changed in between produces two identical files.

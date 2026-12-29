@@ -6,10 +6,10 @@
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-**A network threat-detection lab that runs on one machine.** AegisNet reads the logs of a Suricata or Zeek
-sensor, looks for six signs of trouble, groups what it finds into cases, and gives an analyst a dashboard to
-work them. The same traffic always gives the same alerts, and each one shows the numbers it was raised on.
-Nothing in it scans, blocks or contacts the network it watches.
+**A network threat-detection lab that runs on one machine.** AegisNet reads the logs of a Suricata sensor, with
+Zeek's as further evidence, looks for six signs of trouble, groups what it finds into cases, and gives an
+analyst a dashboard to work them. Its rules are deterministic, and each alert shows the numbers it was raised
+on. Nothing in it scans, blocks or contacts the network it watches.
 
 <p align="center">
   <a href="docs/screenshots/incident-queue.png"><img src="docs/screenshots/incident-queue.png" width="880" alt="The incident queue with three cases. One is critical, because four rules agree about one machine. The other two are port scans."></a>
@@ -205,11 +205,11 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | 49 cases written for the rules, 26 of which have to stay quiet | All judged as they were labelled |
 | A made-up attack in four steps, with two unrelated scans around it | Three cases, as intended |
 | Real Suricata output from the project's own lab | Four rules fire on it. D-005 needs a day of history first, and no malware runs there for D-006 |
-| Recordings of 54 infected computers that no rule was designed with, read by the sensor of the guide | The rules find 34 of them, eight of those only because a signature knows that malware. The other 20 go unnoticed |
+| Recordings of 54 infected computers that no rule was designed with, read by a sensor set up as in [the guide](docs/live-sensor.md) | The rules find 34 of them, eight of those only because a signature knows that malware. The other 20 go unnoticed |
 | Recordings of 18 clean computers, read in the same way | Three are accused by mistake |
-| Eight days of a house full of devices, with nothing wrong | 11 to 15 alerts a day about devices that call a service of theirs at steady intervals. Whoever marks each service as expected when it first turns up has 15 to look at on the first day, and twelve in the next seven days together. One day had six more, about a scanner that opened 1,774 SSH sessions with two of the devices |
+| Eight days of a house full of devices, with nothing wrong | 11 to 15 alerts a day about devices that contact an online service at steady intervals. Whoever marks each service as expected when it first turns up has 15 to look at on the first day, and twelve more over the next seven. One day had six others, about a machine of the researchers' own university that opened 1,774 SSH sessions with two of the devices, probably to look for weak spots |
 | A rehearsal of a live network. For seven hours a sensor listened to recordings of that house and of an infected device, played back at their own pace, while other machines guessed passwords and scanned | The cases opened by themselves: within four minutes of the infected device's first call, and within three for the others. No record was lost, although parts of the system were stopped meanwhile |
-| Recordings of two computers with ransomware, played back to a sensor that had just been set up from nothing | For each of them a case opened within two minutes of the first thing that the malware did. One called its server, the other tried to spread |
+| Recordings of two computers with ransomware, played back to a sensor that had just been set up from nothing | A case opened for each of them within two minutes, counted from the first call to its server for one and from the first attempt to spread for the other |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
 More than 2,900 tests need nothing but Python, 189 run against a real PostgreSQL, and a browser suite uses the

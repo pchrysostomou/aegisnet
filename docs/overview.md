@@ -6,10 +6,10 @@ The short version, for somebody deciding whether the [README](../README.md) is w
 
 A defensive network threat-detection lab that runs on one machine with `docker compose`. It reads the logs
 of a Suricata sensor, with Zeek's as further evidence. Six deterministic rules look for port scans, bursts
-of failed logins, odd DNS, machines that call the same place at steady intervals, far more data going out
-than is normal for a machine, and malware that the sensor's signatures know. Alerts about one address
-become one case, and an analyst works it on a dashboard. A case exports as a Markdown document, the same
-bytes for as long as the case and the records behind it stay the same.
+of failed logins, odd DNS, a machine that calls the same place at steady intervals, one that sends out far
+more than is normal for it, and malware that the sensor's signatures know. Alerts about one address that come
+close together become one case, and an analyst works it on a dashboard. A case exports as a Markdown document,
+the same bytes for as long as the case and the records behind it stay the same.
 
 It does not scan, probe, block or respond to anything, and it never will. Every published port
 binds to loopback.

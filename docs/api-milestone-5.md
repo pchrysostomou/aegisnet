@@ -95,9 +95,10 @@ itself has `[UNVERIFIED]` in it, and that can be in the summary, a claim, a reco
 of theirs that names a CVE, a technique or a group is always marked. `has_unverified` is the summary of all this for a client that wants to
 badge the whole brief. Every citation `url` is `https`, checked in the domain and again by the
 database. In an answer from the model it leads to a site that `BRIEF_SOURCE_DOMAINS` named when the
-brief was written, and to a page that the model's search returned. Its `url` and `title` are the ones
-that the search gave ([ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)). The
-offline sample is held to neither rule, and nor is a brief that was stored before the rule existed.
+brief was written, and to a page that the model's search returned
+([ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)). Its `url` and `title` are the
+ones that the search gave, or the site's name where a title breaks a rule. The offline sample is held
+to neither, and neither is a brief from before 2.2.0.
 
 Sentences that are out of place are left out before a brief is stored. `limitations` then ends with
 *AegisNet left out 2 sentences of this answer. A brief carries no address, link or command, and

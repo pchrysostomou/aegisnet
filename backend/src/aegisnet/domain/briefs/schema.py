@@ -47,17 +47,15 @@ MAX_CITATION_ID = 999
 MAX_RECOMMENDATIONS = 8
 
 MAX_TITLE = 200
+MAX_URL = 500
 
 # https only, and no credentials in the URL. A citation is something a reader will click.
 _HTTPS_URL: Final = re.compile(r"^https://[^\s/@]+(?:/[^\s]*)?$")
 _HTTP: Final = re.compile(r"^http:", re.I)
-# How a model that searches may say where a sentence comes from: "[1]", "[web:1]". A brief says it
-# beside the claim, and in the text it would be a number that nobody measured.
-_MARKER: Final = re.compile(r"\s*+\[(?:[a-z]+:)?\d{1,3}\]", re.I)
 
 
 def _clean(value: str, limit: int) -> str:
-    return _MARKER.sub("", plain(value)).strip()[:limit]
+    return plain(value).strip()[:limit]
 
 
 class Strict(BaseModel):
@@ -69,7 +67,7 @@ class Strict(BaseModel):
 
 class Citation(Strict):
     id: Annotated[int, Field(ge=1, le=MAX_CITATION_ID)]
-    url: Annotated[str, Field(max_length=500)]
+    url: Annotated[str, Field(max_length=MAX_URL)]
     title: Annotated[str, Field(max_length=MAX_TITLE)]
 
     @field_validator("url")
@@ -239,14 +237,17 @@ def _from_listed_sources(
     pages = {}
     for address, title in given.items():
         url = listed(_HTTP.sub("https:", address), sources)
-        if url is not None:
-            pages[page_of(url)] = (url, _clean(title, MAX_TITLE))
+        if url is not None and len(url) <= MAX_URL:
+            pages[page_of(url)] = (url, title)
     kept = {}
     for citation in brief.citations:
         page = pages.get(page_of(citation.url))
         if page is not None:
             url, title = page
-            reading = read(title, Voice.title)
+            # Two that differ only in what follows the "?" are one page here, with two titles.
+            title = given.get(citation.url, title)
+            # The search's texts have no longest length, so this one is cut before it is read.
+            reading = read(_clean(title[:MAX_TITLE], MAX_TITLE), Voice.title)
             shown = reading.shown if not reading.left_out else ""
             kept[citation.id] = citation.model_copy(
                 update={"url": url, "title": shown or url.split("/")[2]}

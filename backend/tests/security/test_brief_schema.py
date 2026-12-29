@@ -8,6 +8,7 @@ a plaintext link, a recommendation that has quietly become an instruction.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -215,6 +216,27 @@ def test_a_source_is_called_what_the_search_calls_it(title: str, shown: str) -> 
     assert source.title == shown
 
 
+def test_a_source_has_the_title_of_its_own_page() -> None:
+    """What follows the "?" is not shown, and two pages can differ in nothing else."""
+    script = "https://www.rfc-editor.org/errata_search.php"
+    found = {f"{script}?rfc={number}": f"Errata of RFC {number}" for number in (6335, 1035)}
+    answer = cited(f"{script}?rfc=6335")
+    (source,) = admit(answer, sources=["rfc-editor.org"], found=found).brief.citations
+    assert (source.url, source.title) == (script, "Errata of RFC 6335")
+
+
+def test_what_the_search_returns_may_be_as_long_as_it_likes() -> None:
+    """The model's texts have a longest length. The search's have none, and while one is read
+    nothing else in the process runs."""
+    page = "https://attack.mitre.org/techniques/T1071"
+    began = time.perf_counter()
+    found = {page: f"Application{' ' * 100_000}Layer", f"{page}/2": "/" * 100_000}
+    (source,) = admit(cited(page), sources=LISTED, found=found).brief.citations
+    assert source.title == "Application"
+    assert admit(cited(page), sources=LISTED, found={page + "/" * 500: "A"}).brief.citations == []
+    assert time.perf_counter() - began < 2
+
+
 def test_a_source_leads_to_where_the_search_found_it() -> None:
     """Written with "www." or without it, one of the two may lead nowhere."""
     found = {"http://www.cisa.gov/a/?from=search": "A page"}
@@ -261,10 +283,27 @@ def test_the_marker_of_a_source_is_no_part_of_the_text(marker: str) -> None:
     assert brief.limitations == "The packet has no user context."
 
 
-def test_a_list_of_numbers_is_no_marker() -> None:
-    told = "asset-A reached the ports [22, 80, 443] on int-1."
-    packet = json.dumps({"asset": "asset-A", "ports": [22, 80, 443], "host": "int-1"})
+@pytest.mark.parametrize(
+    ("ports", "listed"),
+    [
+        ([22, 80, 443], "[22, 80, 443]"),
+        ([22, 443], "[443, 22]"),
+        ([22, 443], "[443]"),
+        ([22], "[22]"),
+    ],
+)
+def test_a_port_in_brackets_is_no_marker(ports: list[int], listed: str) -> None:
+    """A list of the packet with one port in it looks just like one."""
+    told = f"asset-A tried the ports {listed} on int-1."
+    packet = json.dumps({"asset": "asset-A", "ports": ports, "host": "int-1"})
     assert admit(saying(summary=told), packet=packet).brief.summary == told
+
+
+def test_a_marker_hides_nothing_from_the_filter() -> None:
+    """What is read is what is shown, so an order cannot be taken apart with one."""
+    order = saying(summary="asset-A sent 2 GB. Bl[1]ock ext-[2]1 now.")
+    with pytest.raises(SafetyRejectedError):
+        admit(order, packet=json.dumps({"asset": "asset-A", "bytes": "2 GB", "to": "ext-1"}))
 
 
 def test_a_page_title_cannot_say_what_the_brief_may_not() -> None:

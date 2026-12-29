@@ -583,6 +583,13 @@ def test_a_question_that_is_not_one_is_an_answer() -> None:
     assert read(asked, Voice.account) == Reading(asked)
 
 
+@pytest.mark.parametrize("between", [" ", "\n", "\n\n", "\n \n"])
+def test_what_stands_between_two_sentences_stays(between: str) -> None:
+    """A model writes paragraphs. Without the line ends the next sentence is glued to the last."""
+    told = f"asset-A reached 30 hosts.{between}None of them answered."
+    assert read(told, Voice.account) == Reading(told)
+
+
 def test_what_is_left_of_a_sentence_still_ends_like_one() -> None:
     text = "asset-A sent 2 GB; see evil.example for more."
     assert read(text, Voice.account).shown == "asset-A sent 2 GB."

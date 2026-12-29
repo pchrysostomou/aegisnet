@@ -60,8 +60,8 @@ Recommendations are an **enum**, not prose: `investigate_host`, `review_with_ass
 **A source is a page that the search returned.** A model writes a link as it writes anything else, and
 one that looks right may lead nowhere. The API lists what its search found in a part of the answer that the
 model does not write, and only a page on that list counts. Its address and its title are taken from there
-too, so nothing in a link is the model's own words. Whether the page says what the claim says is for the
-reader to check: AegisNet opens no link.
+too, so nothing in a link is the model's own words. A title that breaks a rule gives way to the name of the
+site. Whether the page says what the claim says is for the reader to check: AegisNet opens no link.
 
 A source stands beside its claim. A marker such as `[1]` or `[web:1]`, which a model that searches may put
 behind a sentence, is taken out of the text.

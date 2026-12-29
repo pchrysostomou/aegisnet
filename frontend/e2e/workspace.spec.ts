@@ -34,6 +34,8 @@ test("no name, address or hour in a table is cut in two, on a phone or on a tabl
     await page.setViewportSize({ width, height: 900 });
     for (const path of ["/incidents", "/assets", inCase, alert]) {
       await page.goto(path);
+      // The sensors stand in a table of their own, which is folded as long as all is well.
+      await page.locator("main details").evaluateAll((all) => all.forEach((one) => one.toggleAttribute("open", true)));
       await expect(page.locator("main table").first()).toBeVisible();
       const cut = await page.locator("main td").evaluateAll((cells) => {
         const found: string[] = [];

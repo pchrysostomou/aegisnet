@@ -18,16 +18,19 @@ published version named this on 29 December 2026.
 
 ## Decision
 
-1. **Every answer of the dashboard says what its page may run**, in a `Content-Security-Policy` with a random word that is
+1. **Every page of the dashboard says what it may run**, in a `Content-Security-Policy` with a random word that is
    another one each time (a nonce). `src/proxy.ts` makes it, because every page passes there, and Next.js puts the word on the
    scripts that it writes itself. A script without the word does not run. That goes for one that was written into the page, for
-   a handler in an attribute and for a `javascript:` link.
+   a handler in an attribute and for a `javascript:` link. Only the files that the sign-in page is drawn with pass by, and
+   their names are written to the end. An address that merely began like one of them brought a "not found" page without a policy.
 2. **Nothing is allowed that no page uses.** The policy begins with `default-src 'none'` and then names scripts, styles,
    pictures, fonts, requests and forms, each from the dashboard's own address only. No picture, frame or form leads anywhere
-   else, so markup that got in cannot ask for a password and send it away either.
+   else, so markup that got in cannot draw a box for a password and send away what is typed there. The part of Next.js that
+   resizes pictures is off, because no page has a picture for it.
 3. **Every browser test watches over it.** The suite writes down what the browser refused, and a test that leaves something
    there has failed. One test puts hostile markup into a page on its way to the browser, as if the first wall had fallen, and
-   looks that none of it ran and that no other machine was called.
+   looks that none of it ran, that nothing was loaded from another machine and that no form was sent. Another asks for
+   addresses that lead nowhere and looks that the page that comes back has a policy as well.
 4. **The dashboard draws "not found" and "something went wrong" itself.** Next.js has pages for both, with their styles written
    into the elements, and the policy refuses exactly that.
 
@@ -45,6 +48,9 @@ published version named this on 29 December 2026.
 
 ## What was not done
 
+- **Forbidding that a page leads away.** Markup that got in could still be a link, or an instruction to open another address
+  by itself (`<meta http-equiv="refresh">`), and what is there could look like the sign-in page. No directive forbids this.
+  The other address is not told where the reader came from (`Referrer-Policy: no-referrer`).
 - **Being told of a refusal.** A browser can report what it refused. That takes a route which anybody may write to, and one
   more log that somebody has to read.
 - **`upgrade-insecure-requests`.** The dashboard is served over plain http on one's own machine, which is where most people

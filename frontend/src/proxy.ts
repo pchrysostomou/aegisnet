@@ -71,7 +71,8 @@ const RETRY_SECONDS = 10;
  *
  * Text from a log is drawn as text, and this is for the day somebody gets that wrong. A script runs
  * when it carries the word of this one answer, or when such a script loaded it. Text that became
- * markup knows no such word, and it reaches no other machine either. */
+ * markup knows no such word, and it loads nothing from another machine and sends no form to one. It
+ * could still lead the reader to another address, and no policy can forbid that. */
 function contentPolicy(nonce: string): string {
   // `pnpm dev` alone: React rebuilds stack traces with `eval`, and Next's error overlay brings its
   // own styles.
@@ -97,6 +98,7 @@ const unavailablePage = (nonce: string) => `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="${RETRY_SECONDS}">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
 <title>Not available — AegisNet</title>
 <style nonce="${nonce}">
 :root { color-scheme: light dark; }
@@ -178,6 +180,7 @@ async function answer(request: NextRequest, headers: Headers, nonce: string) {
 }
 
 export const config = {
-  // Everything but Next's own assets and the icon of the tab, which a stranger may have as well.
-  matcher: ["/((?!_next/static|_next/image|icon.svg|favicon.ico).*)"],
+  // Everything but the files that the sign-in page is drawn with. The names are written to their
+  // end, because whatever else begins like one of them is a page, and no page goes without a policy.
+  matcher: ["/((?!_next/static/|icon\\.svg$).*)"],
 };

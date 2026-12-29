@@ -75,7 +75,7 @@ AegisNet is finished and no longer maintained. This is its last release, and no 
   after twelve hours without use, long before the refresh token itself would run out
   ([ADR-026](docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md)).
   Every page also says what it may run: the scripts that were sent with it, and nothing that somebody
-  got into a name, a note or a brief. It loads nothing from another machine
+  got into a name, a note or a brief. It loads nothing from another machine and sends no form to one
   ([ADR-054](docs/adr/ADR-054-a-page-runs-only-what-was-sent-with-it.md)).
 - **Service tokens** are the only credential ingest sensors hold. They carry the `ingest_service` role
   and can do nothing but ingest, report on their own sensor and read the version route. They are

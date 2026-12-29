@@ -262,8 +262,9 @@ review and nowhere else. The current answer is §6 of the threat model, which th
   A choice that was made before the case changed is dropped, and has to be made again.
 - **The budgets for signing in** (ADR-036). 20 for an account and 50 for an address, in place of five each. The lock
   still counts to five, so nobody gets more guesses at an account, and **R-9** says what one address may try now (T-2.1).
-- **A content policy on every page** (ADR-054). Behind the escaping of hostile text stands a second wall, and a test takes
 - **Guesses that arrive together** (ADR-036). An independent review of these changes sent twenty passwords in one moment, and
   the right one among them was let in. The lock had only ever counted attempts that came one after another, and the narrow
   budget had hidden it. Every password and every code is settled on the account as it is at that time now (T-2.1).
-  the first one away to see that it holds (T-1.3, T-4.4). No new route and no new egress in any of this.
+- **A content policy on every page** (ADR-054). Behind the escaping of hostile text stands a second wall, and a test takes
+  the first one away to see that it holds (T-1.3, T-4.4). It cannot forbid that a page leads its reader to another address.
+  No new route and no new egress in any of this.

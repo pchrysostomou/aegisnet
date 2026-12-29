@@ -62,7 +62,9 @@ in: put `RATE_LIMIT_LOGIN_PER_15MIN=20` and `RATE_LIMIT_LOGIN_IP_PER_15MIN=50` i
   them was let in.
 - Every page of the dashboard says what it may run, in a content policy with a random word that is another one each time
   (ADR-054). Text from a log is drawn as text and never as markup. Should that ever fail, the browser runs none of it,
-  and it neither loads anything from another machine nor sends anything there.
+  loads nothing from another machine and sends no form to one.
+- A stranger could ask the dashboard for an error at `/_next/image`, which resizes pictures. No page has a picture for it,
+  so it is off.
 
 ## [2.2.0] — 2026-12-29
 

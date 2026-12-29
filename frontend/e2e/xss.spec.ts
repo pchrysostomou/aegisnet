@@ -63,7 +63,7 @@ test("hostile note content renders as text and executes nothing", async ({ page 
   await expect(notes).toContainText("onerror=");
 });
 
-test("markup that gets into a page by mistake runs nothing and calls nobody", async ({
+test("markup that gets into a page by mistake runs nothing, loads nothing and sends no form", async ({
   page,
   refused,
 }) => {

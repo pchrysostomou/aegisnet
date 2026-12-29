@@ -211,7 +211,8 @@ describe("everything else", () => {
 
   it("passes by here, but for what the sign-in page is drawn with", () => {
     const passes = new RegExp(`^${config.matcher[0]}$`);
-    expect(["/", "/login", "/incidents", "/api/health"].filter((path) => !passes.test(path))).toEqual([]);
-    expect(["/icon.svg", "/_next/static/chunks/a.js"].filter((path) => passes.test(path))).toEqual([]);
+    const pages = ["/", "/login", "/incidents", "/api/health", "/favicon.ico", "/icon.svgz", "/_next/statics"];
+    const files = ["/icon.svg", "/_next/static/chunks/a.js"];
+    expect([...pages, ...files].filter((path) => passes.test(path))).toEqual(pages);
   });
 });

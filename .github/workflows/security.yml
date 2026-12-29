@@ -28,6 +28,7 @@ jobs:
   secrets:
     name: gitleaks · no secret in history or diff
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,6 +47,7 @@ jobs:
   python-deps:
     name: pip-audit · backend lockfile
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: backend
@@ -67,6 +69,7 @@ jobs:
   node-deps:
     name: pnpm audit · frontend lockfile
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
@@ -83,6 +86,7 @@ jobs:
   images:
     name: trivy · what is inside the images
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # `security-events: write` is what lets the last step publish a SARIF report. It is
     # scoped to this job rather than to the workflow, so the other three jobs keep the
     # read-only token they have always had.

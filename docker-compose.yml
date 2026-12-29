@@ -20,6 +20,11 @@ x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
   read_only: true
   restart: unless-stopped
+  # By itself Docker keeps everything that a container prints. With a sensor that hands over every
+  # minute that is 2 GB a year, so each container keeps its last 100 MB, which is about a month.
+  logging:
+    driver: json-file
+    options: {max-size: "20m", max-file: "5"}
 
 services:
   db:

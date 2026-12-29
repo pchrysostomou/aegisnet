@@ -241,7 +241,8 @@ it down at once, or a minute after a short connection is over.
 - **It takes space.** Twenty devices write about 135,000 records a day: 175 MB of log, of which Suricata's own
   rotation keeps two weeks compressed, and 230 MB in the database. With `RETENTION_ENABLED=true` in `.env`, and
   `make up` after it, events are deleted after 90 days, except those that an alert points at. Without it nothing is
-  ever deleted. Should the disk ever be full, what was sent waits and is stored once there is room again.
+  ever deleted. What AegisNet's own programs print is cut by itself, at 100 MB for each of the six. Should the disk
+  ever be full, what was sent waits and is stored once there is room again.
 - **It has a limit.** An hour with more than 200,000 records is not examined, and the queue says so. One sensor may
   hand over 200 MiB an hour. This is meant for a house or a small office.
 - **Stop it with `make compose-down`.** `make down` deletes the database as well.

@@ -36,6 +36,13 @@ export async function signIn(page: Page, who: { email: string; password: string 
   await page.waitForURL(/\/incidents/);
 }
 
+/** The demonstration's attack in four steps, which is the case with four rules. */
+export async function openTheAttack(page: Page) {
+  await page.goto("/incidents");
+  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
+  await row.getByRole("link", { name: /AEG-/ }).click();
+}
+
 /** Where a signed-in session is kept between tests. Gitignored: these files hold a live
  * session cookie for the operator's own stack. */
 export function statePath(role: "analyst" | "viewer"): string {

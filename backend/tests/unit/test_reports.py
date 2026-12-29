@@ -308,7 +308,7 @@ def test_the_offline_sample_is_never_presented_as_something_a_model_said() -> No
         incident=incident(), briefs=[brief(source=BriefSource.offline_fixture, model=None)]
     )
     assert "the offline sample committed to this repository, not a model" in document
-    assert "The same sample is shown for every case" in document
+    assert "No model wrote it. It tells of the demonstration's attack in four steps" in document
     assert "perplexity/sonar" not in document
     assert "Written by a language model" not in document
 
@@ -318,7 +318,7 @@ def test_a_brief_says_what_it_was_written_from() -> None:
     assert "Written by a language model from a redacted summary" in document
     assert "model `perplexity/sonar`" in document
     assert "It has spoken to nobody" in document
-    assert "The same sample" not in document
+    assert "No model wrote it" not in document
 
 
 def test_what_the_evidence_says_and_what_is_made_of_it_are_shown_apart() -> None:

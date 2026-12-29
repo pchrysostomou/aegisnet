@@ -417,8 +417,9 @@ _WRITTEN = (
     " an alert."
 )
 _OFFLINE = (
-    "> The same sample is shown for every case while brief generation is off. No model wrote it,"
-    " and it is not about this one."
+    "> The sample of this repository, stored because brief generation is off. No model wrote it. It"
+    " tells of the demonstration's attack in four steps, and what this case does not bear out is"
+    " marked."
 )
 
 

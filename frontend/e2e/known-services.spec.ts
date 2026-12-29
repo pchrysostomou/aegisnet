@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, openTheAttack, test } from "./fixtures";
 
 /**
  * "This is my doorbell. Do not open a case for it again", and taking it back (ADR-048).
@@ -6,9 +6,7 @@ import { expect, test } from "./fixtures";
  * The case ends as it began, because the other tests and the next run read it too.
  */
 test("a case closed as expected is remembered until somebody undoes it", async ({ page }) => {
-  await page.goto("/incidents");
-  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
-  await row.getByRole("link", { name: /AEG-/ }).click();
+  await openTheAttack(page);
   const number = (await page.locator(".case-ref").innerText()).trim();
 
   const form = page.getByRole("form", { name: "Move this case" });

@@ -21,7 +21,7 @@ describe("asking for a brief", () => {
   it("calls the sample a sample", () => {
     const html = shown("offline_fixture");
     expect(html).toContain("Store the sample");
-    expect(html).toContain("Nobody wrote it about this case");
+    expect(html).toContain("A person wrote it about the demonstration");
     expect(html).not.toContain("Generate");
   });
 

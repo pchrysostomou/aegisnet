@@ -1,5 +1,5 @@
 {
-  "summary": "Over roughly forty minutes, asset-A did four things. It tried forty ports of one external address, failed twelve authentications inside ninety seconds, then began contacting another external address every sixty seconds, and finally sent 400 MiB outbound, about eighty times its own seven-day p95. Each of them alone could have an ordinary explanation. The order they come in is what makes this worth an analyst's time.",
+  "summary": "Over roughly forty minutes, asset-A did four things. It tried forty ports of one external address, failed twelve authentications in 77 seconds, then began contacting another external address every sixty seconds, and finally sent 400 MiB outbound, about 69 times its own seven-day p95. Each of them alone could have an ordinary explanation. The order they come in is what makes this worth an analyst's time.",
   "claims": [
     {
       "text": "asset-A tried 40 distinct ports of a single external address inside ten minutes, with no reply on any of them.",
@@ -7,12 +7,12 @@
       "citations": []
     },
     {
-      "text": "Twelve authentication failures from asset-A fell inside a ninety-second window.",
+      "text": "Twelve authentication failures from asset-A fell within 77 seconds.",
       "kind": "observed",
       "citations": []
     },
     {
-      "text": "Fourteen connections to one external address, sixty seconds apart with jitter near 1.6%.",
+      "text": "Fourteen connections to one external address, sixty seconds apart with jitter near 2.2%.",
       "kind": "observed",
       "citations": []
     },

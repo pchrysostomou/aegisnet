@@ -18,6 +18,8 @@ test("with letters twice as large on a phone, everything grows and nothing is lo
     const seen = await page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
       const root = document.documentElement;
+      // The longest word that a status has, whatever other tests have done to the cases.
+      for (const badge of document.querySelectorAll(".status")) badge.textContent = "investigating";
       return {
         text: getComputedStyle(document.body).fontSize,
         sideways: root.scrollWidth - root.clientWidth,

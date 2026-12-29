@@ -365,10 +365,11 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
   .filters { gap: 0.65rem; }
   .filters .field { flex: 1 1 8rem; }
   .filters select, .filters input:not([type="checkbox"]) { width: 100%; min-width: 0; }
-  /* Each row of these tables becomes a block of its own, with the headings beside the values. */
+  /* Each row of these tables becomes a block of its own, with the headings beside the values. Two
+     stand next to each other as long as the longest status has room. */
   .stacks, .stacks tbody, .stacks caption { display: block; }
   .stacks thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .stacks tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; padding: 1rem 0.8rem; border-top: 1px solid var(--rule); }
+  .stacks tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(7.5rem, 50% - 0.5rem), 1fr)); gap: 0.6rem 1rem; padding: 1rem 0.8rem; border-top: 1px solid var(--rule); }
   .stacks td, .stacks tbody th { padding: 0; border: 0; }
   .stacks .wide { width: auto; grid-column: 1 / -1; }
   .stacks td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }

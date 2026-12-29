@@ -42,7 +42,7 @@ an alert is closed, a later sweep that finds more of the same makes `evidence`, 
 - `signatures`: what the signatures behind an alert of D-006 or D-002 recognise, as `{ "id", "text" }` in the words of
   their publisher, by their number;
 - `first_contact`: for a regular connection, `{ "at", "device_since" }`: when this device first called this network and
-  port, and since when the device itself is on record. Null for the other rules.
+  port, and since when the device itself is on record without a gap. Null for the other rules.
 
 `names` and `signatures` are empty and `first_contact` is null when looking them up takes longer than two seconds.
 

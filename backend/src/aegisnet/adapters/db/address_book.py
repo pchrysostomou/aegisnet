@@ -74,19 +74,32 @@ _NAMES: Final = text("""
 
 # The network is written as its first and last address, because only a range of single addresses
 # can be looked up in the index that starts with both ends of a connection.
+#
+# The nightly deletion keeps an old event only if an alert points at it (ADR-033). The records of a
+# device are whole from the first event at which none does. An older one says that the device was
+# there, and not whom else it called, so it may not make a service look new.
 _FIRST_CONTACTS: Final = text("""
-    SELECT a.device, a.network, a.port, contact.at, device.since
-    FROM unnest(CAST(:devices AS text[]), CAST(:networks AS text[]), CAST(:ports AS int[]))
-         AS a (device, network, port)
-    CROSS JOIN LATERAL (
+    WITH asked AS (
+        SELECT a.device, a.network, a.port
+        FROM unnest(CAST(:devices AS text[]), CAST(:networks AS text[]), CAST(:ports AS int[]))
+             AS a (device, network, port)
+    ), whole AS MATERIALIZED (
+        SELECT d.device, (
+            SELECT e.event_time FROM events e
+            WHERE e.src_ip = d.device::inet
+              AND NOT EXISTS (SELECT 1 FROM alert_events kept WHERE kept.event_id = e.id)
+            ORDER BY e.event_time LIMIT 1
+        ) AS since
+        FROM (SELECT DISTINCT device FROM asked) AS d
+    )
+    SELECT asked.device, asked.network, asked.port, contact.at,
+           least(contact.at, whole.since) AS since
+    FROM asked JOIN whole USING (device) CROSS JOIN LATERAL (
         SELECT min(e.event_time) AS at FROM events e
-        WHERE e.src_ip = a.device::inet AND e.dest_port = a.port
-          AND e.dest_ip >= host(a.network::cidr)::inet
-          AND e.dest_ip <= host(broadcast(a.network::cidr))::inet
+        WHERE e.src_ip = asked.device::inet AND e.dest_port = asked.port
+          AND e.dest_ip >= host(asked.network::cidr)::inet
+          AND e.dest_ip <= host(broadcast(asked.network::cidr))::inet
     ) AS contact
-    CROSS JOIN LATERAL (
-        SELECT min(e.event_time) AS since FROM events e WHERE e.src_ip = a.device::inet
-    ) AS device
     WHERE contact.at IS NOT NULL
 """)
 

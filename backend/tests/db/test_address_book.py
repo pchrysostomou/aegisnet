@@ -13,12 +13,15 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.address_book import SqlAddressBook
 from aegisnet.adapters.db.asset_store import SqlAssetStore
+from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlRuleStore
 from aegisnet.adapters.db.ingest_store import SqlIngestStore
+from aegisnet.adapters.db.retention_store import SqlRetentionStore
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.config import Settings
 from aegisnet.domain.assets import AssetSpec
-from aegisnet.domain.enums import IngestMethod, NameSource, SourceType
-from aegisnet.domain.ports import BatchProvenance, FirstContact, NameSeen, Service
+from aegisnet.domain.enums import EntityType, IngestMethod, NameSource, SampleRole, SourceType
+from aegisnet.domain.ports import BatchProvenance, FirstContact, NameSeen, NewAlert, Service
+from aegisnet.domain.retention import EVENTS
 from aegisnet.services.asset_service import AssetService
 from aegisnet.services.ingest_service import IngestService, limits_from_settings
 
@@ -35,7 +38,10 @@ SERVICE = Service(PLUG, "203.0.113.0/24", 443)
 @pytest.fixture(autouse=True)
 async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
     async with migrator_engine.begin() as connection:
-        for table in ("ingest_rejects", "events", "ingest_batches", "asset_networks", "assets"):
+        for table in (
+            *("alerts", "ingest_rejects", "events", "ingest_batches"),
+            *("asset_networks", "assets"),
+        ):
             await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
     yield
 
@@ -44,7 +50,7 @@ class Records:
     """The records of a sensor, minute by minute, and what the book reads out of them."""
 
     def __init__(self, engine: AsyncEngine, settings: Settings) -> None:
-        sessions = make_session_factory(engine)
+        self.sessions = sessions = make_session_factory(engine)
         self.book = SqlAddressBook(sessions)
         self.assets = SqlAssetStore(sessions)
         self.ingest = IngestService(SqlIngestStore(sessions), limits_from_settings(settings))
@@ -82,6 +88,44 @@ class Records:
         self.record(
             "dns", src, dest, at=at, port=53, dns=dns | {"rcode": "NOERROR", "answers": answers}
         )
+
+    async def alert(self, at: datetime, dest: str) -> None:
+        """An alert that points at the event of that moment."""
+        await SqlRuleStore(self.sessions).upsert(
+            rule_id="D-001",
+            name="port scan",
+            version=1,
+            base_severity=3,
+            window_seconds=600,
+            params={},
+            description="test",
+            mitre_hint=None,
+            now=T0,
+        )
+        async with self.sessions() as session:
+            event = await session.scalar(
+                text(
+                    "SELECT id FROM events WHERE event_time = :at AND dest_ip = CAST(:to AS inet)"
+                ),
+                {"at": at, "to": dest},
+            )
+        alert = NewAlert(
+            rule_id="D-001",
+            rule_version=1,
+            dedup_key=f"D-001:{at.isoformat()}:{dest}",
+            severity=3,
+            confidence=0.8,
+            severity_rationale={"result": 3},
+            entity_type=EntityType.src_ip,
+            entity_value=PLUG,
+            first_seen=at,
+            last_seen=at,
+            evidence={},
+            event_count=1,
+            samples=((event, SampleRole.first),),
+            assets=(),
+        )
+        await SqlAlertStore(self.sessions).create_many([alert], T0)
 
     async def names(self, *addresses: str, device: str | None = PLUG) -> set[NameSeen]:
         done = await self.ingest.ingest(self.lines, PROVENANCE)
@@ -175,6 +219,44 @@ async def test_the_first_contact_is_the_oldest_record_of_that_service(records: R
 
     assert found == {SERVICE: FirstContact(at=T0 - 3 * day, device_since=T0 - 9 * day)}
     assert await records.book.first_contacts([]) == {}
+
+
+async def test_an_old_service_does_not_look_new_once_its_old_calls_are_deleted(
+    records: Records, retention_engine: AsyncEngine
+) -> None:
+    """The nightly deletion keeps an old event only if an alert points at it. A television with
+    such an alert from January was on record since then, and the service of its maker since the day
+    up to which everything had been deleted. That is what a program that calls home looks like."""
+    day = 24 * 60 * MINUTE
+    scanned, flagged, new = "198.51.100.7", "192.0.2.9", "198.51.100.80"
+    for ago in range(200, -1, -10):
+        records.flow(PLUG, CLOUD, at=T0 - ago * day)
+        records.flow(PLUG, flagged, at=T0 - ago * day + MINUTE)
+    records.flow(PLUG, scanned, at=T0 - 195 * day)
+    records.flow(PLUG, new, at=T0 - 3 * day)
+    await records.names()
+    await records.alert(T0 - 195 * day, scanned)
+    await records.alert(T0 - 150 * day + MINUTE, flagged)
+    known, recent = Service(PLUG, "192.0.2.0/24", 443), Service(PLUG, f"{new}/32", 443)
+
+    before = await records.book.first_contacts([SERVICE, known, recent])
+    store = SqlRetentionStore(retention_engine)
+    await store.prune(EVENTS, T0 - 95 * day, batch=1_000, max_batches=1)
+    after = await records.book.first_contacts([SERVICE, known, recent])
+
+    since = T0 - 200 * day
+    assert before == {
+        SERVICE: FirstContact(at=since, device_since=since),
+        known: FirstContact(at=since + MINUTE, device_since=since),
+        recent: FirstContact(at=T0 - 3 * day, device_since=since),
+    }
+    whole = T0 - 90 * day
+    assert after == {
+        SERVICE: FirstContact(at=whole, device_since=whole),
+        # Its own alert says that it has been there for longer than that.
+        known: FirstContact(at=T0 - 150 * day + MINUTE, device_since=T0 - 150 * day + MINUTE),
+        recent: FirstContact(at=T0 - 3 * day, device_since=whole),
+    }
 
 
 async def test_a_lookup_that_takes_too_long_leaves_the_names_out(

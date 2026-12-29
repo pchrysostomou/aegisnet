@@ -488,6 +488,8 @@ class FirstContact:
 
     at: datetime
     device_since: datetime
+    """Since when the records of the device are whole. The two can be compared: a service that is
+    younger than this is new to the device."""
 
 
 @dataclass(frozen=True, slots=True)

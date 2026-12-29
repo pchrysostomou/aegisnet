@@ -536,7 +536,8 @@ class KnownServicePage(BaseModel):
 class FirstContactOut(BaseModel):
     at: datetime
     device_since: datetime
-    """The first record of the device itself. A contact as old as that says little."""
+    """Since when the records of the device itself are whole. A contact as old as that says
+    little."""
 
     @classmethod
     def of(cls, contact: FirstContact | None) -> FirstContactOut | None:

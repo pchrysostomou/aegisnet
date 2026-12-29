@@ -121,6 +121,8 @@ def test_a_regular_beacon_fires_and_reports_its_interval() -> None:
     assert hit.evidence["jitter"] < 0.05 and hit.confidence > 0.9 and hit.event_count == 30
     assert hit.evidence["pattern"] == "regular" and hit.evidence["regular_share"] == 1.0
     assert hit.signal_strength == 1.0  # 30 connections, threshold 10, saturates at 3x
+    [half] = detector.run(_window(_beacon(60, 15)))
+    assert half.signal_strength == 0.5
     assert detector.run(_window(_beacon(60, 9))) == []  # under min_connections
 
 

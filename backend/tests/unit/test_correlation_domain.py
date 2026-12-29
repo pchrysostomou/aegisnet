@@ -159,6 +159,17 @@ def test_a_gap_longer_than_the_join_window_starts_a_new_case() -> None:
     assert first.rule_ids == ("D-001",) and second.rule_ids == ("D-002",)
 
 
+def test_an_alert_exactly_at_a_limit_still_belongs_to_the_case() -> None:
+    first = alert("D-001", at=T0, number=1)
+    [case] = group([first, alert("D-002", at=first.last_seen + DEFAULT_JOIN_GAP, number=2)])
+    assert len(case.alerts) == 2
+
+    long = alert("D-004", at=T0, duration=MAX_INCIDENT_SPAN - timedelta(minutes=5), number=1)
+    last = alert("D-001", at=T0 + MAX_INCIDENT_SPAN - timedelta(seconds=30), number=2)
+    [case] = group([long, last])
+    assert case.window_end - case.window_start == MAX_INCIDENT_SPAN
+
+
 def test_activity_that_keeps_going_keeps_one_case_open() -> None:
     """Each alert is measured against the end of the case so far, so a conversation that
     continues stays one story even when it outlasts the join window overall."""

@@ -443,6 +443,14 @@ def test_a_truncated_case_says_so_rather_than_trailing_off() -> None:
     )
     assert "This is the beginning of a longer story" in document, "and says which part"
     assert "These are the newest notes" in document
+    limitations = document.partition("## Limitations of this document")[2]
+    assert "The timeline above is the beginning of a longer story, not all of it." in limitations
+    assert "Only the newest notes on this case are included." in limitations
+
+
+def test_a_description_is_told_even_when_an_asset_has_no_tags() -> None:
+    described = asset(tags=(), description="Prints the pay slips")
+    assert "Prints the pay slips" in render_report(incident=incident(), assets=[described])
 
 
 def test_the_document_is_tidy() -> None:

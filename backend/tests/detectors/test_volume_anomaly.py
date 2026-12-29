@@ -102,6 +102,20 @@ def test_an_asset_far_above_its_baseline_fires_with_a_reproducible_ratio() -> No
     assert detector.run(_window(_rows(59, 10), {ASSET: _baseline(20, 5, 30)})) == []  # just under
 
 
+def test_a_device_with_nothing_to_report_does_not_hide_the_next_one() -> None:
+    """They are judged one after another, in the order of their addresses."""
+    usual, too_new = "10.10.0.11", "10.10.0.12"
+    rows = [*_rows(5, 10, src=usual), *_rows(400, 40, src=too_new), *_rows(66, 33)]
+    baselines = {
+        usual: _baseline(20, 5, 30),
+        too_new: _baseline(20, 5, 30, samples=23),
+        ASSET: _baseline(20, 5, 30, samples=24),
+    }
+    [hit] = VolumeAnomalyDetector().run(_window(rows, baselines))
+    assert hit.entity.value == ASSET
+    assert hit.signal_strength == pytest.approx(1.1 / 3, abs=1e-3)  # it saturates at 3x
+
+
 def test_the_rule_abstains_without_a_usable_baseline() -> None:
     detector = VolumeAnomalyDetector()
     assert detector.run(_window(_rows(300, 30))) == []  # no baselines on the window at all

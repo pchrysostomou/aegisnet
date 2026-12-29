@@ -209,6 +209,26 @@ async def test_a_longer_interval_over_the_cap_is_swept_in_parts_that_find_the_sa
     assert all(end.minute == end.second == 0 for _, end in spans)
 
 
+async def test_an_interval_that_begins_late_in_an_hour_is_cut_at_the_next_one() -> None:
+    """Its middle lies in the hour that it begins in, and that hour is behind it."""
+    h = Harness(max_events=50)
+    for minutes in (15, 65):
+        h.scan(40, start=SWEEP_START + timedelta(minutes=minutes))
+    begin, end = SWEEP_START + timedelta(minutes=10), SWEEP_START + timedelta(minutes=80)
+    outcome = await h.service.sweep(begin, end)
+    assert outcome.alerts_created == 2 and not outcome.truncated
+    [first, second] = [(run.window_start, run.window_end) for run in outcome.runs]
+    assert first == (begin, SWEEP_START + timedelta(hours=1)) and second == (first[1], end)
+
+
+def test_an_interval_that_ends_on_the_hour_has_no_window_after_it() -> None:
+    one, two = SWEEP_START + timedelta(hours=1), SWEEP_START + timedelta(hours=2)
+    assert detection_service.grid_buckets(SWEEP_START, two, 3600) == [
+        (SWEEP_START, one),
+        (one, two),
+    ]
+
+
 async def test_only_the_hour_that_is_over_the_cap_is_skipped() -> None:
     h = Harness(max_events=50)
     h.scan(60, start=SWEEP_START + timedelta(minutes=5))

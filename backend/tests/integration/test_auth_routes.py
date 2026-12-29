@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from aegisnet.domain.enums import UserRole
@@ -152,6 +153,46 @@ def test_read_routes_fail_open_when_the_limiter_is_down(
 ) -> None:
     wiring.limiter.broken = True
     assert client.get("/api/v1/assets", headers=viewer_headers).status_code == 200
+
+
+async def test_whoever_asks_too_much_waits_and_nobody_else_does(tmp_path: Path) -> None:
+    settings = make_settings(
+        cookie_secure=False,
+        spool_dir=tmp_path / "spool",
+        secret_key=TEST_SECRET_KEY,
+        rate_limit_read_per_min=3,
+        rate_limit_default_per_min=1,
+    )
+    wiring = FakeWiring(settings, settings.spool_dir)
+    for email in (EMAIL, "maria@example.test"):
+        await wiring.add_user(email, UserRole.analyst)
+    with TestClient(create_app(settings, services_factory=wiring.factory())) as client:  # type: ignore[arg-type]
+        busy, other = _bearer(_login(client)), _bearer(_login(client, "maria@example.test"))
+        answers = [client.get("/api/v1/assets", headers=busy) for _ in range(4)]
+        assert [answer.status_code for answer in answers] == [200, 200, 200, 429]
+        assert answers[-1].json()["error"]["code"] == "rate_limited"
+        assert 1 <= int(answers[-1].headers["retry-after"]) <= 60
+        assert client.get("/api/v1/assets", headers=other).status_code == 200
+
+        asset = {"environment": "lab", "networks": []}  # changes have a number of their own
+        writes = [client.post("/api/v1/assets", json=asset, headers=busy) for _ in range(2)]
+        assert [answer.status_code for answer in writes] == [201, 429]
+
+
+async def test_the_address_that_somebody_signs_in_from_is_written_down_and_counted(
+    app: FastAPI, wiring: FakeWiring, client: TestClient, ana: UserRecord
+) -> None:
+    near, far = (
+        TestClient(app, client=(address, 50_000)) for address in ("192.0.2.7", "2001:db8::7")
+    )
+    assert _login(near).status_code == 200
+    assert wiring.audit_store.entries[-1].action == "auth.login_success"
+    assert str(wiring.audit_store.entries[-1].actor_ip) == "192.0.2.7"
+
+    for number in range(wiring.settings.rate_limit_login_ip_per_15min):
+        _login(near, f"guess-{number}@example.test", "wrong")
+    assert _login(near).status_code == 429
+    assert _login(far).status_code == 200, "one address does not shut the others out"
 
 
 @pytest.mark.parametrize(

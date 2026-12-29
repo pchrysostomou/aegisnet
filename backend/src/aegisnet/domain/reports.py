@@ -422,8 +422,7 @@ _WRITTEN = (
 )
 _OFFLINE = (
     "> The sample of this repository, stored because brief generation is off. No model wrote it. It"
-    " tells of the demonstration's attack in four steps, and what this case does not bear out is"
-    " marked."
+    " tells of the demonstration's attack in four steps, whatever case it stands on."
 )
 
 

@@ -102,9 +102,9 @@ function Origin({ brief }: { brief: Brief }) {
     return (
       <p className="notice">
         This is the <strong>offline sample</strong> committed to this repository, not something
-        a model wrote. It tells of the demonstration&apos;s attack in four steps, and what this case
-        does not bear out is marked. It is shown because brief generation is off or unconfigured,
-        so the feature can be seen without sending anything anywhere.
+        a model wrote. It tells of the demonstration&apos;s attack in four steps, whatever case it
+        stands on. It is shown because brief generation is off or unconfigured, so the feature can
+        be seen without sending anything anywhere.
       </p>
     );
   }

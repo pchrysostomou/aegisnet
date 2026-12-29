@@ -31,7 +31,6 @@ top.
 
 from __future__ import annotations
 
-import re
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -48,15 +47,11 @@ from aegisnet.api.deps import (
 )
 from aegisnet.domain.auth import Permission, Principal
 from aegisnet.domain.enums import AuditResult
+from aegisnet.domain.incidents import CASE_NUMBER
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
 
 MEDIA_TYPE: Final = "text/markdown; charset=utf-8"
-CASE_NUMBER: Final = re.compile(r"[A-Z]{3}-\d{4}-\d{4}")
-"""The shape `incident_case_seq` produces. The value goes into a response header, which is a
-line-oriented format, so it is checked rather than trusted — and the case number is the only
-field of the case that could go there at all: a title is written by whoever named the rule."""
-
 FALLBACK_FILENAME: Final = "incident-report.md"
 
 
@@ -65,6 +60,9 @@ class MarkdownResponse(PlainTextResponse):
 
 
 def _filename(case_number: str) -> str:
+    """The value goes into a response header, which is a line-oriented format, so it is checked
+    rather than trusted — and the case number is the only field of the case that could go there at
+    all: a title is written by whoever named the rule."""
     # `fullmatch`, not `match`: in Python `$` also matches immediately before a trailing
     # newline, so `AEG-2026-0001\n` would pass a `$`-anchored check and be interpolated into a
     # header. `$` is the one anchor that does not mean end of string.
@@ -115,4 +113,4 @@ async def export_report(
     )
 
 
-__all__ = ["CASE_NUMBER", "MEDIA_TYPE", "MarkdownResponse", "router"]
+__all__ = ["MEDIA_TYPE", "MarkdownResponse", "router"]

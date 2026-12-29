@@ -184,8 +184,8 @@ async def test_whatever_points_at_a_deleted_row_is_found_by_an_index(
         """
     )
     async with app_engine.connect() as connection:
-        rows = (await connection.execute(statement, {"pruned": list(PRUNABLE)})).tuples()
-        assert dict(rows.all()) == {"alert_events.event_id": True}
+        rows = (await connection.execute(statement, {"pruned": list(PRUNABLE)})).all()
+        assert [tuple(row) for row in rows] == [("alert_events.event_id", True)]
 
 
 # ---------------------------------------------------------------- what a prune leaves

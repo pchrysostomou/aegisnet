@@ -1,7 +1,10 @@
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
-  { key: "Referrer-Policy", value: "no-referrer" },
+  // No other site learns which page somebody comes from. The dashboard itself does, because with
+  // `no-referrer` a browser that sends a form without a script names its origin as `null`, and
+  // Next refuses that. A script does nothing for a form before it has arrived.
+  { key: "Referrer-Policy", value: "same-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 

@@ -10,8 +10,8 @@
 #   * Every service runs on a `read_only` root filesystem (THREAT_MODEL T-5.1). The writable
 #     paths below were measured with `docker diff` (ADR-037); each tmpfs says why it is there.
 #   * Images are pinned by tag, not digest: nothing here bumps a digest, so a digest pin would
-#     stop security patches arriving. The `images` job in security.yml scans
-#     every image instead. See THREAT_MODEL.md R-10 (#14); `make pin-digests` prints the digests.
+#     stop security patches arriving. `make build` fetches them. The `images` job in security.yml
+#     scans every image. See THREAT_MODEL.md R-10 (#14); `make pin-digests` prints the digests.
 
 name: aegisnet
 

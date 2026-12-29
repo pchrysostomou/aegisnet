@@ -145,8 +145,8 @@ All nine conditions were met. The evidence for each one is in the
   incident and off by default (R-2).
 - **One login budget per address.** Proxy headers are not trusted, so clients behind one NAT
   share one, of 50 tries in fifteen minutes (R-9).
-- **Base images and GitHub Actions are pinned by tag, not digest**, and nothing updates them any
-  more (R-10).
+- **Base images and GitHub Actions are pinned by tag, not digest**, and nothing moves them to a new
+  tag any more. The patches of the images come with `make build`, a step of every update (R-10).
 - **Two-step sign-in is each user's choice.** An administrator cannot require it, and whoever can run
   the operator CLI can turn it off or issue a reset code (R-13).
 - **No real answer of the model has been seen here.** There is no key, so nobody has asked Perplexity for a

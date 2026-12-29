@@ -218,8 +218,8 @@ it down at once, or a minute after a short connection is over.
   sudo systemctl start aegisnet-signatures    # without Emerging Threats: the two commands of section 2 for that
   ```
 
-  If AegisNet runs in that folder too, `git pull` has brought its new version as well, and `make up` and `make migrate`
-  follow.
+  If AegisNet runs in that folder too, `git pull` has brought its new version as well, and `make build`, `make up` and
+  `make migrate` follow.
 
 - **AegisNet may be away, and so may the sender.** It writes down in `/var/lib/aegisnet-sender` how far it got and
   goes on from there, through every file that Suricata's rotation put away in the meantime. That keeps them for two

@@ -87,8 +87,9 @@ the rules over it, which opens three cases. The last one asks for a password of 
 Open <http://127.0.0.1:3000> and sign in. [`docs/demo-script.md`](docs/demo-script.md) is a tour of three
 minutes.
 
-> **Updating an older version?** In its folder, run `git pull`, `make up` and `make migrate`. Everything it
-> holds stays.
+> **Updating an older version?** In its folder, run `git pull`, `make build`, `make up` and `make migrate`.
+> Everything it holds stays. `make build` also fetches the security patches of PostgreSQL, Redis and the other
+> images, so these commands are worth running now and then without a new version too.
 >
 > **Starting over in a new folder?** Run `make down` first. It deletes the old database, which has the passwords
 > of the old `.env`. `make up` warns when it finds one.

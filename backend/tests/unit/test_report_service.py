@@ -264,6 +264,14 @@ async def test_more_notes_than_a_document_holds_are_capped_and_flagged() -> None
     assert document.count("note ") >= MAX_NOTES
 
 
+async def test_a_case_that_just_fits_is_not_said_to_be_cut() -> None:
+    store = StubStore(entries=MAX_TIMELINE_ENTRIES, notes=MAX_NOTES, truncated=True)
+    _case_number, document = await _service(store).markdown(CASE_ID)
+
+    assert f"line {MAX_TIMELINE_ENTRIES - 1}" in document
+    assert "longer story" not in document and "newest notes" not in document
+
+
 async def test_an_unknown_case_is_refused_before_anything_is_gathered() -> None:
     store = StubStore(entries=5, notes=5, truncated=True)
     store.detail_missing = True
@@ -387,6 +395,15 @@ async def test_an_entity_that_is_not_an_address_is_not_looked_up() -> None:
     _case_number, document = await service.markdown(CASE_ID)
     assert escape("never-used") not in document
     assert "No asset in the inventory matches this case" in document
+
+
+async def test_the_asset_of_a_case_is_named_when_its_address_leads_nowhere_any_more() -> None:
+    """The computer has another address since then, and the case still knows which one it was."""
+    store = CaseWithAlerts([_alert("10.0.0.5")])
+    store.primary = uuid4()
+    service = _service(store, assets=StubAssets(named=_asset("app-01")))
+    _case_number, document = await service.markdown(CASE_ID)
+    assert escape("app-01") in document
 
 
 async def test_a_case_whose_primary_asset_was_deleted_still_renders() -> None:

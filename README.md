@@ -11,6 +11,9 @@ Zeek's as further evidence, looks for six signs of trouble, groups what it finds
 analyst a dashboard to work them. Its rules are deterministic, and each alert shows the numbers it was raised
 on. Nothing in it scans, blocks or contacts the network it watches.
 
+It is for whoever wants to follow a detection from the line in a log to the closed case, and for whoever wants to
+keep an eye on a small network of their own.
+
 <p align="center">
   <a href="docs/screenshots/incident-queue.png"><img src="docs/screenshots/incident-queue.png" width="880" alt="The incident queue with three cases. One is critical, because four rules agree about one machine. The other two are port scans."></a>
 </p>
@@ -21,7 +24,7 @@ See also <a href="docs/screenshots/incident-case.png">the critical case, opened<
 
 > **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-29) is the last one, and the project is no longer
 > maintained. Its dependencies are frozen, so a new advisory against a pinned version is expected and not a
-> regression.
+> regression. The scan for them repeats every week, and the *security* badge can turn red without a change here.
 
 [What it does](#what-it-does) · [Quickstart](#quickstart) · [Using it](#using-it) ·
 [How it is built](#how-it-is-built) · [How well it works](#how-well-it-works) · [Security](#security) ·
@@ -51,8 +54,8 @@ See also <a href="docs/screenshots/incident-case.png">the critical case, opened<
 
 4. **It shows why.** An alert says in one sentence what the machine did, what the addresses are called, and each
    number beside the one that the rule asks for, with samples of the connections behind it. A case has a
-   timeline, a workflow that the server enforces, and notes. Whoever closes a case can say that a service was
-   expected, which then opens no new one.
+   workflow that the server enforces, notes, and a timeline that says who did what. Whoever closes a case can say
+   that a service was expected, which then opens no new one.
 
 5. **It writes the case down.** A case exports as a Markdown report, the same bytes for as long as the case and
    the records behind it stay the same. An analyst can also ask an AI model for a brief. That is off by default:
@@ -105,8 +108,8 @@ curl -H "X-Ingest-Token: <token>" --data-binary @eve.json \
   "http://127.0.0.1:8000/api/v1/ingest/eve?source_label=sensor-1"
 ```
 
-The answer is `202` and says where to ask about the batch. The worker imports it, runs the rules over the
-hours it covers and opens the cases. Zeek's logs go to `/api/v1/ingest/zeek/conn` and
+The answer is `202` with the id of the batch, and `make batch ID=…` says how far it has come. The worker imports
+it, runs the rules over the hours it covers and opens the cases. Zeek's logs go to `/api/v1/ingest/zeek/conn` and
 `/api/v1/ingest/zeek/dns`, as JSON or in Zeek's own tab-separated form.
 
 One upload may hold 50 MiB or 200,000 lines, and a token may send 200 MiB an hour. `tools/send_events.py` cuts a
@@ -124,8 +127,9 @@ D-005 compares a machine with its own past, so it stays silent until the machine
 | export a case | `make export REF=AEG-2026-0001 > case.md` |
 | ask for a brief | `make brief REF=AEG-2026-0001`, once briefs are [turned on](docs/perplexity-integration.md#turning-it-on); until then the demonstration's cases get a sample |
 | run the rules over an interval | `make run-detectors FROM=2026-09-05T09:00:00Z TO=2026-09-05T16:00:00Z MODE=async` |
-| create an account | `make create-user EMAIL=… ROLE=viewer`, or `analyst`, or `admin` |
-| give it another role, or close it | `make change-user EMAIL=… ROLE=analyst` · `make change-user EMAIL=… ACTIVE=no` |
+| list the accounts, or create one | `make users` · `make create-user EMAIL=… ROLE=viewer`, or `analyst`, or `admin` |
+| say what cases call somebody | `NAME="Maria P."` behind either `create-user` or `change-user` |
+| give an account another role, or close it | `make change-user EMAIL=… ROLE=analyst` · `make change-user EMAIL=… ACTIVE=no` |
 | unlock one after too many wrong passwords | `make unlock-user EMAIL=…` |
 | replace a forgotten password | `make reset-password EMAIL=…`, which prints a code to use at `/reset` |
 | turn two-step sign-in off after a lost phone | `make reset-mfa EMAIL=…` |
@@ -207,7 +211,7 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | Real Suricata output from the project's own lab | Four rules fire on it. D-005 needs a day of history first, and no malware runs there for D-006 |
 | Recordings of 54 infected computers that no rule was designed with, read by a sensor set up as in [the guide](docs/live-sensor.md) | The rules find 34 of them, eight of those only because a signature knows that malware. The other 20 go unnoticed |
 | Recordings of 18 clean computers, read in the same way | Three are accused by mistake |
-| Eight days of a house full of devices, with nothing wrong | 11 to 15 alerts a day about devices that contact an online service at steady intervals. Whoever marks each service as expected when it first turns up has 15 to look at on the first day, and twelve more over the next seven. One day had six others, about a machine of the university that made the recordings, which opened 1,774 SSH sessions with two of the devices, probably to look for weak spots |
+| Eight days of a house full of devices, with nothing wrong | 11 to 15 alerts a day about devices that contact an online service at steady intervals. Whoever marks each service as expected when it first turns up has 15 to look at on the first day, and twelve more over the next seven. One day had six others, because a machine of the university that made the recordings opened 1,774 SSH sessions with two of the devices |
 | A rehearsal of a live network. For seven hours a sensor listened to recordings of that house and of an infected device, played back at their own pace, while other machines guessed passwords and scanned | The cases opened by themselves: within four minutes of the infected device's first call, and within three for the others. No record was lost, although parts of the system were stopped meanwhile |
 | Recordings of two computers with ransomware, played back to a sensor that had just been set up from nothing | A case opened for each of them within two minutes, counted from the malware's first call to its server for one and from its first attempt to spread for the other |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
@@ -219,7 +223,8 @@ waits for the case that has to open by itself.
 ## Security
 
 - **Accounts.** Three roles, passwords hashed with Argon2id, optional two-step sign-in with recovery codes, a
-  lock after five failures, and sessions that end on the server the moment they should.
+  lock after five failures, and sessions that the server ends at once when somebody signs out, changes how they
+  sign in or loses the account.
 - **The browser.** Tokens stay in cookies that no script can read. Text from a log is shown as it is. Notes and
   briefs may use simple formatting, and nothing that anybody wrote becomes HTML.
 - **Input.** An upload is limited in rate, size and time before a line of it is read, and then line by line.

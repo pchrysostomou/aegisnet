@@ -271,11 +271,12 @@ repository. What the filter does with stand-in answers, steered and honest, is i
 - Synthetic corpora are cleaner than real networks; T2 false-positive rates are optimistic.
 - Correlation is entity+time based, so multi-hop activity across unrelated entities will fragment into
   separate cases.
-- Citation checking never fetches anything. It verifies that a source is an https URL on a site the
-  operator listed, with no credentials in its authority, and that a claim only cites an id the brief
-  itself declared. That a page is at that URL, and that it says what the model claims, rests
-  entirely on the model — which is residual risk **R-7**, and why an uncited external claim is kept
-  and marked `UNVERIFIED` rather than silently dropped.
+- Citation checking never fetches anything. It verifies that a source is an https page on a site the
+  operator listed, that the API's own search returned that page
+  ([ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)), and that a claim only cites an id
+  the brief itself declared. Whether the page says what the claim says is for the reader to check. That is
+  residual risk **R-7**, and why an external claim without such a source is kept and marked `UNVERIFIED`
+  rather than silently dropped.
 
 ---
 

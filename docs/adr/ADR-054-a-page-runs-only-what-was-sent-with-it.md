@@ -13,8 +13,8 @@ the one way around both.
 
 That is one wall. The day a change opens a hole in it, the browser runs whatever comes through, as whoever is looking. Such a
 script could not read the session, which is in cookies that no script can read
-([ADR-026](ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md)). It could close cases. Somebody who read
-the published version looking for what is missing named this on 29 December 2026.
+([ADR-026](ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md)). It could close cases. A review of the
+published version named this on 29 December 2026.
 
 ## Decision
 

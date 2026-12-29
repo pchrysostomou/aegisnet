@@ -11,8 +11,8 @@ Every analyst may close a case, write on it and move it. The case kept what was 
 there without its author, and "Status changed from new to closed_benign" could have been anybody's. The audit trail knew, as
 an id, and only an administrator may read that.
 
-With two analysts, whom to ask is the first question about a closed case. Somebody who was given the published version and
-asked what a stranger would think of it found this on 29 December 2026.
+With two analysts, whom to ask is the first question about a closed case. A review of the published version found this on
+29 December 2026, by asking what a stranger would miss.
 
 ## Decision
 

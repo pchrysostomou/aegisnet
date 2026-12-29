@@ -144,7 +144,7 @@ All nine conditions were met. The evidence for each one is in the
 - **A requested brief still sends metadata**, redacted but not zero. Briefs are opt-in per
   incident and off by default (R-2).
 - **One login budget per address.** Proxy headers are not trusted, so clients behind one NAT
-  share a budget (R-9).
+  share one, of 50 tries in fifteen minutes (R-9).
 - **Base images and GitHub Actions are pinned by tag, not digest**, and nothing updates them any
   more (R-10).
 - **Two-step sign-in is each user's choice.** An administrator cannot require it, and whoever can run

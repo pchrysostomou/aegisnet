@@ -226,7 +226,7 @@ waits for the case that has to open by itself.
   lock after five failures, and sessions that the server ends at once when somebody signs out, changes how they
   sign in or loses the account.
 - **The browser.** Tokens stay in cookies that no script can read. Text from a log is shown as it is. Notes and
-  briefs may use simple formatting, and nothing that anybody wrote becomes HTML.
+  briefs may use simple formatting, and nothing that anybody wrote becomes HTML. A page runs no script but its own.
 - **Input.** An upload is limited in rate, size and time before a line of it is read, and then line by line.
 - **Audit.** Sign-ins, refused permissions, changes made over the API and an operator's changes to accounts go
   to a table that the application can add to and not edit.

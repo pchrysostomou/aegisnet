@@ -1,6 +1,7 @@
 # Reviews of the threat model
 
-The [threat model](../../THREAT_MODEL.md) was gone through at every milestone gate, and again for v2.2.0.
+The [threat model](../../THREAT_MODEL.md) was gone through at every milestone gate, and again for v2.2.0
+and v2.3.0.
 This page keeps what each review found, in the order they happened. Every entry says
 what was true when it was written: a count of unfinished rows in one of them is true as at that
 review and nowhere else. The current answer is §6 of the threat model, which the test suite checks.

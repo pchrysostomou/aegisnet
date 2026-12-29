@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { ANALYST, expect, givePassword, test } from "./fixtures";
+import { ANALYST, expect, givePassword, signIn, test } from "./fixtures";
 
 /**
  * What somebody typed outlives everything that can go wrong with sending it.
@@ -246,5 +246,17 @@ test.describe("signing in", () => {
     await loadAgain.click();
     await signOut.click();
     await page.waitForURL(/\/login/);
+  });
+
+  /** On a slow line somebody is done with the form before the scripts of the page are there. */
+  test.describe("before any script has arrived", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("the form works all the same, and so does signing out", async ({ page }) => {
+      await signIn(page, ANALYST);
+      await expect(page.getByRole("heading", { name: "Incidents" })).toBeVisible();
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    });
   });
 });

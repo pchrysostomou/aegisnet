@@ -26,7 +26,7 @@ allowed to be used rather than of the type itself.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Final, Literal
 
@@ -46,12 +46,18 @@ MAX_CITATION_ID = 999
 """The search numbers what it finds, and a model may keep that number."""
 MAX_RECOMMENDATIONS = 8
 
+MAX_TITLE = 200
+
 # https only, and no credentials in the URL. A citation is something a reader will click.
 _HTTPS_URL: Final = re.compile(r"^https://[^\s/@]+(?:/[^\s]*)?$")
+_HTTP: Final = re.compile(r"^http:", re.I)
+# How a model that searches may say where a sentence comes from: "[1]", "[web:1]". A brief says it
+# beside the claim, and in the text it would be a number that nobody measured.
+_MARKER: Final = re.compile(r"\s*+\[(?:[a-z]+:)?\d{1,3}\]", re.I)
 
 
 def _clean(value: str, limit: int) -> str:
-    return plain(value).strip()[:limit]
+    return _MARKER.sub("", plain(value)).strip()[:limit]
 
 
 class Strict(BaseModel):
@@ -64,7 +70,7 @@ class Strict(BaseModel):
 class Citation(Strict):
     id: Annotated[int, Field(ge=1, le=MAX_CITATION_ID)]
     url: Annotated[str, Field(max_length=500)]
-    title: Annotated[str, Field(max_length=200)]
+    title: Annotated[str, Field(max_length=MAX_TITLE)]
 
     @field_validator("url")
     @classmethod
@@ -77,7 +83,7 @@ class Citation(Strict):
     @field_validator("title")
     @classmethod
     def _clean_title(cls, value: str) -> str:
-        return _clean(value, 200)
+        return _clean(value, MAX_TITLE)
 
 
 class Claim(Strict):
@@ -221,17 +227,27 @@ def _note(count: int) -> str:
 
 
 def _from_listed_sources(
-    brief: InvestigationBrief, sources: Collection[str], found: Collection[str] | None
+    brief: InvestigationBrief, sources: Collection[str], found: Mapping[str, str] | None
 ) -> InvestigationBrief:
-    """The brief with only the citations a reader may be sent to. The page's title is its
-    publisher's text, so one that breaks a rule gives way to the name of the site."""
-    pages = None if found is None else {page_of(url) for url in found}
+    """The brief with only the citations a reader may be sent to.
+
+    The model says which page it means. Where that page is and what it is called are the search's
+    words, so nothing in a link is the model's own. A title is still a stranger's text, and one that
+    breaks a rule gives way to the name of the site.
+    """
+    given = {c.url: c.title for c in brief.citations} if found is None else found
+    pages = {}
+    for address, title in given.items():
+        url = listed(_HTTP.sub("https:", address), sources)
+        if url is not None:
+            pages[page_of(url)] = (url, _clean(title, MAX_TITLE))
     kept = {}
     for citation in brief.citations:
-        url = listed(citation.url, sources)
-        if url is not None and (pages is None or page_of(url) in pages):
-            title = read(citation.title, Voice.title)
-            shown = title.shown if not title.left_out else ""
+        page = pages.get(page_of(citation.url))
+        if page is not None:
+            url, title = page
+            reading = read(title, Voice.title)
+            shown = reading.shown if not reading.left_out else ""
             kept[citation.id] = citation.model_copy(
                 update={"url": url, "title": shown or url.split("/")[2]}
             )
@@ -247,14 +263,14 @@ def admit(
     *,
     packet: str | None = None,
     sources: Collection[str] | None = None,
-    found: Collection[str] | None = None,
+    found: Mapping[str, str] | None = None,
 ) -> Admitted:
     """Validate the shape, then apply the policy. Raises `ValidationError` for the first and
     `SafetyRejectedError` for the second, because the caller records them differently.
 
     ``packet`` is what the model was sent, ``sources`` is where it may send a reader, and
-    ``found`` is every address that its search returned. The sample committed to this repository has
-    none of them: nothing was sent, and we wrote its links.
+    ``found`` is every address that its search returned, with the title of the page. The sample
+    committed to this repository has none of them: nothing was sent, and we wrote its links.
     """
     answer = InvestigationBrief.model_validate(document)
     censor = Censor(packet)

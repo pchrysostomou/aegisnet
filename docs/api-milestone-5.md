@@ -87,7 +87,7 @@ the packet) or `external` (the model's own research, which must cite a source). 
 read. A client should show the kind beside the claim.
 
 `verified` is false when something that should be behind the claim is missing: an external one
-without a listed source, one that names a CVE, a technique or a group without one, or one that
+without an accepted source, one that names a CVE, a technique or a group without one, or one that
 states what nobody told the model. It says no more than that, so a `reading` can be `true`. Such a
 claim is kept and marked, never silently dropped. Where a single sentence is in doubt, the text
 itself has `[UNVERIFIED]` in it, and that can be in the summary, a claim, a recommendation's
@@ -95,8 +95,9 @@ itself has `[UNVERIFIED]` in it, and that can be in the summary, a claim, a reco
 of theirs that names a CVE, a technique or a group is always marked. `has_unverified` is the summary of all this for a client that wants to
 badge the whole brief. Every citation `url` is `https`, checked in the domain and again by the
 database. In an answer from the model it leads to a site that `BRIEF_SOURCE_DOMAINS` named when the
-brief was written. The offline sample is not held to that list, and neither is a brief that was
-stored before there was one.
+brief was written, and to a page that the model's search returned. Its `url` and `title` are the ones
+that the search gave ([ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)). The
+offline sample is held to neither rule, and nor is a brief that was stored before the rule existed.
 
 Sentences that are out of place are left out before a brief is stored. `limitations` then ends with
 *AegisNet left out 2 sentences of this answer. A brief carries no address, link or command, and
@@ -107,14 +108,14 @@ is only beside the point, is refused whole.
 `check_baseline`, `collect_more_evidence`, `correlate_with_other_cases`, `monitor`,
 `document_and_close`, `escalate`, `no_action_needed`. There is no vocabulary for acting on a
 system, and an answer that asks for one in its prose is refused whole. The one exception is an
-`external` claim with an accepted source: there it is what the source says, and it is kept.
+`external` claim that is not about the case: there only the sentence is left out.
 
 `failure_reason` is short and machine-readable: `budget_exhausted`, `budget_unavailable` (Redis could
 not count it), `response_too_large` (more than 256 KiB), `malformed_json` (the HTTP body),
 `answer_incomplete` (it ended before it was whole), `answer_failed` (the API did not finish it), `no_content`,
 `malformed_brief` (the model's own answer), `schema_rejected`, `safety_rejected`, `http_<status>`
-for a status the API returned, or an httpx exception's class name (`ConnectTimeout`,
-`ReadTimeout`, `ConnectError`, …) when the request never completed: the exception's *type* and
+for a status the API returned, or an exception's class name (`ConnectTimeout`,
+`ConnectError`, `TimeoutError`, …) when the request never completed: the exception's *type* and
 never the exception, because an httpx error carries the request, and the request carries the
 `Authorization` header. Briefs that a version before 2.2.0 stored can also say `disabled` or
 `unconfigured`.

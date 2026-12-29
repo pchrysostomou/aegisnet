@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from aegisnet.domain.briefs.sources import is_host_name, listed
+from aegisnet.domain.briefs.sources import is_host_name, listed, page_of
 
 pytestmark = pytest.mark.unit
 
@@ -58,6 +58,39 @@ def test_a_listed_site_and_everything_below_it_may_be_shown(url: str, shown: str
 )
 def test_nothing_that_only_looks_like_a_listed_site_is_shown(url: str) -> None:
     assert listed(url, SOURCES) is None
+
+
+PAGE = "https://www.cisa.gov/news/a-page"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.cisa.gov/news/a-page/",
+        "https://cisa.gov/news/a-page",
+        "http://WWW.CISA.gov/news/a-page?from=search#top",
+    ],
+)
+def test_two_spellings_of_one_address_lead_to_one_page(url: str) -> None:
+    assert page_of(url) == page_of(PAGE)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.cisa.gov/news/A-page",
+        "https://www.cisa.gov/news/a-page.html",
+        "https://www.cisa.gov/",
+        "https://us.cisa.gov/news/a-page",
+        "https://www.cisa.gov.evil.example/news/a-page",
+        "https://evil.example/www.cisa.gov/news/a-page",
+        "https://www./news/a-page",
+        "https://[broken/news/a-page",
+        "",
+    ],
+)
+def test_any_other_address_leads_to_another_page(url: str) -> None:
+    assert page_of(url) != page_of(PAGE)
 
 
 @pytest.mark.parametrize("name", ["attack.mitre.org", "ncsc.gov.uk", "a-b.example"])

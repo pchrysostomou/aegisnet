@@ -58,9 +58,10 @@ def page_of(url: str) -> str | None:
     """Which page an address leads to: what two spellings of one address have in common."""
     try:
         parts = urlsplit(url)
-        return f"{parts.hostname}{parts.path.rstrip('/')}" if parts.hostname else None
+        host = (parts.hostname or "").removeprefix("www.")
     except ValueError:
         return None
+    return f"{host}{parts.path.rstrip('/')}" if host else None
 
 
 __all__ = ["MAX_SOURCES", "is_host_name", "listed", "page_of"]

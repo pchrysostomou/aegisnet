@@ -328,7 +328,7 @@ its log and talks to AegisNet, and one fetches signatures:
   compensating control; `THREAT_MODEL.md` R-10 gives the reasoning and what the scan does not cover.
 - **A brief from the real Perplexity API.** The integration is built and off by default, and nobody has
   asked the real API for a brief from this repository
-  ([what was checked without a key](docs/perplexity-integration.md#turning-it-on)).
+  ([what was checked without a key](docs/perplexity-integration.md#what-has-not-been-tried)).
 
 ## Verification
 

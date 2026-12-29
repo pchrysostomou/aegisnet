@@ -12,17 +12,18 @@ order:
 * **The key is a `SecretStr` and every header is redacted before anything is logged.** The
   literal value is also in `Settings.secret_values()`, so the log scrubber would catch it even
   if this file were wrong (T-3.3).
-* **Bounded everything**: one connect/read timeout, a small number of retries with jitter,
-  a cap on the bytes of an answer that are received at all, and a daily call budget with a hard
-  stop — shared across processes in Redis, because a cap each process counts separately is a cap
-  for each process (T-3.4, T-4.5).
+* **Bounded everything**: a time limit on each attempt, a small number of retries with jitter and
+  after the pause that the API asks for, a cap on the bytes of an answer that are received at all,
+  and a daily call budget with a hard stop — shared across processes in Redis, because a cap each
+  process counts separately is a cap for each process (T-3.4, T-4.5).
 * **`verify` is never touched.** httpx verifies by default; there is no setting here to turn
   that off, because a setting that exists is a setting somebody sets (T-3.6).
 * **The model searches a list of sites, and nowhere else.** It reads the web to answer, and a
   page it reads is the one place an attacker can still write to it (T-4.1). The list is sent with
   the question and applied again to every link that comes back (T-4.2).
 * **A source is one that the search returned.** The API lists what it found beside the model's own
-  words. An address the model wrote and the search did not is not a source (ADR-052).
+  words, and the address and the title of a source are taken from there. What only the model wrote
+  is not a source (ADR-052).
 """
 
 from __future__ import annotations
@@ -54,6 +55,9 @@ logger = get_logger(__name__)
 
 AGENT_PATH: Final = "/v1/agent"
 RETRY_STATUS: Final = frozenset({429, 500, 502, 503, 504})
+CONNECT_SECONDS: Final = 10.0
+LONGEST_PAUSE: Final = 5
+"""How many seconds the API may ask us to wait. An analyst is waiting too."""
 SEARCH_TOKENS: Final = 6000
 PAGE_TOKENS: Final = 1200
 """How much text one search brings back, in all and from one page. It is paid for, and it comes back
@@ -79,8 +83,11 @@ Answer only with JSON matching this shape:
 Rules:
 - Write in English.
 - "observed" claims must follow from the packet alone. "external" claims are your own research \
-and MUST cite a source by id. Search before you write one. Every citation is an https page that \
-your search returned, with its address as it came, on one of these sites: <sources>.
+and MUST cite a source by id. Search before you write one. Every citation is a page that your \
+search returned, on one of these sites: <sources>. Copy its address exactly, with https:// where \
+it has http://.
+- The number of a source goes in "citations" alone. Never put a marker such as [1] or [web:1] in \
+the text.
 - Never put a link, an address, an e-mail, a telephone number or a command in the text itself.
 - Name only the tokens, rules and case number that are in the packet.
 - "summary", "observed" claims and "limitations" say what the packet shows. It cannot show who \
@@ -225,20 +232,24 @@ class PerplexityClient:
             # A few compressed kilobytes can be many megabytes once they are read.
             "Accept-Encoding": "identity",
         }
-        timeout = httpx.Timeout(self._settings.perplexity_timeout_seconds)
+        limit = self._settings.perplexity_timeout_seconds
         attempts = self._settings.perplexity_max_retries + 1
         last = "no attempt was made"
 
         async with httpx.AsyncClient(
             base_url=self._settings.perplexity_base_url,
-            timeout=timeout,
+            timeout=httpx.Timeout(limit, connect=min(limit, CONNECT_SECONDS)),
             transport=self._transport,
             follow_redirects=False,
         ) as client:
             for attempt in range(attempts):
+                asked = 0
                 try:
-                    status, body = await self._ask(client, payload, headers)
-                except httpx.HTTPError as error:
+                    # httpx measures each wait by itself, so an answer that drips in would have no
+                    # end. This is one limit for the attempt as a whole.
+                    async with asyncio.timeout(limit):
+                        status, body, asked = await self._ask(client, payload, headers)
+                except (httpx.HTTPError, TimeoutError) as error:
                     # The exception type, never the exception — an httpx error can carry the
                     # request, and the request carries the Authorization header.
                     last = type(error).__name__
@@ -254,7 +265,7 @@ class PerplexityClient:
                         "brief_request_refused",
                         extra={"attempt": attempt + 1, "status": status, "packet": digest[:12]},
                     )
-                    if status not in RETRY_STATUS:
+                    if status not in RETRY_STATUS or asked > LONGEST_PAUSE:
                         raise BriefUnavailableError(last, "the API refused the request")
                 if attempt < attempts - 1:
                     # Jittered, so a fleet of workers that all failed together do not all come
@@ -262,14 +273,15 @@ class PerplexityClient:
                     # not a secret, but a module that cannot be seeded is one less thing for a
                     # reader — or a scanner — to have to reason about.
                     jitter = 0.5 + secrets.randbelow(1000) / 1000
-                    await self._sleep(0.5 * (2**attempt) * jitter)
+                    await self._sleep(asked + 0.5 * (2**attempt) * jitter)
         raise BriefUnavailableError(last, "the API did not answer")
 
     async def _ask(
         self, client: httpx.AsyncClient, payload: dict[str, Any], headers: dict[str, str]
-    ) -> tuple[int, bytes]:
-        """The status, and the body of an answer. It is taken in as it comes and given up at the
-        cap, so an answer without end costs no more memory than one that is a little too long."""
+    ) -> tuple[int, bytes, int]:
+        """The status, the body of an answer, and how long the API asks us to wait. The body is
+        taken in as it comes and given up at the cap, so an answer without end costs no more memory
+        than one that is a little too long."""
         cap = self._settings.perplexity_max_response_bytes
         body = bytearray()
         async with client.stream("POST", AGENT_PATH, json=payload, headers=headers) as response:
@@ -280,7 +292,7 @@ class PerplexityClient:
                         raise BriefUnavailableError(
                             "response_too_large", f"the API returned more than {cap} bytes"
                         )
-            return response.status_code, bytes(body)
+            return response.status_code, bytes(body), _asked_to_wait(response)
 
     def _read(self, body: bytes, digest: str) -> dict[str, Any]:
         try:
@@ -356,12 +368,23 @@ def _content(raw: dict[str, Any]) -> str:
     return "".join(part["text"] for part in parts if isinstance(part.get("text"), str))
 
 
-def _found(raw: dict[str, Any]) -> frozenset[str]:
-    """Every address the search returned. The API writes this list and the model does not, so a
-    model that was steered cannot add to it."""
+def _found(raw: dict[str, Any]) -> dict[str, str]:
+    """Every address the search returned, and the title of its page. The API writes this list and
+    the model does not, so a model that was steered cannot add to it."""
     searches = _items(raw.get("output"), "search_results")
     results = [result for search in searches for result in _items(search.get("results"))]
-    return frozenset(result["url"] for result in results if isinstance(result.get("url"), str))
+    return {
+        result["url"]: result["title"] if isinstance(result.get("title"), str) else ""
+        for result in results
+        if isinstance(result.get("url"), str)
+    }
+
+
+def _asked_to_wait(response: httpx.Response) -> int:
+    """The seconds in ``Retry-After``. It may name a date instead, and then our own pause has to do.
+    Six digits are more than anybody here will wait, and no number that takes long to read."""
+    asked = response.headers.get("retry-after", "")
+    return int(asked[:6]) if asked.isascii() and asked.isdecimal() else 0
 
 
 def _usage(raw: dict[str, Any], key: str) -> int | None:

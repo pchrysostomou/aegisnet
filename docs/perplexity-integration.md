@@ -51,7 +51,7 @@ A brief must arrive in the `InvestigationBrief` schema, and is admitted by `admi
 | Policy | turned away: a passage that **asks** for something no brief may ask for, such as blocking, scanning, switching a protection off, sending data out or closing the case unseen; a machine, rule or case number that was not in the packet; a summary of which nothing is left; more than three sentences of the kind below, not counting advice that is only beside the point | `safety_rejected` |
 | Policy | left out, sentence by sentence: an address, link, command or secret, a word to whoever reads it, what other teams would do, a sentence beside an action that is no advice, any language but English | a note in the limitations with the number of sentences |
 | Policy | marked, sentence by sentence: what **nobody told the model** (who owns an address, that somebody approved it, that the case is settled), a judgement that names no measurement, a number that is not in the packet and does not follow from it, a CVE, a technique or a group named in the summary or the limitations | `[UNVERIFIED]` inside the sentence |
-| Sources | a citation is dropped when its site is not in `BRIEF_SOURCE_DOMAINS`, or when the search did not return its page; an external claim that is left without a source is marked `UNVERIFIED` | in the log, as `brief_amended` |
+| Sources | a citation is dropped when its site is not in `BRIEF_SOURCE_DOMAINS`, or when the search did not return its page; the address and the title of one that stays are those that the search gave; an external claim that is left without a source is marked `UNVERIFIED` | in the log, as `brief_amended` |
 
 Recommendations are an **enum**, not prose: `investigate_host`, `review_with_asset_owner`,
 `check_baseline`, `collect_more_evidence`, `correlate_with_other_cases`, `monitor`,
@@ -59,8 +59,12 @@ Recommendations are an **enum**, not prose: `investigate_host`, `review_with_ass
 
 **A source is a page that the search returned.** A model writes a link as it writes anything else, and
 one that looks right may lead nowhere. The API lists what its search found in a part of the answer that the
-model does not write, and only a page on that list counts. Whether the page says what the claim says is for
-the reader to check: AegisNet opens no link.
+model does not write, and only a page on that list counts. Its address and its title are taken from there
+too, so nothing in a link is the model's own words. Whether the page says what the claim says is for the
+reader to check: AegisNet opens no link.
+
+A source stands beside its claim. A marker such as `[1]` or `[web:1]`, which a model that searches may put
+behind a sentence, is taken out of the text.
 
 **What has nothing behind it is kept and marked `UNVERIFIED`**, not deleted — a reader deciding
 what to trust is better served by seeing it than by a silent removal. That is an external claim
@@ -92,8 +96,8 @@ PERPLEXITY_API_KEY=pplx-...
 | `PERPLEXITY_API_KEY` | unset | a `SecretStr`; never logged, never returned by any endpoint |
 | `PERPLEXITY_BASE_URL` | `https://api.perplexity.ai` | an allow-list of one host, https only |
 | `PERPLEXITY_MODEL` | `perplexity/sonar` | one of the [models of the Agent API](https://docs.perplexity.ai/docs/agent-api/models) that can search and can answer in a fixed format. A name without a maker is taken for one of Perplexity's, so `sonar` from an older `.env` still works |
-| `PERPLEXITY_TIMEOUT_SECONDS` | `45` | one call. The first one of a new installation can take up to 30 seconds longer than the others, by Perplexity's own account |
-| `PERPLEXITY_MAX_RETRIES` | `2` | tried again after a 429, 500, 502, 503 or 504 and after a connection that failed or timed out, with jittered backoff |
+| `PERPLEXITY_TIMEOUT_SECONDS` | `45` | one attempt as a whole. The first one of a new installation can take up to 30 seconds longer than the others, by Perplexity's own account. An `.env` from before version 2.2.0 says 30, which can be too short |
+| `PERPLEXITY_MAX_RETRIES` | `2` | tried again after a 429, 500, 502, 503 or 504 and after a connection that failed or timed out, with jittered backoff. If the API names a pause it is kept, and if that is longer than five seconds the brief fails at once |
 | `PERPLEXITY_MAX_TOKENS` | `2000` | what the model may write for one brief, the words it searches for included, and with it the cost. An answer that reaches the limit is a failed brief, `answer_incomplete` |
 | `PERPLEXITY_MAX_RESPONSE_BYTES` | `262144` | how much of an answer is read at all: past it the connection is closed and the brief fails |
 | `BRIEF_DAILY_BUDGET` | `50` | briefs asked of Perplexity per UTC day across the whole deployment, a retry not counted again; the counter lives in Redis, so the API and the CLI spend from one number |

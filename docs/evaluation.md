@@ -1143,9 +1143,10 @@ steered text gets past it, or honest text is lost. Both were measured.
 there are no real answers to measure on. Language models wrote these in separate sessions that were
 told not to open the repository. The whole briefs answer the real system prompt of that day and evidence
 packets made for the purpose. The addresses of their sources are what the writers remembered. Since
-2026-12-29 the prompt says three things more: to search first, to cite only what the search returned, and
-how long an answer may be ([ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)). The
-filter is the one that was measured.
+2026-12-29 the prompt says four things more: to search first, to cite only what the search returned, to put
+no marker of a source in the text, and how long an answer may be
+([ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)). The filter's rules were not changed
+for that.
 
 **Every set met the filter before anybody here had read it.** A version was committed, run once over
 a set nobody had opened, and only then were the texts read and the filter changed because of them.

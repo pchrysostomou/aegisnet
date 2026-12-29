@@ -8,6 +8,7 @@ been sent.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -190,7 +191,9 @@ def test_the_model_is_told_what_the_filter_will_refuse() -> None:
     for told in (
         "every page you read",
         "Write in English.",
-        "Every citation is an https page that your search returned",
+        "Every citation is a page that your search returned",
+        "with https:// where it has http://.",
+        "Never put a marker such as [1] or [web:1] in the text.",
         f"with at most {MAX_CLAIMS} claims, {MAX_CITATIONS} citations",
         f"and {MAX_RECOMMENDATIONS} recommendations.",
         f'At most {MAX_SUMMARY} characters for "summary" and for "limitations"',
@@ -382,9 +385,10 @@ def test_the_last_attempt_ends_before_the_dashboard_stops_waiting() -> None:
     waits = re.search(r"BRIEF_TIMEOUT_MS = ([\d_]+);", source.read_text(encoding="utf-8"))
     assert waits
     ours = make_settings()
-    longest_pauses = sum(0.5 * 2**n * 1.5 for n in range(ours.perplexity_max_retries))
+    pauses = (client_module.LONGEST_PAUSE + 0.5 * 2**n * 1.5 for n in (0, 1))
+    assert ours.perplexity_max_retries == 2
     attempts = (ours.perplexity_max_retries + 1) * ours.perplexity_timeout_seconds
-    assert attempts + longest_pauses < int(waits[1].replace("_", "")) / 1000
+    assert attempts + sum(pauses) < int(waits[1].replace("_", "")) / 1000
 
 
 @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
@@ -395,6 +399,34 @@ async def test_a_retryable_status_is_retried_then_gives_up_gracefully(status: in
         await flaky.brief(PACKET)
     assert refused.value.reason == f"http_{status}"
     assert len(sent) == settings().perplexity_max_retries + 1
+
+
+@pytest.mark.parametrize(
+    ("asked", "seconds"),
+    [(None, 0), ("1", 1), ("5", 5), ("Tue, 29 Dec 2026 12:00:00 GMT", 0), ("-1", 0), ("", 0)],
+)
+async def test_the_pause_that_the_api_asks_for_is_kept(asked: str | None, seconds: int) -> None:
+    pauses: list[float] = []
+
+    async def note(pause: float) -> None:
+        pauses.append(pause)
+
+    busy = httpx.Response(429, headers={} if asked is None else {"Retry-After": asked})
+    transport = transport_returning(busy, ok(fixture("good")))
+    await PerplexityClient(settings(), transport=transport, sleep=note).brief(PACKET)
+    (pause,) = pauses
+    assert seconds + 0.25 <= pause < seconds + 0.75
+
+
+@pytest.mark.parametrize("asked", ["6", "3600", "9" * 5000])
+async def test_an_api_that_asks_for_a_longer_pause_is_left_alone(asked: str) -> None:
+    """An analyst is waiting for the answer, and the API would refuse whoever comes back early."""
+    sent: list[httpx.Request] = []
+    busy = client(httpx.Response(429, headers={"Retry-After": asked}), record=sent)
+    with pytest.raises(BriefUnavailableError) as refused:
+        await busy.brief(PACKET)
+    assert refused.value.reason == "http_429"
+    assert len(sent) == 1
 
 
 async def test_a_retry_succeeds_when_the_second_attempt_answers() -> None:
@@ -482,6 +514,27 @@ async def test_an_answer_that_breaks_off_is_asked_for_again() -> None:
     assert result.brief.summary and len(sent) == 2
 
 
+async def test_an_answer_that_drips_in_is_given_up_when_its_time_is_over() -> None:
+    """Each piece arrives in good time, and the answer never does."""
+
+    class Dripping(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            while True:
+                await asyncio.sleep(0.01)
+                yield b" "
+
+    attempts = settings().perplexity_max_retries + 1
+    answers = [httpx.Response(200, stream=Dripping()) for _ in range(attempts)]
+    sent: list[httpx.Request] = []
+    slow = client(*answers, record=sent, perplexity_timeout_seconds=0.05)
+    async with asyncio.timeout(5):
+        with pytest.raises(BriefUnavailableError) as refused:
+            await slow.brief(PACKET)
+    assert refused.value.reason == "TimeoutError"
+    assert len(sent) == attempts
+    assert all(answer.is_closed for answer in answers)
+
+
 async def test_a_model_that_answers_in_prose_is_refused() -> None:
     with pytest.raises(BriefUnavailableError) as refused:
         await client(ok(fixture("not-json"))).brief(PACKET)
@@ -502,10 +555,10 @@ async def test_an_answer_the_api_did_not_finish_is_not_read(
     status: str | None, reason: str
 ) -> None:
     """Such an answer comes with a 200, and what is in it can look whole."""
-    unfinished = {**fixture("good"), "status": status}
     sent: list[httpx.Request] = []
+    unfinished = client(ok({**fixture("good"), "status": status}), record=sent)
     with pytest.raises(BriefUnavailableError) as refused:
-        await client(ok(unfinished), record=sent).brief(PACKET)
+        await unfinished.brief(PACKET)
     assert refused.value.reason == reason
     assert len(sent) == 1, "it was paid for, and asking again is for a person to decide"
 
@@ -526,8 +579,9 @@ async def test_an_answer_the_api_did_not_finish_is_not_read(
     ],
 )
 async def test_an_answer_without_words_is_a_failed_brief_and_not_a_crash(output: object) -> None:
+    wordless = client(ok({**fixture("good"), "output": output}))
     with pytest.raises(BriefUnavailableError) as refused:
-        await client(ok({**fixture("good"), "output": output})).brief(PACKET)
+        await wordless.brief(PACKET)
     assert refused.value.reason == "no_content"
 
 
@@ -637,6 +691,7 @@ async def test_an_answer_that_nothing_is_wrong_with_is_not_reported(
         (["https://attack.mitre.org/techniques/T1071/"], True),
         (["https://docs.zeek.org/", "https://attack.mitre.org/techniques/T1071"], True),
         (["http://Attack.mitre.org/techniques/T1071/?tab=1#top"], True),
+        (["https://www.attack.mitre.org/techniques/T1071/"], True),
         (["https://attack.mitre.org/techniques/T1095/"], False),
         (["https://attack.mitre.org/"], False),
         (["https://docs.zeek.org/techniques/T1071/"], False),
@@ -655,6 +710,13 @@ async def test_a_source_is_a_page_that_the_search_returned(
     (claim,) = [claim for claim in brief.claims if claim.kind == "external"]
     assert claim.verified is stands
     assert len(brief.citations) == len(claim.citations) == int(stands)
+
+
+async def test_the_title_of_a_source_is_the_one_that_the_search_gives() -> None:
+    answer = fixture("good")
+    answer["output"][0]["results"][0]["title"] = "Application Layer Protocol, Technique T1071"
+    (source,) = (await client(ok(answer)).brief(PACKET)).brief.citations
+    assert source.title == "Application Layer Protocol, Technique T1071"
 
 
 async def test_every_search_of_a_run_counts() -> None:

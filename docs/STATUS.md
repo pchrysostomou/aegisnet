@@ -148,7 +148,7 @@ All nine conditions were met. The evidence for each one is in the
   the operator CLI can turn it off or issue a reset code (R-13).
 - **No real answer of the model has been seen here.** There is no key, so nobody has asked Perplexity for a
   brief from this repository. The request agrees with the description that Perplexity publishes of its API,
-  and briefs are off by default ([Perplexity integration](perplexity-integration.md#turning-it-on)).
+  and briefs are off by default ([Perplexity integration](perplexity-integration.md#what-has-not-been-tried)).
 - **It is a lab, not a production product.** It runs on one machine, bound to loopback, without TLS
   or user administration over HTTP. See
   [What is not there](../SECURITY.md#what-is-not-there).

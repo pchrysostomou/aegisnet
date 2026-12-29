@@ -26,7 +26,9 @@ so the reader of a port scan could not see how many ports, or how many the rule 
    ([ADR-029](ADR-029-nothing-leaves-that-was-not-named.md)). A name is text that the owner of a server or the author of
    malware chose, so it is never sent anywhere, and the page says that it does not prove who answered.
 4. **The first contact is shown beside it:** when this device first called this network and port, and since when the
-   device is on record at all. The second date is needed to read the first.
+   device is on record at all. The second date is needed to read the first. Once old events are deleted, it is the date
+   from which on the device's records are whole. The few older ones that alerts have kept would make every service look
+   newer than the device.
 5. **A case is called what happened and who did it**, `Port scan and beaconing from ws-42.lab.example.test
    (10.10.0.42)`. The name of the machine comes from the inventory, when the inventory knows it.
 6. **Every rule says what it found in one sentence**, and every number behind it stands next to the number that the rule

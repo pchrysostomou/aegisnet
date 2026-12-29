@@ -616,6 +616,9 @@ class AlertEvent(Base):
     )
     role: Mapped[SampleRole] = mapped_column(SAMPLE_ROLE, nullable=False)
 
+    # PostgreSQL asks for it once for every event that is deleted.
+    __table_args__ = (Index("ix_alert_events_event_id", "event_id"),)
+
 
 class AlertAsset(Base):
     __tablename__ = "alert_assets"

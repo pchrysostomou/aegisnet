@@ -1,6 +1,6 @@
 # The database
 
-PostgreSQL 16: 25 tables, built by ten Alembic migrations. The head is `0010_sensor_reports`.
+PostgreSQL 16: 25 tables, built by eleven Alembic migrations. The head is `0011_alert_events_event_id`.
 
 | Migration | What it adds |
 |---|---|
@@ -14,6 +14,7 @@ PostgreSQL 16: 25 tables, built by ten Alembic migrations. The head is `0010_sen
 | `0008_account_security` | two-step sign-in, `mfa_recovery_codes`, `password_resets` and `session_epoch` |
 | `0009_known_services` | `known_services`, and the reason why an alert opened no case |
 | `0010_sensor_reports` | `sensor_reports` |
+| `0011_alert_events_event_id` | the index with which an event can be deleted quickly |
 
 **Conventions.** Primary keys are `uuid` (`gen_random_uuid()`, built into PostgreSQL), except in the two
 link tables of an alert, the link table of a case, and `audit_log`. Every time is a `timestamptz` in UTC.
@@ -215,7 +216,7 @@ Indexes: `(first_seen DESC, id DESC)`, `(severity DESC, first_seen DESC)`,
 `(entity_type, entity_value, first_seen)`, `GIN (evidence)`.
 
 `alert_events`: `alert_id`, `event_id` (together the primary key), `role` enum(`first`,`last`,`peak`,`sample`);
-at most 50 for one alert.
+at most 50 for one alert. Index: `(event_id)`, which PostgreSQL uses for every event that is deleted.
 `alert_assets`: `alert_id`, `asset_id` (together the primary key), `role` enum(`source`,`destination`).
 
 ### `asset_baselines`

@@ -168,6 +168,26 @@ async def test_no_table_is_prunable_without_being_in_the_policy(
         assert {r[0] for r in rows} == set(PRUNABLE)
 
 
+async def test_whatever_points_at_a_deleted_row_is_found_by_an_index(
+    app_engine: AsyncEngine,
+) -> None:
+    """PostgreSQL looks for it once for every row that goes. Without an index each look reads the
+    whole table, and after a year the events of a day took longer to delete than the job may run."""
+    statement = text(
+        """
+        SELECT c.conrelid::regclass::text || '.' || a.attname,
+               EXISTS (SELECT 1 FROM pg_index AS i
+                        WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1])
+          FROM pg_constraint AS c
+          JOIN pg_attribute AS a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+         WHERE c.contype = 'f' AND c.confrelid::regclass::text = ANY(:pruned)
+        """
+    )
+    async with app_engine.connect() as connection:
+        rows = (await connection.execute(statement, {"pruned": list(PRUNABLE)})).all()
+        assert [tuple(row) for row in rows] == [("alert_events.event_id", True)]
+
+
 # ---------------------------------------------------------------- what a prune leaves
 
 

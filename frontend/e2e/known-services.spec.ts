@@ -28,8 +28,12 @@ test("a case closed as expected is remembered until somebody undoes it", async (
   await expect(page.getByRole("heading", { level: 2, name: "Known services" })).toBeVisible();
   const known = page.getByRole("row").filter({ has: page.getByRole("link", { name: number }) });
   await expect(known).toContainText("the lab's own beacon");
+  // The row goes without a word, so the page says how many are left to whoever hears it.
+  const left = page.getByRole("status");
+  const before = Number((await left.innerText()).split(": ")[1]);
   await known.getByRole("button", { name: `Report again: ${service}` }).click();
   await expect(known).toHaveCount(0);
+  await expect(left).toHaveText(`Known services on this page: ${before - 1}`);
 
   await page.goBack();
   await page.reload();

@@ -41,6 +41,10 @@ export default async function KnownServicesPage({ searchParams }: { searchParams
         Regular connections that somebody expects. Their alerts are kept and open no case; every
         other rule still watches the device.
       </p>
+      {/* A row that is reported again leaves without a word. Whoever hears the page hears this. */}
+      <p role="status" className="unseen">
+        {`Known services on this page: ${page.items.length}`}
+      </p>
       {page.items.length === 0 ? (
         <p className="empty">
           None yet. A case about a regular connection offers to remember it when it is closed as

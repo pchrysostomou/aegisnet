@@ -1,5 +1,6 @@
 "use client";
 
+import { Done } from "@/components/done";
 import type { BriefSource } from "@/lib/api/schemas";
 
 import { requestBrief } from "./actions";
@@ -40,7 +41,7 @@ export function BriefForm({
   existing,
   offer,
 }: Readonly<{ id: string; existing: number; offer: BriefSource | null }>) {
-  const { state, pending, form } = useCaseForm(requestBrief);
+  const { state, pending, done, form } = useCaseForm(requestBrief);
   if (offer === null) {
     return (
       <p className="notice">
@@ -66,9 +67,10 @@ export function BriefForm({
         which would leave a screen reader announcing this whole paragraph instead of "Generate
         brief" — and there is no field here to label. The browser suite caught it. */}
       <p className="control-note">{words.note}</p>
-      <button type="submit" disabled={pending}>
+      <button type="submit" aria-disabled={pending}>
         {pending ? words.pending : existing === 0 ? words.button : words.buttonAgain}
       </button>
+      <Done when={done}>The answer is on this page, above the button.</Done>
     </form>
   );
 }

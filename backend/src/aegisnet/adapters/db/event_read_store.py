@@ -8,11 +8,12 @@ operator, which the GiST index on ``asset_networks.cidr`` serves.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from ipaddress import IPv4Network, IPv6Network, ip_address
 from typing import Any
-from typing import cast as type_cast
 from uuid import UUID
 
 from sqlalchemy import Select, case, cast, exists, func, or_, select, tuple_
@@ -255,19 +256,22 @@ class SqlEventReadStore(EventReadStore):
         return _row(row, row.payload if include_payload else None)
 
     async def stats(self, query: EventQuery) -> EventStats:
-        by_type = _apply_filters(
-            type_cast(
-                Select[Any], select(Event.event_type, func.count()).group_by(Event.event_type)
-            ),
-            query,
-        ).order_by(Event.event_type)
+        """One question, and it always names the types. With them PostgreSQL reads the window from
+        `ix_events_event_type_event_time` and nothing else. Without them it fetched every event of
+        the window from the table, which for a month of a busy house takes longer than it may."""
         hour = func.date_trunc("hour", Event.event_time)
-        by_hour = _apply_filters(select(hour, func.count()).group_by(hour), query).order_by(hour)
-        async with self._sessions() as session:
-            type_rows = (await session.execute(by_type)).all()
-            hour_rows = (await session.execute(by_hour)).all()
-        types = tuple((EventType(kind).value, int(count)) for kind, count in type_rows)
-        hours: tuple[tuple[datetime, int], ...] = tuple(
-            (moment, int(count)) for moment, count in hour_rows
+        statement = _apply_filters(
+            select(Event.event_type, hour, func.count()).group_by(Event.event_type, hour),
+            replace(query, event_types=query.event_types or tuple(EventType)),
         )
-        return EventStats(total=sum(count for _, count in types), by_type=types, by_hour=hours)
+        types: Counter[EventType] = Counter()
+        hours: Counter[datetime] = Counter()
+        async with self._sessions() as session:
+            for kind, moment, count in (await session.execute(statement)).all():
+                types[EventType(kind)] += count
+                hours[moment] += count
+        return EventStats(
+            total=types.total(),
+            by_type=tuple((kind.value, types[kind]) for kind in EventType if kind in types),
+            by_hour=tuple(sorted(hours.items())),
+        )

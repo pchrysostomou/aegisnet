@@ -7,13 +7,21 @@ it cannot take a connection, or nothing at all.
 from __future__ import annotations
 
 import asyncio
+import gc
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 import pytest
+from sqlalchemy import Enum, select
 from sqlalchemy.exc import DBAPIError
 
-from aegisnet.adapters.db.engine import DatabaseUnreachableError, create_api_engine, ping
+from aegisnet.adapters.db.engine import (
+    DatabaseUnreachableError,
+    create_api_engine,
+    create_job_engine,
+    ping,
+)
+from aegisnet.adapters.db.models import Event, IngestBatch
 from tests.conftest import make_settings
 
 pytestmark = pytest.mark.unit
@@ -80,3 +88,23 @@ async def test_a_wrong_password_is_not_an_outage() -> None:
     async with server(lambda: refusal("28P01")) as port:
         with pytest.raises(DBAPIError, match="not now"):
             await _ping(port)
+
+
+def test_nothing_of_the_engine_of_a_job_stays_in_memory() -> None:
+    """The worker makes an engine for each of its jobs, a thousand times a day and more. With
+    SQLAlchemy 2.1.0 every one of them left copies of the models' enumerations behind, and a
+    worker that had run for a month had grown by a gigabyte."""
+
+    def job() -> None:
+        engine = create_job_engine(make_settings())
+        select(Event, IngestBatch).compile(dialect=engine.dialect)
+
+    def enumerations() -> int:
+        gc.collect()
+        return sum(issubclass(type(each), Enum) for each in gc.get_objects())
+
+    job()
+    after_the_first = enumerations()
+    for _ in range(3):
+        job()
+    assert enumerations() == after_the_first

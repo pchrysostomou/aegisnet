@@ -20,7 +20,9 @@ dependencies = [
   "uvicorn[standard]>=0.52,<0.55",
   "pydantic>=2.9,<3.0",
   "pydantic-settings>=2.5,<3.0",
-  "sqlalchemy[asyncio]>=2.0.35,<2.2",
+  # 2.1.0 and 2.1.1 keep something of every engine for as long as the process lives, and the
+  # worker makes an engine for each of its jobs.
+  "sqlalchemy[asyncio]>=2.1.2,<2.2",
   "asyncpg>=0.29,<0.33",
   "redis>=5.1,<9.0",
   "dramatiq[redis]>=1.17,<3.0",

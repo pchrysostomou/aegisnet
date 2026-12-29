@@ -1304,7 +1304,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Files in, files out: no database, no broker, so no secrets are demanded either.
         return cmd_eval(args)
     settings = get_settings()
-    configure_logging(level=settings.log_level, secrets=settings.secret_values())
+    # What a command prints is its answer, and a report is even kept as a file. The log goes beside
+    # it and never into it.
+    configure_logging(level=settings.log_level, secrets=settings.secret_values(), stream=sys.stderr)
     samples_dir = args.samples_dir or settings.samples_dir
     # `make export REF=… > case.md` keeps whatever is printed, and an error is not the document.
     errors = sys.stderr if args.command == "export" else sys.stdout

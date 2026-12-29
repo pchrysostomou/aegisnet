@@ -26,7 +26,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from traceback import walk_tb
 from types import TracebackType
-from typing import Any, Final
+from typing import Any, Final, TextIO
 
 REDACTED: Final = "***REDACTED***"
 MAX_VALUE_CHARS: Final = 512
@@ -176,10 +176,12 @@ class JsonFormatter(logging.Formatter):
         return self._scrubber.scrub_text(json.dumps(payload, default=str, ensure_ascii=False))
 
 
-def configure_logging(level: str = "INFO", secrets: frozenset[str] | None = None) -> None:
+def configure_logging(
+    level: str = "INFO", secrets: frozenset[str] | None = None, stream: TextIO | None = None
+) -> None:
     """Install the JSON handler on the root logger. Idempotent."""
     scrubber = SecretScrubber(secrets)
-    handler = logging.StreamHandler(stream=sys.stdout)
+    handler = logging.StreamHandler(stream=stream or sys.stdout)
     handler.setFormatter(JsonFormatter(scrubber))
     handler.addFilter(scrubber)
 

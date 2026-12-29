@@ -154,6 +154,17 @@ def test_every_service_declares_a_healthcheck() -> None:
         assert service["healthcheck"].get("test"), name
 
 
+def test_what_a_service_prints_is_not_kept_for_ever() -> None:
+    """Docker sets no limit of its own, and the stack is meant to run for years beside a sensor that
+    hands over every minute. That came to 2 GB of log a year."""
+    for name, service in _services(COMPOSE).items():
+        logging = service.get("logging", {})
+        # Named, because another driver would refuse the two options and the service with them.
+        assert logging.get("driver") == "json-file", name
+        size, files = logging["options"]["max-size"], logging["options"]["max-file"]
+        assert re.fullmatch(r"[1-9]\dm", size) and 2 <= int(files) <= 10, (name, size, files)
+
+
 def test_worker_liveness_probe_cannot_match_its_own_shell() -> None:
     """Regression: `pgrep -f 'dramatiq ...'` matched the sh -c wrapper and always passed."""
     test = _services(COMPOSE)["worker"]["healthcheck"]["test"]

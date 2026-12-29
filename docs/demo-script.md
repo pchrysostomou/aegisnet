@@ -76,7 +76,7 @@ Open <http://127.0.0.1:3000> and sign in.
 - **The case** — `AEG-2026-0001`: its four alerts, the timeline in the order things happened, and
   the workflow control drawn from the API's own `allowed_transitions` rather than a hardcoded list.
 - **The evidence** — open the D-004 alert: what the machine did in one sentence, the name of the address
-  that it calls, and each number beside the one that the rule asks for. Then the D-005 alert: the
+  that it calls, and what the rule measured beside what it asks for. Then the D-005 alert: the
   connection Suricata saw, and the Zeek record of the same one beside it.
 - Move it `new → triaging` and add a note. Two things to say while doing it: the transition is a
   compare-and-set, so two analysts deciding at once cannot both win; and every change *and every

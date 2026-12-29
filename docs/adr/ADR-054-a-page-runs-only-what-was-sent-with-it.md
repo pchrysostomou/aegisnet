@@ -24,9 +24,9 @@ published version named this on 29 December 2026.
    a handler in an attribute and for a `javascript:` link. Only the files that the sign-in page is drawn with pass by, and
    their names are written to the end. An address that merely began like one of them brought a "not found" page without a policy.
 2. **Nothing is allowed that no page uses.** The policy begins with `default-src 'none'` and then names scripts, styles,
-   pictures, fonts, requests and forms, each from the dashboard's own address only. No picture, frame or form leads anywhere
-   else, so markup that got in cannot draw a box for a password and send away what is typed there. The part of Next.js that
-   resizes pictures is off, because no page has a picture for it.
+   pictures, fonts, requests and forms, each from the dashboard's own address only. Markup that got in loads nothing from
+   another machine and sends no form to one. The part of Next.js that resizes pictures is off, because no page has a picture
+   for it.
 3. **Every browser test watches over it.** The suite writes down what the browser refused, and a test that leaves something
    there has failed. One test puts hostile markup into a page on its way to the browser, as if the first wall had fallen, and
    looks that none of it ran, that nothing was loaded from another machine and that no form was sent. Another asks for
@@ -49,8 +49,11 @@ published version named this on 29 December 2026.
 ## What was not done
 
 - **Forbidding that a page leads away.** Markup that got in could still be a link, or an instruction to open another address
-  by itself (`<meta http-equiv="refresh">`), and what is there could look like the sign-in page. No directive forbids this.
-  The other address is not told where the reader came from (`Referrer-Policy: no-referrer`).
+  by itself (`<meta http-equiv="refresh">`), and what is there could look like the sign-in page. It could take something along
+  as well. A form may lead back to the page it stands on, which puts what somebody types there into the page's address, and
+  markup can say that this address goes along: `<meta name="referrer">` counts for more than the header that forbids it. A
+  trial of both in Chromium did exactly that, and the policy had nothing to refuse. No directive forbids it. This wall keeps
+  markup from acting as whoever is looking. The first one has to keep it out.
 - **Being told of a refusal.** A browser can report what it refused. That takes a route which anybody may write to, and one
   more log that somebody has to read.
 - **`upgrade-insecure-requests`.** The dashboard is served over plain http on one's own machine, which is where most people

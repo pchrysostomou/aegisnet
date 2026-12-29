@@ -107,16 +107,16 @@ package is imported, so the tests do not depend on your shell.
 Run these from this directory. `make check` runs the same checks from the root, over `tools/` and
 `infra/lab/` as well.
 
-```bash
-uv sync --frozen                                  # install the locked dependencies
-uv run ruff check src tests                       # lint
-uv run ruff format --check src tests
-uv run lint-imports                               # the layers above
-uv run mypy                                       # strict on domain/
-ENV=test uv run pytest                            # the default suite
-ENV=test uv run pytest tests/detectors -k beacon  # a part of it
-ENV=test uv run pytest --cov=aegisnet --cov-report=term-missing
-uv run alembic heads                              # the schema revision this build expects
-```
+| Command | What it does |
+|---|---|
+| `uv sync --frozen` | installs the locked dependencies |
+| `uv run ruff check src tests` | lints |
+| `uv run ruff format --check src tests` | checks the format |
+| `uv run lint-imports` | checks the layers above |
+| `uv run mypy` | checks the types, strictly on `domain/` |
+| `ENV=test uv run pytest` | runs the default suite |
+| `ENV=test uv run pytest tests/detectors -k beacon` | runs a part of it |
+| `ENV=test uv run pytest --cov=aegisnet --cov-report=term-missing` | says which lines no test reached |
+| `uv run alembic heads` | names the schema revision that this build expects |
 
 This file is here because Python packaging wants the package's `readme` inside the project directory.

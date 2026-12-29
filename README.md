@@ -73,12 +73,16 @@ while it works through the largest uploads.
 git clone https://github.com/pchrysostomou/aegisnet.git
 cd aegisnet
 
-make bootstrap        # writes .env, with random passwords
-make up               # builds the images, starts six services and waits until all are healthy
-make migrate          # creates the tables
-make demo-scenario    # imports a made-up attack and runs the rules over it: three cases
-make create-user EMAIL=admin@example.test ROLE=admin     # asks for a password of 12 characters or more
+make bootstrap
+make up
+make migrate
+make demo-scenario
+make create-user EMAIL=admin@example.test ROLE=admin
 ```
+
+`make bootstrap` writes `.env`, with random passwords. `make up` builds the images, starts six services and waits
+until all are healthy. `make migrate` creates the tables. `make demo-scenario` imports a made-up attack and runs
+the rules over it, which opens three cases. The last one asks for a password of 12 characters or more.
 
 Open <http://127.0.0.1:3000> and sign in. [`docs/demo-script.md`](docs/demo-script.md) is a tour of three
 minutes.
@@ -102,8 +106,10 @@ on the cases open by themselves, and the dashboard says when a sensor has gone q
 
 ### With a log you already have
 
+The first command prints a token, once. The second sends the file with it:
+
 ```bash
-make create-service-token NAME=sensor-1      # prints the token, once
+make create-service-token NAME=sensor-1
 
 curl -H "X-Ingest-Token: <token>" --data-binary @eve.json \
   "http://127.0.0.1:8000/api/v1/ingest/eve?source_label=sensor-1"
@@ -264,15 +270,19 @@ The backend needs [`uv`](https://docs.astral.sh/uv/), the dashboard Node 22.13 o
 
 ```bash
 make backend-install
-make check            # lint, import contracts, format, types and the default test suite
-make test-db          # the database suite, on a PostgreSQL 16 of its own
-make eval             # scores the rules again and refreshes docs/evaluation.md §8
+make check
+make test-db
+make eval
 
 cd frontend
 pnpm install
 pnpm typecheck && pnpm lint && pnpm test && pnpm build
-pnpm e2e              # the browser suite; frontend/README.md says what it needs
+pnpm e2e
 ```
+
+`make check` runs the linter, the import contracts, the format, the types and the default test suite.
+`make test-db` runs the database suite, on a PostgreSQL 16 of its own. `make eval` scores the rules again and
+refreshes [§8 of the evaluation](docs/evaluation.md). `pnpm e2e` is the browser suite, which needs a running stack.
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) describes the workflow, [`backend/README.md`](backend/README.md) the
 package and its tests, [`frontend/README.md`](frontend/README.md) the dashboard, and

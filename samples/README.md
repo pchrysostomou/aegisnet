@@ -37,10 +37,10 @@ the import (THREAT_MODEL T-1.6, `backend/tests/security/test_path_traversal.py`)
 ## Regenerating a synthetic corpus
 
 ```bash
-make gen-synthetic          # byte-identical for the same seed and generator version
+make gen-synthetic
 ```
 
-After changing the generator, regenerate, then copy the new `sha256` from the manifest into
+The same seed and the same version of the generator give the same bytes. After changing the generator, regenerate, then copy the new `sha256` from the manifest into
 `registry.yml`. `backend/tests/integration/test_samples_corpus.py` fails until the file,
 the manifest and the registry agree.
 

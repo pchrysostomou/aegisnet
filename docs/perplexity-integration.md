@@ -84,8 +84,9 @@ status or a verdict, and a test asserts the exact field set.
 
 ## Turning it on
 
-```bash
-# .env — both are required; either alone does nothing.
+Both lines belong in `.env`. Either alone does nothing.
+
+```ini
 BRIEF_ENABLED=true
 PERPLEXITY_API_KEY=pplx-...
 ```

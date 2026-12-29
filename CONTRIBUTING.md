@@ -24,9 +24,12 @@ they serve a fork as well.
 
    ```bash
    make backend-install
-   make check          # ruff, import contracts, format, mypy, the default test suite
-   make test-db        # the database suite (needs Docker and a bootstrapped .env)
+   make check
+   make test-db
    ```
+
+   `make check` runs ruff, the import contracts, the format, mypy and the default test suite. `make test-db`
+   runs the database suite, which needs Docker and a `.env` from `make bootstrap`.
 
    For a change to the dashboard:
 

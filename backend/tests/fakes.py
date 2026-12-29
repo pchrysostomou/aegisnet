@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import AsyncIterator, Collection, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -472,7 +472,14 @@ class FakeUserStore:
         return record
 
     async def get(self, user_id: UUID) -> UserRecord | None:
-        return self.rows.get(user_id)
+        return await self._read(self.rows.get(user_id))
+
+    @staticmethod
+    async def _read(row: UserRecord | None) -> UserRecord | None:
+        """The row as it was, handed over after everybody else has had a turn. A database does the
+        same, and whatever is decided on such a row is decided on something old."""
+        await asyncio.sleep(0)
+        return row
 
     def name(self, user_id: UUID | None) -> str | None:
         """What the other stores look up beside their own rows."""
@@ -480,7 +487,7 @@ class FakeUserStore:
         return None if row is None else row.display_name
 
     async def get_by_email(self, email: str) -> UserRecord | None:
-        return next((r for r in self.rows.values() if r.email == email), None)
+        return await self._read(next((r for r in self.rows.values() if r.email == email), None))
 
     def _replace(self, user_id: UUID, **changes: object) -> None:
         current = self.rows[user_id]
@@ -488,18 +495,12 @@ class FakeUserStore:
         values.update(changes)
         self.rows[user_id] = UserRecord(**values)  # type: ignore[arg-type]
 
-    async def record_failure(
-        self, user_id: UUID, now: datetime, *, lock_until: datetime | None, reset: bool = False
-    ) -> None:
-        current = self.rows[user_id]
-        changes: dict[str, object] = {
-            "failed_login_count": 1 if reset else current.failed_login_count + 1
-        }
-        if lock_until is not None:
-            changes["locked_until"] = lock_until
-        elif reset:
-            changes["locked_until"] = None
-        self._replace(user_id, **changes)
+    async def settle(
+        self, user_id: UUID, now: datetime, judge: Callable[[UserRecord], UserRecord]
+    ) -> tuple[UserRecord, UserRecord]:
+        before = self.rows[user_id]
+        self.rows[user_id] = after = judge(before)
+        return before, after
 
     async def unlock(self, email: str, now: datetime) -> UserRecord | None:
         user = await self.get_by_email(email)
@@ -530,9 +531,6 @@ class FakeUserStore:
             self._end_sessions(user.id)
             self.resets = {code: row for code, row in self.resets.items() if row[0] != user.id}
         return self.rows[user.id]
-
-    async def record_success(self, user_id: UUID, now: datetime) -> None:
-        self._replace(user_id, failed_login_count=0, locked_until=None, last_login_at=now)
 
     async def list(self) -> tuple[UserRecord, ...]:
         return tuple(self.rows.values())

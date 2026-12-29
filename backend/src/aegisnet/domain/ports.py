@@ -9,7 +9,7 @@ domain) holds in both directions (ADR-014). The ingest service writes through
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, fields
 from datetime import datetime
@@ -1051,6 +1051,9 @@ class UserRecord:
     def mfa_enabled(self) -> bool:
         return self.mfa_enabled_at is not None
 
+    def is_locked(self, now: datetime) -> bool:
+        return self.locked_until is not None and self.locked_until > now
+
 
 class UserStore(Protocol):
     async def create(
@@ -1061,15 +1064,15 @@ class UserStore(Protocol):
 
     async def get_by_email(self, email: str) -> UserRecord | None: ...
 
-    async def record_failure(
-        self, user_id: UUID, now: datetime, *, lock_until: datetime | None, reset: bool = False
-    ) -> None:
-        """Increment the failure count; when ``lock_until`` is given, lock the account.
+    async def settle(
+        self, user_id: UUID, now: datetime, judge: Callable[[UserRecord], UserRecord]
+    ) -> tuple[UserRecord, UserRecord]:
+        """Let ``judge`` decide one attempt to sign in on the account as it is now, and keep what
+        that makes of its failure count, its lock and its last sign-in. Returns the account before
+        and after.
 
-        ``reset`` starts the count again at one rather than incrementing, and drops the stale
-        lock that anchored it. Clearing the anchor is load-bearing: forgiving the count while
-        leaving ``locked_until`` in the past would forgive it again on every later failure, so
-        the account could never escalate at all (T-2.1).
+        One attempt at a time for each account. Checking a password takes long enough for many
+        more to arrive, and all of them have read the account before the first is counted (T-2.1).
         """
         ...
 
@@ -1090,10 +1093,6 @@ class UserStore(Protocol):
         entry. It says that the name is new and not what it was: rows are kept, names may go.
         Closing it also ends every session and any reset code, so reopening it brings none of them
         back. ``None`` when there is no such user."""
-        ...
-
-    async def record_success(self, user_id: UUID, now: datetime) -> None:
-        """Reset the failure count, clear any lock, stamp ``last_login_at``."""
         ...
 
     async def list(self) -> tuple[UserRecord, ...]: ...

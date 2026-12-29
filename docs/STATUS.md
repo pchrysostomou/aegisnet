@@ -165,8 +165,10 @@ All nine conditions were met. The evidence for each one is in the
   ([ADR-053](adr/ADR-053-a-case-says-who-worked-on-it.md)). A page left open undid a colleague's closure without a word
   ([ADR-024](adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md)). A lock that an operator had lifted
   still kept its owner out ([ADR-036](adr/ADR-036-two-bounds-that-live-inside-the-application.md)). The sample brief told
-  other numbers than the case above it. All of that is corrected, a content policy stands behind the escaping of
-  hostile text ([ADR-054](adr/ADR-054-a-page-runs-only-what-was-sent-with-it.md)), and no rule has changed.
+  other numbers than the case above it. All of that is corrected, and so is what a review of the corrections found: a
+  right password among twenty that arrived in one moment was let in, although the lock counts to five. A content policy
+  stands behind the escaping of hostile text ([ADR-054](adr/ADR-054-a-page-runs-only-what-was-sent-with-it.md)), and no
+  rule has changed.
 - **2026-12-29, v2.2.0.** D-004 was rebuilt against recorded malware
   ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)). All five rules were then
   judged on recordings nobody here had opened, which showed that D-001 took browsing for a scan and that D-002

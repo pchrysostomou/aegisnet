@@ -241,6 +241,29 @@ async def test_the_account_locks_after_max_failures_and_releases_after_the_windo
     assert released.failed_login_count == 0 and released.locked_until is None
 
 
+async def test_of_passwords_that_arrive_together_the_lock_stops_the_rest(h: Harness) -> None:
+    """Checking a password takes long enough for twenty sign-ins to have read the account before
+    the first is counted. Each of them was judged on what it had read, so all twenty were, and the
+    right one among them was let in (T-2.1)."""
+    user = await h.register()
+    guesses = [f"guess number {number:02}" for number in range(19)]
+    refused = await asyncio.gather(*(h.rejected(password=typed) for typed in (*guesses, PASSWORD)))
+    judged = [failure.reason for failure in refused]
+    assert judged == ["wrong_password"] * POLICY.max_failures + ["locked"] * 17
+    assert [failure.locked for failure in refused] == [False] * 2 + [True] * 18
+    locked = await h.user(user.id)
+    assert locked.failed_login_count == POLICY.max_failures and locked.last_login_at is None
+    assert locked.locked_until == h.clock.now + POLICY.lockout
+
+
+async def test_right_passwords_that_arrive_together_all_sign_in(h: Harness) -> None:
+    user = await h.register()
+    await h.rejected(password="wrong password here")
+    sessions = await asyncio.gather(*(h.login() for _ in range(20)))
+    assert len({session.session_id for session in sessions}) == 20
+    assert (await h.user(user.id)).failed_login_count == 0
+
+
 async def test_deactivated_users_cannot_log_in(h: Harness) -> None:
     user = await h.register()
     h.users.deactivate(user.id)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from datetime import timedelta
 from uuid import UUID
@@ -192,6 +193,38 @@ async def test_the_password_does_not_buy_new_guesses_at_the_code(h: Harness) -> 
     assert h.user(user_id).failed_login_count == 0, "both steps right is what clears it"
 
 
+async def test_a_locked_account_uses_up_no_code(h: Harness) -> None:
+    """There are ten recovery codes, and whoever locks an account must not cost its owner any."""
+    user_id, codes = await h.with_mfa()
+    challenge = await h.challenge()
+    for _ in range(POLICY.max_failures):
+        await h.refused(challenge, h.code(user_id, 40))
+    assert (await h.refused(challenge, codes[0])).reason == "locked"
+    with pytest.raises(AccountLockedError):
+        await h.account.disable_mfa(user_id, PASSWORD, codes[0])
+    assert (await h.account.mfa_status(user_id)).recovery_codes_left == RECOVERY_CODES
+
+
+async def test_nobody_learns_the_password_or_the_code_by_sending_many_at_once(h: Harness) -> None:
+    """The right one is the last to be judged, and by then the account is locked. That a password
+    is right must not show before the second step either: it is half of what an attacker needs."""
+    user_id, _ = await h.with_mfa()
+    challenge = await h.challenge()
+    right = {h.code(user_id, steps) for steps in (-1, 0, 1)}
+    wrong = [code for code in (f"{number:06}" for number in range(22)) if code not in right][:19]
+    codes = await asyncio.gather(*(h.refused(challenge, c) for c in (*wrong, h.code(user_id))))
+    assert [one.reason for one in codes] == ["wrong_code"] * POLICY.max_failures + ["locked"] * 17
+    assert h.refresh.rows == {} and h.user(user_id).last_login_at is None
+
+    h = Harness()
+    await h.with_mfa()
+    guesses = [f"guess number {number:02}" for number in range(19)]
+    passwords = await asyncio.gather(
+        *(h.password_step(typed) for typed in (*guesses, PASSWORD)), return_exceptions=True
+    )
+    assert all(isinstance(answer, LoginRejectedError) for answer in passwords)
+
+
 async def test_a_challenge_is_short_lived_and_serves_once(h: Harness) -> None:
     user_id, _ = await h.with_mfa()
     used = await h.challenge()
@@ -251,6 +284,17 @@ async def test_turning_it_on_needs_the_password_and_a_working_phone(h: Harness) 
     for again in (h.account.begin_mfa(user_id, PASSWORD), h.account.enable_mfa(user_id, "000000")):
         with pytest.raises(MfaStateError):
             await again
+
+
+async def test_a_stolen_session_gets_no_more_guesses_by_sending_them_together(h: Harness) -> None:
+    user_id = await h.register()
+    guesses = [f"guess number {number:02}" for number in range(19)]
+    answers = await asyncio.gather(
+        *(h.auth.reauthenticate(user_id, typed) for typed in (*guesses, PASSWORD)),
+        return_exceptions=True,
+    )
+    told = [type(answer) for answer in answers]
+    assert told == [ReauthenticationError] * POLICY.max_failures + [AccountLockedError] * 17
 
 
 async def test_the_code_that_turned_it_on_does_not_also_sign_in(h: Harness) -> None:

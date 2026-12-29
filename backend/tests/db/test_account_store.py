@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -105,8 +106,9 @@ async def test_a_code_presented_many_times_at_once_is_accepted_once(
 async def test_a_reset_code_is_redeemed_once_and_sets_the_password_with_it(
     users: SqlUserStore, ana: UserRecord
 ) -> None:
-    await users.record_failure(ana.id, T0, lock_until=T0 + timedelta(hours=1))
     later, code = T0 + timedelta(hours=1), CODES[0]
+    locked = replace(ana, failed_login_count=5, locked_until=later)
+    assert await users.settle(ana.id, T0, lambda _: locked) == (ana, locked)
     assert await users.issue_reset("Ana@Example.test", code, T0, later) is not None
     assert await users.open_reset(code, T0) == ana.id
     assert await users.open_reset(code, later) is None, "too old"

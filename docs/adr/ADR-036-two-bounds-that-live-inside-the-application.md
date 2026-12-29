@@ -127,3 +127,19 @@ Clearing the counters when a lock is lifted was the other way. It would have lef
 the one that stopped a whole team.
 
 An `.env` that exists keeps its numbers, so an installation that was made before has to change these two lines by hand.
+
+## Attempts that arrive together, 2026-12-29
+
+"The lock counts to five as before" was true of attempts that came one after another. An account was read, the password
+was checked, and then the attempt was counted. The check is slow on purpose, so many more could arrive in the meantime, and
+each of them saw the account as it was before the first. The review of the wider budgets sent twenty passwords in one
+moment. Nineteen were wrong, the last one was right, and it was let in. The budget of five had hidden this at the form.
+
+An attempt is settled now when its password has been checked, and on the account as it is at that time. The account's row
+is locked while that happens, so attempts are settled one after another. The right ones go through the same place. After
+the fifth wrong one the rest are refused, whatever was typed, and the answer does not say that one of them was right. The
+codes of the second step and the password on the account page are settled in the same way.
+
+Counting an attempt before its password is checked was the other way. Then right passwords that arrive together would lock
+their owner out, unless each of them is taken back afterwards, and every place that asks for a password would have to
+remember to do so.

@@ -57,6 +57,9 @@ in: put `RATE_LIMIT_LOGIN_PER_15MIN=20` and `RATE_LIMIT_LOGIN_IP_PER_15MIN=50` i
 
 ### Security
 
+- Passwords and codes that arrive together are counted one after another, so the lock after five wrong ones holds for
+  them as well (ADR-036). All of them used to be judged on the account as it was before the first, and a right one among
+  them was let in.
 - Every page of the dashboard says what it may run, in a content policy with a random word that is another one each time
   (ADR-054). Text from a log is drawn as text and never as markup. Should that ever fail, the browser runs none of it,
   and it neither loads anything from another machine nor sends anything there.

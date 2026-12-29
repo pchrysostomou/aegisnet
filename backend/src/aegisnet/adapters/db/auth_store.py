@@ -7,7 +7,7 @@ the database or a log line.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -146,21 +146,20 @@ class SqlUserStore:
             ).scalar_one_or_none()
             return None if row is None else _user(row)
 
-    async def record_failure(
-        self, user_id: UUID, now: datetime, *, lock_until: datetime | None, reset: bool = False
-    ) -> None:
-        values: dict[str, object] = {
-            "failed_login_count": 1 if reset else User.failed_login_count + 1,
-            "updated_at": now,
-        }
-        if lock_until is not None:
-            values["locked_until"] = lock_until
-        elif reset:
-            # The forgiven lock is the thing that anchored the count; leaving it would forgive
-            # the count again on the next failure and the account could never escalate.
-            values["locked_until"] = None
+    async def settle(
+        self, user_id: UUID, now: datetime, judge: Callable[[UserRecord], UserRecord]
+    ) -> tuple[UserRecord, UserRecord]:
+        statement = select(User).where(User.id == user_id).with_for_update(key_share=True)
         async with self._sessions() as session, session.begin():
-            await session.execute(update(User).where(User.id == user_id).values(**values))
+            row = (await session.execute(statement)).scalar_one()
+            before = _user(row)
+            after = judge(before)
+            if after != before:
+                row.failed_login_count = after.failed_login_count
+                row.locked_until = after.locked_until
+                row.last_login_at = after.last_login_at
+                row.updated_at = now
+            return before, after
 
     async def unlock(self, email: str, now: datetime) -> UserRecord | None:
         statement = (
@@ -206,14 +205,6 @@ class SqlUserStore:
                 now_is["renamed"] = True
             session.add(_by_operator(row, "user.changed", now, **now_is))
             return _user(row)
-
-    async def record_success(self, user_id: UUID, now: datetime) -> None:
-        async with self._sessions() as session, session.begin():
-            await session.execute(
-                update(User)
-                .where(User.id == user_id)
-                .values(failed_login_count=0, locked_until=None, last_login_at=now, updated_at=now)
-            )
 
     async def list(self) -> tuple[UserRecord, ...]:
         async with self._sessions() as session:

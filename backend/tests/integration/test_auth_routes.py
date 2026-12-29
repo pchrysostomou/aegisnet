@@ -229,9 +229,18 @@ async def test_a_whole_team_signs_in_at_the_start_of_a_shift(
     assert [_login(client, email).status_code for email in people] == [200] * len(people)
 
 
-def test_the_lock_and_not_the_budget_bounds_the_guesses_at_one_account(tmp_path: Path) -> None:
-    shipped = make_settings(secret_key=TEST_SECRET_KEY, spool_dir=tmp_path / "spool")
-    assert shipped.login_max_failures == 5
+def test_the_lock_and_not_the_budget_bounds_the_guesses_at_one_account(
+    client: TestClient, wiring: FakeWiring, ana: UserRecord
+) -> None:
+    shipped = wiring.settings
+    budget = shipped.rate_limit_login_per_15min
+    told = [_login(client, password=f"guess number {n}").status_code for n in range(budget + 1)]
+    assert told == [401] * budget + [429]
+    reasons = [entry.detail["reason"] for entry in wiring.audit_store.entries]
+    judged = shipped.login_max_failures
+    assert judged == 5
+    assert reasons == ["wrong_password"] * judged + ["locked"] * (budget - judged)
+
     # Room for the wrong passwords that lock it, for as many again after an operator has helped,
     # and for the ones that somebody tries while it is locked.
     assert shipped.rate_limit_login_per_15min >= 4 * shipped.login_max_failures

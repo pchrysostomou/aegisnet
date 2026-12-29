@@ -39,6 +39,7 @@ AegisNet is finished and no longer maintained. This is its last release, and no 
   `LOGIN_LOCKOUT_MINUTES` (15), and **each further failure doubles the lock** up to
   `LOGIN_LOCKOUT_MAX_MINUTES` (60): 15, 30, 60, 60 … The counter goes back to zero on a successful
   login, and a lock that nobody has touched for `LOGIN_FAILURE_RESET_HOURS` (24) is forgotten.
+  Attempts on one account are settled one after another, so sending many at once buys no more of them.
   `make unlock-user EMAIL=…` clears the counter and the lock, and its audit entry is written in the
   same transaction. The [rate limits](#rate-limits) are wider than the lock, so its owner gets in at once.
 - **Two-step sign-in** is each user's own choice, on the account page. With it on, a right password

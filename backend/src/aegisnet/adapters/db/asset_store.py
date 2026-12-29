@@ -14,7 +14,7 @@ from ipaddress import ip_network
 from uuid import UUID
 
 from sqlalchemy import Text, cast, column, delete, func, literal, select, tuple_
-from sqlalchemy.dialects.postgresql import ARRAY, INET
+from sqlalchemy.dialects.postgresql import ARRAY, INET, distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -256,7 +256,7 @@ class SqlAssetStore:
         )
         statement = (
             select(wanted.c.place, Asset, AssetNetwork.cidr)
-            .distinct(wanted.c.place)
+            .ext(distinct_on(wanted.c.place))
             .select_from(wanted)
             .join(AssetNetwork, AssetNetwork.cidr.op(">>=")(wanted.c.address))
             .join(Asset, Asset.id == AssetNetwork.asset_id)

@@ -458,7 +458,7 @@ class SqlIncidentStore:
             .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
             .where(IncidentAlert.incident_id == incident_id)
         )
-        return services_of(member._tuple() for member in members)
+        return services_of(tuple(member) for member in members)
 
     async def add_note(
         self,

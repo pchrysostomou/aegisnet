@@ -178,6 +178,16 @@ def test_a_case_number_with_a_newline_cannot_reach_the_header(
         assert _filename(hostile) == FALLBACK_FILENAME, hostile
 
 
+def test_the_file_is_named_after_a_case_beyond_the_9999th_as_well() -> None:
+    """The counter never starts again, and a house with twenty devices opens 4,000 cases a year."""
+    from aegisnet.api.v1.reports import _filename
+    from aegisnet.domain.incidents import case_number
+
+    for ordinal in (1, 9_999, 10_000, 1_234_567):
+        number = case_number(2029, ordinal)
+        assert _filename(number) == f"{number}.md"
+
+
 def test_it_is_offered_as_a_file_named_after_the_case(
     client: TestClient, analyst_headers: dict[str, str], case: UUID
 ) -> None:

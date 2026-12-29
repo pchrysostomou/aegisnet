@@ -159,6 +159,40 @@ test.describe("on a case", () => {
     await expect(move).toBeDisabled();
   });
 
+  test("a status chosen in the very moment in which the page comes to life counts", async ({ page }) => {
+    const form = page.getByRole("form", { name: "Move this case" });
+    await expect(form).toBeVisible();
+    await page.addInitScript(() => {
+      // React works in steps, and a message calls for the next one. Late messages make the moment
+      // between two steps as long as it is on a slow phone, or longer.
+      const send = Reflect.get(MessagePort.prototype, "postMessage") as (message: unknown) => void;
+      MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown) {
+        setTimeout(() => {
+          send.call(this, message);
+        }, 100);
+      };
+      // Next writes into the history in the step in which the page comes to life.
+      const write = history.replaceState.bind(history);
+      history.replaceState = (...entry) => {
+        write(...entry);
+        history.replaceState = write;
+        setTimeout(() => {
+          const list = document.querySelector<HTMLSelectElement>("#status");
+          if (!list) return;
+          list.selectedIndex = 1;
+          for (const told of ["input", "change"]) {
+            list.dispatchEvent(new Event(told, { bubbles: true }));
+          }
+        });
+      };
+    });
+    await page.reload();
+
+    await expect(form.locator("#status-means")).toBeVisible();
+    await expect(form.getByLabel("New status")).not.toHaveValue("");
+    await expect(form.getByRole("button", { name: "Move" })).toBeEnabled();
+  });
+
   test("a page that is out of date does not open again what somebody has closed", async ({
     page,
     context,

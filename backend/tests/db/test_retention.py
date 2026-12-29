@@ -24,9 +24,15 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlRuleStore
+from aegisnet.adapters.db.engine import STATEMENT_TIMEOUT, create_engine_for, sqlstate_of
 from aegisnet.adapters.db.models import ALL_TABLES
-from aegisnet.adapters.db.retention_store import SqlRetentionStore, UnknownRetentionTableError
+from aegisnet.adapters.db.retention_store import (
+    PruneFailedError,
+    SqlRetentionStore,
+    UnknownRetentionTableError,
+)
 from aegisnet.adapters.db.session import make_session_factory
+from aegisnet.config import Settings
 from aegisnet.domain.enums import EntityType, SampleRole
 from aegisnet.domain.ports import NewAlert
 from aegisnet.domain.retention import AUDIT_LOG, DETECTOR_RUNS, EVENTS, INGEST_REJECTS
@@ -300,6 +306,30 @@ async def test_a_batch_ceiling_stops_a_run_and_says_what_is_left(
 
     finishing = await store.prune(AUDIT_LOG, before, batch=2, max_batches=10)
     assert (finishing.removed, finishing.remaining) == (3, 0), "the next run picks up where it left"
+
+
+async def test_a_prune_that_the_database_cuts_off_says_how_much_is_gone(
+    migrator_engine: AsyncEngine, db_settings: Settings
+) -> None:
+    """Every pass before that one is committed, so its rows are gone whatever happens next."""
+    for _each in range(5):
+        batch_id = await _batch(migrator_engine)
+        held = await _event(migrator_engine, batch_id, OLD)
+    impatient = create_engine_for(db_settings.retention_url, statement_timeout_ms=300)
+    try:
+        async with migrator_engine.begin() as somebody_else:
+            await somebody_else.execute(
+                text("SELECT 1 FROM events WHERE id = :id FOR UPDATE"), {"id": held}
+            )
+            with pytest.raises(PruneFailedError) as failed:
+                await SqlRetentionStore(impatient).prune(EVENTS, NOW, batch=1, max_batches=9)
+    finally:
+        await impatient.dispose()
+    async with migrator_engine.connect() as connection:
+        left = (await connection.execute(text("SELECT count(*) FROM events"))).scalar_one()
+    assert failed.value.table == EVENTS
+    assert failed.value.removed == 5 - left
+    assert sqlstate_of(failed.value.reason) == STATEMENT_TIMEOUT
 
 
 async def test_a_table_with_no_statement_is_refused_rather_than_improvised(

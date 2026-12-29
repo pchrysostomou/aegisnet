@@ -11,6 +11,8 @@ cannot write a single row; the app role can write and cannot delete. So the reco
 is made by a principal that could not have done the pruning, and the audit log ends up holding
 the account of its own trimming. That is a smaller guarantee than it sounds like, and it is
 still worth having: a run that removed rows and left no trace would need two credentials.
+A run that the database refuses is recorded too, with what it had removed until then. It is what
+an administrator can see of a policy that has stopped working.
 """
 
 from __future__ import annotations
@@ -22,7 +24,11 @@ from typing import TYPE_CHECKING
 
 from aegisnet.adapters.db import engine as db_engine
 from aegisnet.adapters.db.audit_store import SqlAuditStore
-from aegisnet.adapters.db.retention_store import SqlRetentionStore, TableOutcome
+from aegisnet.adapters.db.retention_store import (
+    PruneFailedError,
+    SqlRetentionStore,
+    TableOutcome,
+)
 from aegisnet.adapters.db.session import make_session_factory
 from aegisnet.config import Settings
 from aegisnet.domain.enums import AuditResult
@@ -105,14 +111,19 @@ class RetentionService:
         """Apply the policy and record what it removed.
 
         The cutoffs are computed once, before the first delete, so a run that takes an hour does
-        not quietly widen its own window by an hour before it reaches the last table.
+        not quietly widen its own window by an hour before it reaches the last table. A run that
+        fails is over: the next one starts again with the oldest rows.
         """
         cutoffs = plan(self._clock(), self._policy)
         outcomes: list[TableOutcome] = []
         for cutoff in cutoffs:
-            outcome = await self._store.prune(
-                cutoff.table, cutoff.before, batch=self._batch, max_batches=self._max_batches
-            )
+            try:
+                outcome = await self._store.prune(
+                    cutoff.table, cutoff.before, batch=self._batch, max_batches=self._max_batches
+                )
+            except PruneFailedError as failure:
+                await self._record_failure(outcomes, failure)
+                raise failure.reason from None
             outcomes.append(outcome)
             logger.info(
                 "retention_pruned",
@@ -127,6 +138,25 @@ class RetentionService:
         run = RetentionRun(outcomes=tuple(outcomes))
         await self._record(run, cutoffs)
         return run
+
+    async def _record_failure(
+        self, outcomes: Sequence[TableOutcome], failure: PruneFailedError
+    ) -> None:
+        """What had been removed is gone, so it is on record like that of any other run."""
+        removed = {o.table: o.removed for o in outcomes} | {failure.table: failure.removed}
+        await self._audit.record(
+            "retention.pruned",
+            target_type="database",
+            target_id=None,
+            result=AuditResult.error,
+            detail={
+                "removed": sum(removed.values()),
+                "complete": False,
+                "failed_at": failure.table,
+                "reason": str(getattr(failure.reason, "orig", failure.reason)),
+                **{f"removed_{table}": rows for table, rows in removed.items()},
+            },
+        )
 
     async def _record(self, run: RetentionRun, cutoffs: Sequence[RetentionCutoff]) -> None:
         """One audit row per run, written by the role that cannot delete."""

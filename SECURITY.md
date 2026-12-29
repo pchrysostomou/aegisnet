@@ -176,7 +176,8 @@ the note it claims to be, and the credential-key filter cannot see into prose. T
 `incident_notes`, and a closure reason lives on the case and in its timeline (ADR-024).
 
 The retention job writes `retention.pruned`: how many rows went from each table and the oldest cutoff it
-used, never a row it removed. It is written by the **app** role, which cannot delete; the deleting is
+used, never a row it removed. A run that the database cut off writes it with `result: error`, the rows that
+were gone by then and the reason. It is written by the **app** role, which cannot delete; the deleting is
 done by `aegisnet_retention`, a third role holding `SELECT, DELETE` on the four tables with a period and
 no ability to write anywhere. That split is what lets `audit_log` stay append-only for the application
 while still having a bound, and it means a deletion with no trace would need two credentials (ADR-033).

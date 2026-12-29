@@ -29,8 +29,10 @@ from datetime import datetime
 from typing import Final
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from aegisnet.adapters.db.engine import DatabaseUnreachableError
 from aegisnet.domain.retention import AUDIT_LOG, DETECTOR_RUNS, EVENTS, INGEST_REJECTS
 
 # One statement per table, written out. The `ctid`/primary-key sub-select is what bounds a
@@ -81,6 +83,19 @@ class TableOutcome:
     ceiling was reached, not that something went wrong."""
 
 
+class PruneFailedError(Exception):
+    """The database refused to go on. The rows that were `removed` until then are gone for good, so
+    whoever keeps the account has to hear of them."""
+
+    def __init__(
+        self, table: str, removed: int, reason: DBAPIError | DatabaseUnreachableError
+    ) -> None:
+        super().__init__(f"{table}: {removed} rows removed, and then {type(reason).__name__}")
+        self.table = table
+        self.removed = removed
+        self.reason = reason
+
+
 class UnknownRetentionTableError(KeyError):
     """A rule with no statement. Only reachable by adding a rule and forgetting the SQL, which
     is exactly the mistake worth failing loudly on."""
@@ -105,23 +120,28 @@ class SqlRetentionStore:
 
         Each pass is its own transaction. A run that is interrupted has therefore deleted whole
         batches and nothing partial, and the next run resumes from wherever it stopped — which
-        is the behaviour a policy about age wants, since the rows do not get younger.
+        is the behaviour a policy about age wants, since the rows do not get younger. One that the
+        database interrupts raises `PruneFailedError` with what it had removed.
         """
         statement = _DELETE.get(table)
         if statement is None:
             raise UnknownRetentionTableError(table)
 
         removed = 0
-        for _pass in range(max_batches):
-            async with self._engine.begin() as connection:
-                result = await connection.execute(
-                    text(statement), {"before": before, "batch": batch}
-                )
-                deleted = result.rowcount or 0
-            removed += deleted
-            if deleted < batch:
-                break
-        return TableOutcome(table=table, removed=removed, remaining=await self.count(table, before))
+        try:
+            for _pass in range(max_batches):
+                async with self._engine.begin() as connection:
+                    result = await connection.execute(
+                        text(statement), {"before": before, "batch": batch}
+                    )
+                    deleted = result.rowcount or 0
+                removed += deleted
+                if deleted < batch:
+                    break
+            remaining = await self.count(table, before)
+        except (DBAPIError, DatabaseUnreachableError) as error:
+            raise PruneFailedError(table, removed, error) from error
+        return TableOutcome(table=table, removed=removed, remaining=remaining)
 
 
-__all__ = ["SqlRetentionStore", "TableOutcome", "UnknownRetentionTableError"]
+__all__ = ["PruneFailedError", "SqlRetentionStore", "TableOutcome", "UnknownRetentionTableError"]

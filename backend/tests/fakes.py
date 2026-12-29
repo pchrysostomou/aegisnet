@@ -474,6 +474,11 @@ class FakeUserStore:
     async def get(self, user_id: UUID) -> UserRecord | None:
         return self.rows.get(user_id)
 
+    def name(self, user_id: UUID | None) -> str | None:
+        """What the other stores look up beside their own rows."""
+        row = None if user_id is None else self.rows.get(user_id)
+        return None if row is None else row.display_name
+
     async def get_by_email(self, email: str) -> UserRecord | None:
         return next((r for r in self.rows.values() if r.email == email), None)
 
@@ -504,7 +509,13 @@ class FakeUserStore:
         return self.rows[user.id]
 
     async def change(
-        self, email: str, now: datetime, *, role: UserRole | None, active: bool | None
+        self,
+        email: str,
+        now: datetime,
+        *,
+        role: UserRole | None = None,
+        active: bool | None = None,
+        name: str | None = None,
     ) -> UserRecord | None:
         user = await self.get_by_email(email)
         if user is None:
@@ -513,6 +524,7 @@ class FakeUserStore:
             user.id,
             role=user.role if role is None else role,
             is_active=user.is_active if active is None else active,
+            display_name=user.display_name if name is None else name,
         )
         if active is False:
             self._end_sessions(user.id)
@@ -737,14 +749,25 @@ class FakeSensorStore:
 
 
 class FakeAuditStore:
-    def __init__(self) -> None:
+    def __init__(
+        self, users: FakeUserStore | None = None, tokens: FakeServiceTokenStore | None = None
+    ) -> None:
+        self._users = FakeUserStore() if users is None else users
+        self._tokens = FakeServiceTokenStore() if tokens is None else tokens
         self.entries: list[AuditEntry] = []
+
+    def _name(self, entry: AuditEntry) -> str | None:
+        token = self._tokens.rows.get(entry.actor_token_id) if entry.actor_token_id else None
+        return self._users.name(entry.actor_user_id) or (None if token is None else token.name)
 
     async def write(self, entry: AuditEntry) -> None:
         self.entries.append(entry)
 
     async def list(self, query: AuditFilter) -> Page[AuditRow]:
-        rows = [AuditRow(index + 1, entry) for index, entry in enumerate(self.entries)]
+        rows = [
+            AuditRow(index + 1, entry, self._name(entry))
+            for index, entry in enumerate(self.entries)
+        ]
         if query.action is not None:
             rows = [r for r in rows if r.entry.action == query.action]
         if query.result is not None:
@@ -896,8 +919,12 @@ class FakeIncidentStore:
     alert belongs to one case, and a case says the same thing about an alert once."""
 
     def __init__(
-        self, alert_store: FakeAlertStore | None = None, asset_store: FakeAssetStore | None = None
+        self,
+        alert_store: FakeAlertStore | None = None,
+        asset_store: FakeAssetStore | None = None,
+        users: FakeUserStore | None = None,
     ) -> None:
+        self._users = FakeUserStore() if users is None else users
         self.rows: dict[UUID, IncidentRecord] = {}
         self.alerts: dict[UUID, UUID] = {}
         """alert id -> incident id, which is the UNIQUE that makes a re-run a no-op."""
@@ -1124,6 +1151,7 @@ class FakeIncidentStore:
             author_id=author_id,
             body=body,
             created_at=now,
+            author_name=self._users.name(author_id),
         )
         self.notes.setdefault(incident_id, []).append(note)
         self._append_one(
@@ -1286,6 +1314,7 @@ class FakeIncidentStore:
                 alert_id=entry.alert_id,
                 actor_user_id=entry.actor_user_id,
                 created_at=now,
+                actor_name=self._users.name(entry.actor_user_id),
             )
         )
 
@@ -1590,7 +1619,7 @@ class FakeWiring:
         self.users = FakeUserStore()
         self.refresh_tokens = FakeRefreshTokenStore()
         self.service_tokens = FakeServiceTokenStore()
-        self.audit_store = FakeAuditStore()
+        self.audit_store = FakeAuditStore(self.users, self.service_tokens)
         self.ingest_store = FakeIngestStore()
         self.asset_store = FakeAssetStore()
         self.event_store = FakeEventStore()
@@ -1631,7 +1660,7 @@ class FakeWiring:
         self.baselines = BaselineService(
             self.asset_store, self.event_store, self.baseline_store, clock=self.clock
         )
-        self.incident_store = FakeIncidentStore(self.alert_store, self.asset_store)
+        self.incident_store = FakeIncidentStore(self.alert_store, self.asset_store, self.users)
         self.incidents = IncidentService(self.incident_store, clock=self.clock)
         self.known_services = KnownServices(self.alert_store.known, clock=self.clock)
         self.address_book = FakeAddressBook()

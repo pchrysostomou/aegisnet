@@ -14,7 +14,13 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from aegisnet.domain.enums import AlertStatus, AuditResult, EntityType, TimelineEntryType
+from aegisnet.domain.enums import (
+    AlertStatus,
+    AuditResult,
+    EntityType,
+    TimelineEntryType,
+    UserRole,
+)
 from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import AlertRecord, NewIncident, NewTimelineEntry
 from tests.fakes import FakeWiring
@@ -106,6 +112,7 @@ def test_a_viewer_lists_and_opens_a_case(
         "closed_false_positive",
         "closed_benign",
     }
+    assert {entry["actor_name"] for entry in body["timeline"]} == {None}, "a rule has no name"
 
 
 def test_the_list_filters_by_status_severity_and_openness(
@@ -199,6 +206,42 @@ def test_an_analyst_walks_a_case_to_closed_and_the_timeline_tells_the_story(
     assert changes[-1].detail["to"] == "closed_true_positive"
     assert changes[-1].detail["case_number"] == "AEG-2026-0001"
     assert changes[-1].actor_user_id is not None
+
+
+async def test_a_case_says_who_worked_on_it(
+    client: TestClient,
+    wiring: FakeWiring,
+    analyst_headers: dict[str, str],
+    viewer_headers: dict[str, str],
+    case: UUID,
+) -> None:
+    """With two analysts the next question about a closed case is whom to ask. Until now only the
+    audit trail knew, as an id, and only an administrator may read that."""
+    await wiring.add_user("maria@example.test", UserRole.analyst)
+    marias = await wiring.login_headers("maria@example.test")
+    closing = {"status": "closed_benign", "closure_reason": "the nightly backup"}
+    steps = (
+        ("status", {"status": "triaging"}, analyst_headers),
+        ("notes", {"body": "Asked the owner."}, marias),
+        ("status", closing, marias),
+    )
+    for route, body, headers in steps:
+        wiring.clock.advance(timedelta(minutes=1))
+        done = client.post(f"{INCIDENTS}/{case}/{route}", json=body, headers=headers)
+        assert done.is_success, done.text
+
+    # Whoever may read the case may read this as well.
+    detail = client.get(f"{INCIDENTS}/{case}", headers=viewer_headers).json()
+    whole = client.get(f"{INCIDENTS}/{case}/timeline", headers=viewer_headers).json()["items"]
+    for story in (detail["timeline"], whole):
+        assert [entry["actor_name"] for entry in story] == [None, None, "analyst", "maria", "maria"]
+    (note,) = client.get(f"{INCIDENTS}/{case}/notes", headers=viewer_headers).json()["items"]
+    assert note["author_name"] == "maria"
+
+    document = client.get(f"{INCIDENTS}/{case}/report.md", headers=viewer_headers).text
+    assert " — maria\n\nAsked the owner" in document
+    assert "| Status changed from new to triaging | analyst |" in document
+    assert "example\\.test" not in document.split("## Timeline")[1], "a name, and no address"
 
 
 def test_an_illegal_transition_is_409_and_is_audited_as_denied(
@@ -303,9 +346,10 @@ def test_a_note_is_created_read_back_whole_and_audited_without_its_text(
     assert created.status_code == 201, created.text
     assert created.json()["body"] == body
     assert created.json()["author_id"] is not None
+    assert created.json()["author_name"] == "analyst"
 
     listed = client.get(f"{INCIDENTS}/{case}/notes", headers=analyst_headers).json()
-    assert [n["body"] for n in listed["items"]] == [body]
+    assert listed["items"] == [created.json()]
 
     (entry,) = (e for e in wiring.audit_store.entries if e.action == "incident.note_added")
     assert entry.detail == {"note_id": created.json()["id"], "length": len(body)}

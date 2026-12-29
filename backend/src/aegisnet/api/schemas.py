@@ -826,6 +826,7 @@ class TimelineEntryOut(BaseModel):
     detail: dict[str, Any]
     alert_id: UUID | None
     actor_user_id: UUID | None
+    actor_name: str | None
     created_at: datetime
 
     @classmethod
@@ -838,6 +839,7 @@ class TimelineEntryOut(BaseModel):
             detail=record.detail,
             alert_id=record.alert_id,
             actor_user_id=record.actor_user_id,
+            actor_name=record.actor_name,
             created_at=record.created_at,
         )
 
@@ -917,6 +919,7 @@ class NoteOut(BaseModel):
     id: UUID
     incident_id: UUID
     author_id: UUID | None
+    author_name: str | None
     body: str
     created_at: datetime
 
@@ -926,6 +929,7 @@ class NoteOut(BaseModel):
             id=record.id,
             incident_id=record.incident_id,
             author_id=record.author_id,
+            author_name=record.author_name,
             body=record.body,
             created_at=record.created_at,
         )
@@ -1072,6 +1076,7 @@ class AuditOut(BaseModel):
     detail: dict[str, Any]
     actor_user_id: UUID | None
     actor_token_id: UUID | None
+    actor_name: str | None
     actor_ip: str | None
     correlation_id: UUID | None
 
@@ -1088,6 +1093,7 @@ class AuditOut(BaseModel):
             detail=entry.detail,
             actor_user_id=entry.actor_user_id,
             actor_token_id=entry.actor_token_id,
+            actor_name=row.actor_name,
             actor_ip=None if entry.actor_ip is None else str(entry.actor_ip),
             correlation_id=entry.correlation_id,
         )

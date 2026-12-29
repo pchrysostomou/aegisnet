@@ -177,7 +177,13 @@ class SqlUserStore:
             return _user(row)
 
     async def change(
-        self, email: str, now: datetime, *, role: UserRole | None, active: bool | None
+        self,
+        email: str,
+        now: datetime,
+        *,
+        role: UserRole | None = None,
+        active: bool | None = None,
+        name: str | None = None,
     ) -> UserRecord | None:
         values: dict[str, object] = {"updated_at": now}
         if role is not None:
@@ -186,6 +192,8 @@ class SqlUserStore:
             values["is_active"] = active
         if active is False:
             values["session_epoch"] = User.session_epoch + 1
+        if name is not None:
+            values["display_name"] = name
         statement = update(User).where(User.email == email).values(**values).returning(User)
         async with self._sessions() as session, session.begin():
             row = (await session.scalars(statement)).one_or_none()
@@ -194,6 +202,8 @@ class SqlUserStore:
             if active is False:
                 await _spend_all(session, PasswordReset, row.id, now)
             now_is = {"role": row.role.value, "is_active": row.is_active}
+            if name is not None:
+                now_is["renamed"] = True
             session.add(_by_operator(row, "user.changed", now, **now_is))
             return _user(row)
 

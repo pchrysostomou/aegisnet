@@ -344,7 +344,9 @@ Returns the columns of the event, and its `payload` for `analyst`+ only; it is `
 ### Audit (read-only)
 
 **`GET /api/v1/audit`** — `admin` · newest first. Filters: `action`, `actor` (a user id), `result`, `from`,
-`to`. Nothing changes or deletes an entry through the API. [`SECURITY.md`](../SECURITY.md) lists the actions.
+`to`. An entry names the account in `actor_user_id` or the service token in `actor_token_id`, and says in `actor_name`
+what either is called now. Two can have the same name, so the id is what counts. Nothing changes or deletes an entry
+through the API. [`SECURITY.md`](../SECURITY.md) lists the actions.
 
 ---
 

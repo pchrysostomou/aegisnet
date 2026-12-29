@@ -10,6 +10,7 @@ whatever zone the machine is in. Each of those has a test here.
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_network
 from uuid import UUID, uuid4
@@ -200,6 +201,22 @@ def test_the_order_the_rows_arrive_in_cannot_change_the_document() -> None:
             shuffler.shuffle(items)
             shuffled[key] = items
         assert render_report(**shuffled) == expected  # type: ignore[arg-type]
+
+
+def test_the_document_says_who_wrote_and_who_decided() -> None:
+    moved = entry(40, "Status changed from new to triaging", TimelineEntryType.status_change)
+    document = render_report(
+        incident=incident(),
+        timeline=[
+            entry(0, "D-001 fired", TimelineEntryType.alert_fired),
+            replace(moved, actor_name="Ana"),
+        ],
+        notes=[replace(note("Asked the owner."), author_name="Maria P."), note("From before.", 55)],
+    )
+    assert "| D\\-001 fired | — |" in document
+    assert "| Status changed from new to triaging | Ana |" in document
+    headings = [line for line in document.splitlines() if line.startswith("### 2026")]
+    assert [line.partition("Z")[2] for line in headings] == [r" — Maria P\.", ""]
 
 
 def test_two_rows_sharing_an_instant_keep_a_fixed_order() -> None:

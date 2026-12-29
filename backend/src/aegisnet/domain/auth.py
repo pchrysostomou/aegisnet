@@ -148,6 +148,7 @@ def principal_for_service_token(token_id: UUID, role: ServiceTokenRole) -> Princ
 
 PASSWORD_MIN_LENGTH: Final = 12
 PASSWORD_MAX_LENGTH: Final = 128
+NAME_MAX_LENGTH: Final = 64
 TOKEN_BYTES: Final = 32
 
 
@@ -163,6 +164,15 @@ def check_password_policy(password: str) -> None:
         raise PasswordPolicyError(f"password must be at most {PASSWORD_MAX_LENGTH} characters")
     if password.strip() != password:
         raise PasswordPolicyError("password must not start or end with whitespace")
+
+
+def checked_name(name: str) -> str:
+    """What an account may be called. It is read beside everything that somebody does to a case, so
+    it is one short line, and one that shows as something."""
+    name = " ".join(name.split())
+    if not 1 <= len(name) <= NAME_MAX_LENGTH or not name.isprintable():
+        raise ValueError(f"a name is 1 to {NAME_MAX_LENGTH} characters that can be read")
+    return name
 
 
 def generate_token() -> tuple[str, bytes]:

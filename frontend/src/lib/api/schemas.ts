@@ -168,6 +168,8 @@ export const timelineEntry = z.object({
   detail: z.record(z.string(), z.unknown()),
   alert_id: z.uuid().nullable(),
   actor_user_id: z.uuid().nullable(),
+  /** What the account is called now; null when nobody signed in did this. */
+  actor_name: z.string().nullable(),
   created_at: isoDateTime,
 });
 export type TimelineEntry = z.infer<typeof timelineEntry>;
@@ -207,6 +209,7 @@ export const note = z.object({
   id: z.uuid(),
   incident_id: z.uuid(),
   author_id: z.uuid().nullable(),
+  author_name: z.string().nullable(),
   body: z.string(),
   created_at: isoDateTime,
 });
@@ -312,6 +315,7 @@ export const auditRow = z.object({
   detail: z.record(z.string(), z.unknown()),
   actor_user_id: z.uuid().nullable(),
   actor_token_id: z.uuid().nullable(),
+  actor_name: z.string().nullable(),
   actor_ip: z.string().nullable(),
   correlation_id: z.uuid().nullable(),
 });

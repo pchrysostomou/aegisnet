@@ -53,8 +53,11 @@ they are reported and `names` holds only the names in that network.
 `404 not_found` otherwise. A timeline entry is:
 ```json
 { "id": "…", "occurred_at": "…", "entry_type": "status_change", "summary": "Status changed from new to triaging",
-  "detail": { "from": "new", "to": "triaging" }, "alert_id": null, "actor_user_id": "…", "created_at": "…" }
+  "detail": { "from": "new", "to": "triaging" }, "alert_id": null, "actor_user_id": "…", "actor_name": "Maria P.",
+  "created_at": "…" }
 ```
+`actor_name` is what the account is called now, and null for what the system did by itself
+([ADR-053](adr/ADR-053-a-case-says-who-worked-on-it.md)).
 `entry_type` is one of `alert_fired`, `observation`, `status_change`, `note_added`,
 `brief_generated`, `report_exported`, `asset_linked`. An `observation` is a remark of the correlation: the case
 was opened beside one that was already closed, it became more severe because one of its alerts grew, or its services
@@ -98,7 +101,7 @@ is never copied into the timeline, the audit log or a log line** — one place h
 words, and it is the one nothing rewrites (ADR-024).
 
 **`GET /api/v1/incidents/{id}/notes?limit=&cursor=`** — `incidents.read` · newest first,
-keyset-paginated, bodies in full.
+keyset-paginated, bodies in full, each with its `author_id` and `author_name`.
 
 ### Audit actions these routes write
 

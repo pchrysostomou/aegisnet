@@ -701,6 +701,8 @@ class TimelineEntryRecord:
     alert_id: UUID | None
     actor_user_id: UUID | None
     created_at: datetime
+    actor_name: str | None = None
+    """What that account is called when the entry is read. Nothing stores it a second time."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -713,6 +715,7 @@ class NoteRecord:
     author_id: UUID | None
     body: str
     created_at: datetime
+    author_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1075,9 +1078,16 @@ class UserStore(Protocol):
         ...
 
     async def change(
-        self, email: str, now: datetime, *, role: UserRole | None, active: bool | None
+        self,
+        email: str,
+        now: datetime,
+        *,
+        role: UserRole | None = None,
+        active: bool | None = None,
+        name: str | None = None,
     ) -> UserRecord | None:
-        """The operator's: another role, or the account closed or reopened, with its audit entry.
+        """The operator's: another role or name, or the account closed or reopened, with its audit
+        entry. It says that the name is new and not what it was: rows are kept, names may go.
         Closing it also ends every session and any reset code, so reopening it brings none of them
         back. ``None`` when there is no such user."""
         ...
@@ -1315,6 +1325,8 @@ class AuditEntry:
 class AuditRow:
     id: int
     entry: AuditEntry
+    actor_name: str | None = None
+    """What the account or the token is called now. The entry holds its id and never its name."""
 
 
 @dataclass(frozen=True, slots=True)

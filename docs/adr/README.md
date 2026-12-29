@@ -56,3 +56,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-050](ADR-050-a-sensor-says-how-it-is-doing.md) | A sensor says how it is doing, and the queue says when it does not |
 | [ADR-051](ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md) | A flood of alerts neither buries the queue nor stops it |
 | [ADR-052](ADR-052-a-source-is-a-page-that-the-search-returned.md) | A source is a page that the search returned |
+| [ADR-053](ADR-053-a-case-says-who-worked-on-it.md) | A case says who worked on it |

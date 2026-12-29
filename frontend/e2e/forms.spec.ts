@@ -63,6 +63,9 @@ test.describe("on a case", () => {
       arrive();
     });
     await expect(notes).toHaveCount(before + 1);
+    // The newest comes first, and whoever reads it later sees whose it is.
+    const name = await page.locator(".identity strong").innerText();
+    await expect(notes.first().locator(".note-meta")).toContainText(name);
     await expect(box).toHaveValue("");
     await expect(said).toHaveCount(0);
   });
@@ -92,6 +95,10 @@ test.describe("on a case", () => {
     await context.setOffline(false);
     await move.click();
     await expect(page.getByText("Closed because: the owner's own backup")).toBeVisible();
+    // The case says who closed it, by the name that stands beside "Sign out".
+    const name = await page.locator(".identity strong").innerText();
+    const closed = page.locator(".entry-status_change").last();
+    await expect(closed).toContainText(`by ${name}`);
     await expect(status).toHaveValue("");
     await expect(why).toHaveCount(0);
     await expect(move).toBeDisabled();

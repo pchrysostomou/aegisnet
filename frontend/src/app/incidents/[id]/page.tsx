@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { SeverityBadge, StatusBadge } from "@/components/badges";
+import { SeverityBadge, STATUS_WORDS, StatusBadge } from "@/components/badges";
 import { CaseAlerts } from "@/components/case-alerts";
 import { CaseTitle } from "@/components/case-title";
 import { BriefPanel } from "@/components/brief-panel";
@@ -11,7 +11,7 @@ import { SafeMarkdown } from "@/components/safe-markdown";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
 import { getIncident, listBriefs, listNotes, listRules } from "@/lib/api/incidents";
-import type { TimelineEntry } from "@/lib/api/schemas";
+import { incidentStatus, type TimelineEntry } from "@/lib/api/schemas";
 import { canWrite, currentUserOrNull } from "@/lib/session";
 import { serviceText } from "@/lib/service-text";
 import { signInAgainIfEnded } from "@/lib/session-ended";
@@ -24,20 +24,19 @@ import { visible } from "@/lib/visible";
 export const metadata: Metadata = { title: "Case — AegisNet" };
 export const dynamic = "force-dynamic";
 
-/** What a timeline entry says beyond its summary. Only keys this app understands are shown,
- * and every value is rendered as text: `detail` is a JSONB column an alert's evidence flows
- * into, so it is attacker-influenced (T-1.3). */
-function entryDetail(entry: TimelineEntry): string | null {
-  const detail = entry.detail;
-  const parts: string[] = [];
-  for (const key of ["rule_id", "from", "to", "closure_reason", "previous_case", "length"]) {
-    const value = detail[key];
-    if (typeof value === "string" || typeof value === "number") {
-      parts.push(`${key}: ${String(value)}`);
-    }
-  }
-  // One chokepoint for every value a timeline entry carries (T-4.4).
-  return parts.length > 0 ? visible(parts.join(" · ")) : null;
+/** A status is stored by its key, and everywhere else on this page it stands in words. */
+function entrySummary({ entry_type, summary, detail }: TimelineEntry): string {
+  const from = incidentStatus.safeParse(detail.from);
+  const to = incidentStatus.safeParse(detail.to);
+  return entry_type === "status_change" && from.success && to.success
+    ? `Status changed from ${STATUS_WORDS[from.data]} to ${STATUS_WORDS[to.data]}`
+    : visible(summary);
+}
+
+/** What somebody gave as their reason. The rest of `detail` is in the sentence already. */
+function entryReason({ detail }: TimelineEntry): string | null {
+  const reason = detail.closure_reason;
+  return typeof reason === "string" && reason !== "" ? `because: ${visible(reason)}` : null;
 }
 
 export default async function IncidentPage({ params }: { params: Promise<{ id: string }> }) {
@@ -173,13 +172,16 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
         ) : null}
         <ol className="timeline">
           {incident.timeline.map((entry) => {
-            const detail = entryDetail(entry);
+            const reason = entryReason(entry);
             return (
               <li key={entry.id} className={`entry entry-${entry.entry_type}`}>
                 <Timestamp value={entry.occurred_at} />
                 <span className="badge status">{entry.entry_type.replace(/_/g, " ")}</span>
-                <span className="summary">{entry.summary}</span>
-                {detail ? <span className="detail mono">{detail}</span> : null}
+                <span className="summary">{entrySummary(entry)}</span>
+                {entry.actor_name ? (
+                  <span className="by">by {visible(entry.actor_name)}</span>
+                ) : null}
+                {reason ? <span className="detail">{reason}</span> : null}
               </li>
             );
           })}
@@ -204,6 +206,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
             {notes.items.map((note) => (
               <li key={note.id}>
                 <p className="note-meta">
+                  {note.author_name ? <strong>{visible(note.author_name)} </strong> : null}
                   <Timestamp value={note.created_at} />
                 </p>
                 {/* Analyst free text: rendered by the allow-list renderer, never as HTML. */}

@@ -335,6 +335,14 @@ async def test_another_role_counts_from_the_next_request_and_keeps_the_session(
     assert principal.role == renewed.user.role == UserRole.viewer
 
 
+async def test_a_name_is_changed_without_signing_anybody_out(h: Harness) -> None:
+    user_id = await h.register()
+    session = await h.sign_in()
+    called = await h.account.change_user(EMAIL, name="  Μαρία   Παπά ")
+    assert called is not None and called.display_name == "Μαρία Παπά"
+    assert (await h.auth.authenticate_access(session.access_token)).id == user_id
+
+
 # ---------------------------------------------------------------- passwords
 
 

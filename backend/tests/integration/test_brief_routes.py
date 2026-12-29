@@ -7,7 +7,7 @@ demonstration's does, so these tests also happen to be the proof that the offlin
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from aegisnet.adapters.perplexity import PerplexityClient
 from aegisnet.config import Settings
 from aegisnet.domain.detectors.model import DetectionResult
-from aegisnet.domain.enums import AlertStatus, AuditResult, TimelineEntryType
+from aegisnet.domain.enums import AlertStatus, AuditResult, TimelineEntryType, UserRole
 from aegisnet.domain.ports import AlertRecord, NewIncident, NewTimelineEntry
 from aegisnet.services.brief_service import BriefService
 from tests.conftest import make_settings
@@ -259,15 +259,13 @@ def test_a_brief_appends_to_the_story_and_the_audit_trail_without_touching_the_c
     assert "summary" not in entry.detail
 
 
-def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
+def _asked(
     app: FastAPI,
-    client: TestClient,
     wiring: FakeWiring,
     settings: Settings,
-    analyst_headers: dict[str, str],
-    case: UUID,
+    answer: Callable[[httpx.Request], httpx.Response],
 ) -> None:
-    """Every way the call can go wrong ends as a row an analyst can see, not a 502."""
+    """Briefs are switched on, and ``answer`` stands in for the API."""
     enabled = make_settings(
         brief_enabled=True,
         perplexity_api_key="pplx-" + "x" * 24,
@@ -283,15 +281,47 @@ def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
         briefs=BriefService(
             wiring.incident_store,
             wiring.brief_store,
-            PerplexityClient(
-                enabled,
-                transport=httpx.MockTransport(lambda _r: httpx.Response(503)),
-                sleep=_instant,
-            ),
+            PerplexityClient(enabled, transport=httpx.MockTransport(answer), sleep=_instant),
             samples_dir=REPO_ROOT / "samples",
             clock=wiring.clock,
         ),
     )
+
+
+async def test_what_people_did_is_sent_without_saying_who_or_why(
+    app: FastAPI, client: TestClient, wiring: FakeWiring, settings: Settings, case: UUID
+) -> None:
+    """A name, a note and a reason are for the people on the case (ADR-053)."""
+    sent: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content.decode())
+        return httpx.Response(503)
+
+    _asked(app, wiring, settings, answer)
+    await wiring.add_user("maria@example.test", UserRole.analyst)
+    marias, path = await wiring.login_headers("maria@example.test"), f"{INCIDENTS}/{case}"
+    client.post(f"{path}/notes", headers=marias, json={"body": "Asked Kostas."})
+    closing = {"status": "closed_benign", "closure_reason": "Eleni had planned it"}
+    last = client.post(f"{path}/status", headers=marias, json=closing).json()["timeline"][-1]
+    assert last["actor_name"] == "maria"
+    assert client.post(f"{path}/briefs", headers=marias).status_code == 201
+
+    assert "Status changed from new to closed_benign" in sent[0] and "Note added" in sent[0]
+    for kept in ("maria", "Kostas", "Eleni", last["actor_user_id"]):
+        assert kept not in sent[0], kept
+
+
+def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
+    app: FastAPI,
+    client: TestClient,
+    wiring: FakeWiring,
+    settings: Settings,
+    analyst_headers: dict[str, str],
+    case: UUID,
+) -> None:
+    """Every way the call can go wrong ends as a row an analyst can see, not a 502."""
+    _asked(app, wiring, settings, lambda _request: httpx.Response(503))
     detail = client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json()
     assert detail["brief_offer"] == "perplexity"
 

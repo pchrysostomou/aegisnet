@@ -19,7 +19,7 @@ Commands:
     events --from T --to T         query events (filters, keyset pagination, --payload)
     event-stats --from T --to T    counts by type and by hour
     create-user EMAIL --role R     create a user; the password is read from stdin
-    change-user EMAIL              give an account another role, close it, or reopen it
+    change-user EMAIL              give an account another role or name, close it, or reopen it
     unlock-user EMAIL              clear an account lock
     reset-password EMAIL           issue a one-time code to choose a new password; printed once
     reset-mfa EMAIL                turn two-step sign-in off for somebody who lost their phone
@@ -100,7 +100,7 @@ from aegisnet.adapters.queue.detection_queue import RedisDetectionQueue
 from aegisnet.adapters.queue.ingest_queue import RedisIngestQueue
 from aegisnet.config import Settings, get_settings
 from aegisnet.domain.assets import AssetError, AssetSpec
-from aegisnet.domain.auth import check_password_policy
+from aegisnet.domain.auth import check_password_policy, checked_name
 from aegisnet.domain.enums import (
     AssetEnvironment,
     AuditResult,
@@ -392,7 +392,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     create_user.add_argument("email")
     create_user.add_argument("--role", choices=[r.value for r in UserRole], required=True)
-    create_user.add_argument("--display-name", default=None)
+    create_user.add_argument(
+        "--display-name",
+        default=None,
+        help="what cases and reports call them, default the part of the address before the @",
+    )
     create_user.add_argument(
         "--password-stdin",
         action="store_true",
@@ -400,13 +404,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="read the password from the first line of stdin (the only way to supply it)",
     )
     change = commands.add_parser(
-        "change-user", help="give one account another role, close it or reopen it, and audit it"
+        "change-user", help="give an account another role or name, close or reopen it, and audit it"
     )
     change.add_argument("email")
     change.add_argument("--role", choices=[r.value for r in UserRole], default=None)
     change.add_argument(
         "--active", choices=["yes", "no"], default=None, help="no closes the account, at once"
     )
+    change.add_argument("--display-name", default=None, help="what cases and reports call them")
     unlock = commands.add_parser("unlock-user", help="clear one account lock and audit it")
     unlock.add_argument("email")
     reset = commands.add_parser(
@@ -753,7 +758,7 @@ def read_password(stream: TextIO) -> str:
 
 def cmd_create_user(settings: Settings, args: argparse.Namespace) -> int:
     password = read_password(sys.stdin)
-    display_name = args.display_name or args.email.split("@")[0]
+    display_name = checked_name(args.display_name or args.email.split("@")[0])
     role = UserRole(args.role)
 
     async def action(services: Services) -> UserRecord:
@@ -771,11 +776,14 @@ def cmd_create_user(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def cmd_change_user(settings: Settings, args: argparse.Namespace) -> int:
-    if args.role is None and args.active is None:
-        raise ValueError("say what to change: --role, --active, or both")
+    if args.role is None and args.active is None and args.display_name is None:
+        raise ValueError("say what to change: --role, --active or --display-name")
     role = None if args.role is None else UserRole(args.role)
     active = None if args.active is None else args.active == "yes"
-    user = _run(settings, lambda s: s.account.change_user(args.email, role=role, active=active))
+    name = None if args.display_name is None else checked_name(args.display_name)
+    user = _run(
+        settings, lambda s: s.account.change_user(args.email, role=role, active=active, name=name)
+    )
     if user is None:
         _emit({"error": "unknown user"})
         return EXIT_FAILED

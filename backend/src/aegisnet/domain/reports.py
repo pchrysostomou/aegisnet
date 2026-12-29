@@ -192,10 +192,10 @@ def _header(incident: IncidentRecord) -> list[str]:
         f"# {cell(incident.case_number)} — {cell(incident.title)}",
         "",
         "> This document is the case as it stands, in full: real addresses and hostnames, the",
-        "> evidence each rule recorded, what analysts wrote, and any investigation brief that",
-        "> was generated. **It is not redacted.** Treat it as you would the deployment it came",
-        "> from. Text quoted from logs, from analysts and from a language model is escaped so a",
-        "> viewer renders it as itself; it is still somebody else's words.",
+        "> evidence each rule recorded, what analysts wrote and what they are called, and any",
+        "> investigation brief that was generated. **It is not redacted.** Treat it as you would",
+        "> the deployment it came from. Text quoted from logs, from analysts and from a language",
+        "> model is escaped so a viewer renders it as itself; it is still somebody else's words.",
         "",
     ]
 
@@ -305,11 +305,11 @@ def _timeline(entries: Sequence[TimelineEntryRecord], *, complete: bool) -> list
         lines += ["_Nothing has happened to this case yet._", ""]
         return lines
 
-    lines += ["| When | What | Summary |", "| --- | --- | --- |"]
+    lines += ["| When | What | Summary | By |", "| --- | --- | --- | --- |"]
     for entry in entries:
         lines.append(
             f"| {when(entry.occurred_at)} | {code_cell(entry.entry_type.value)} "
-            f"| {cell(entry.summary)} |"
+            f"| {cell(entry.summary)} | {cell(entry.actor_name or '—')} |"
         )
     lines.append("")
     return lines
@@ -324,7 +324,8 @@ def _notes(notes: Sequence[NoteRecord], *, complete: bool) -> list[str]:
         return lines
 
     for note in notes:
-        lines += [f"### {when(note.created_at)}", "", prose(note.body), ""]
+        by = f" — {cell(note.author_name)}" if note.author_name else ""
+        lines += [f"### {when(note.created_at)}{by}", "", prose(note.body), ""]
     return lines
 
 

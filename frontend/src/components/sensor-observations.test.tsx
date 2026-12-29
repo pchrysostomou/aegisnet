@@ -41,6 +41,15 @@ describe("what the sensor saw", () => {
     expect(html).toContain("10.10.0.42:50123 → 203.0.113.24:443 TCP");
   });
 
+  it("ends the line between the day and the hour, and keeps the parts of the second", () => {
+    const rows = [seen("a", { event_time: "2026-09-05T15:03:00.123456Z" })];
+    const html = renderToStaticMarkup(<SensorObservations rows={rows} />);
+    expect(html).toContain(
+      '<time dateTime="2026-09-05T15:03:00.123456Z" class="mono"><span class="whole">2026-09-05' +
+        '</span> <span class="whole">15:03:00.123456Z</span></time>',
+    );
+  });
+
   it("puts the largest transfer first for a rule about size, with what Zeek saw of it", () => {
     const zeek = { sample_id: "big", source_type: "zeek_conn", sensor_uid: "C1" } as const;
     const rows = [

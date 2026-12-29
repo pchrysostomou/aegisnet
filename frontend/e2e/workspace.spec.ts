@@ -30,7 +30,7 @@ test("no name, address or hour in a table is cut in two, on a phone or on a tabl
   await page.waitForURL(/\/alerts\//);
   const alert = new URL(page.url()).pathname;
 
-  for (const width of [390, 768]) {
+  for (const width of [360, 768]) {
     await page.setViewportSize({ width, height: 900 });
     for (const path of ["/incidents", "/assets", inCase, alert]) {
       await page.goto(path);

@@ -174,7 +174,7 @@ main h3[id] { scroll-margin-top: 1rem; }
 .facts dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-text); }
 .facts dd { margin: 0; }
 .closure { margin: 0.75rem 0 0; }
-.status-means { width: 100%; max-width: none; }
+.control-note.status-means { width: 100%; max-width: none; }
 .control-heading { width: 100%; margin: 0 0 0.25rem; font-size: 0.95rem; }
 .field.grow { flex: 1 1 18rem; }
 .field.grow input { width: 100%; }

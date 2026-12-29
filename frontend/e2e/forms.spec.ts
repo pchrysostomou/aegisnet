@@ -123,36 +123,70 @@ test.describe("on a case", () => {
       return {
         form,
         status: form.getByLabel("New status"),
+        why: form.getByLabel(/Why/),
         move: form.getByRole("button", { name: "Move" }),
         now: where.locator(".case-head .badge.status").first(),
       };
     };
     const old = parts(page);
-    if ((await old.now.innerText()) === "investigating") {
-      await old.status.selectOption("contained_recommended");
+    const moveIt = async (to: string, words = to) => {
+      await old.status.selectOption(to);
       await old.move.click();
-      await expect(old.now).toHaveText("containment recommended");
+      await expect(old.now).toHaveText(words);
+    };
+    // From wherever an earlier run has left the case.
+    if ((await old.now.innerText()).startsWith("closed")) await moveIt("investigating");
+    if ((await old.now.innerText()) === "investigating") {
+      await moveIt("contained_recommended", "containment recommended");
     }
 
     const second = await context.newPage();
-    await second.goto(page.url());
     const other = parts(second);
-    await other.status.selectOption("closed_benign");
-    await other.form.getByLabel(/Why/).fill("somebody else knew better");
-    await other.move.click();
-    await expect(other.now).toHaveText("closed (benign)");
+    const closeItThere = async () => {
+      await second.bringToFront();
+      await second.goto(page.url());
+      await other.status.selectOption("closed_benign");
+      await other.why.fill("somebody else knew better");
+      await other.move.click();
+      await expect(other.now).toHaveText("closed (benign)");
+      await page.bringToFront();
+    };
+    // Whoever has read that may still open it again, but has to say so once more.
+    const openItAgain = async () => {
+      await expect(old.now).toHaveText("closed (benign)");
+      await expect(page.getByText("Closed because: somebody else knew better")).toBeVisible();
+      await expect(old.status).toHaveValue("");
+      await expect(old.move).toBeDisabled();
+      await moveIt("investigating");
+      await expect(old.form.getByRole("alert")).toHaveCount(0);
+    };
 
-    await old.status.selectOption("investigating");
-    await old.move.click();
-    await expect(old.form.getByRole("alert")).toContainText("moved since you opened it");
-    await expect(old.now).toHaveText("closed (benign)");
-    await expect(page.getByText("Closed because: somebody else knew better")).toBeVisible();
+    await test.step("when it is moved from there", async () => {
+      await closeItThere();
+      await old.status.selectOption("investigating");
+      await old.move.click();
+      await expect(old.form.getByRole("alert")).toContainText("moved since you opened it");
+      await openItAgain();
+    });
 
-    // Whoever has read that may still open it again, and the choice is where it was.
-    await expect(old.status).toHaveValue("investigating");
-    await old.move.click();
-    await expect(old.now).toHaveText("investigating");
-    await expect(old.form.getByRole("alert")).toHaveCount(0);
+    await test.step("when a note brings the page up to date in between", async () => {
+      await moveIt("triaging");
+      await old.status.selectOption("investigating");
+      await closeItThere();
+      await page.getByLabel(/What you found/).fill(NOTE);
+      await page.getByRole("button", { name: "Add note" }).click();
+      await openItAgain();
+    });
+
+    await test.step("when both of them close it, and the reason is still there", async () => {
+      await old.status.selectOption("closed_false_positive");
+      await old.why.fill("a rule that was wrong");
+      await closeItThere();
+      await old.move.click();
+      await expect(old.form.getByRole("alert")).toContainText("moved since you opened it");
+      await expect(old.why).toHaveValue("a rule that was wrong");
+      await openItAgain();
+    });
   });
 });
 

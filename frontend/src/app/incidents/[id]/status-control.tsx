@@ -27,20 +27,23 @@ export function StatusControl({
   services: readonly CaseService[];
 }) {
   const { state, pending, form } = useCaseForm(moveStatus);
-  const [chosen, setChosen] = useState<IncidentStatus | "">("");
+  // A choice is about the case that was on the page when it was made. If a colleague has moved it
+  // since, or something has joined it, the choice is made again. "Investigating" is a step onward
+  // for an open case, and the same word opens a closed one.
+  const seen = `${status} ${revision}`;
+  const [chosen, setChosen] = useState<{ seen: string; to: IncidentStatus | "" }>({ seen, to: "" });
   // Kept here, because its box comes and goes with the status that is chosen.
   const [reason, setReason] = useState("");
-  // Only a move that worked empties the form. When somebody else was faster, the page shows the
-  // case as it is now, and what was typed here stays with the sentence that says so.
+  // Only a move that worked empties the form.
   const [answered, setAnswered] = useState(state);
   if (state !== answered) {
     setAnswered(state);
     if (state.ok) {
-      setChosen("");
+      setChosen({ seen, to: "" });
       setReason("");
     }
   }
-  const target = chosen !== "" && allowed.includes(chosen) ? chosen : "";
+  const target = chosen.seen === seen ? chosen.to : "";
   const closing = target !== "" && isClosed(target);
 
   if (allowed.length === 0) {
@@ -67,7 +70,7 @@ export function StatusControl({
           name="status"
           value={target}
           onChange={(event) => {
-            setChosen(event.target.value as IncidentStatus | "");
+            setChosen({ seen, to: event.target.value as IncidentStatus | "" });
           }}
           aria-describedby={target === "" ? undefined : "status-means"}
           required
@@ -80,7 +83,8 @@ export function StatusControl({
           ))}
         </select>
       </div>
-      {closing ? (
+      {/* A reason that nobody has sent stays in sight, also when a colleague was faster. */}
+      {closing || (target === "" && reason !== "") ? (
         <div className="field grow">
           <label htmlFor="closure_reason">Why (optional, kept in the timeline)</label>
           <input
@@ -101,10 +105,7 @@ export function StatusControl({
           {STATUS_MEANS[target]}
         </p>
       )}
-      {/* The key takes the tick out again when the list beside it has changed. */}
-      {target === "closed_benign" ? (
-        <RememberServices key={revision} services={services} />
-      ) : null}
+      {target === "closed_benign" ? <RememberServices services={services} /> : null}
       <button type="submit" disabled={pending || target === ""}>
         {pending ? "Moving…" : "Move"}
       </button>

@@ -37,10 +37,10 @@ in: put `RATE_LIMIT_LOGIN_PER_15MIN=20` and `RATE_LIMIT_LOGIN_IP_PER_15MIN=50` i
 
 ### Fixed
 
-- A page that had been open for a while moved the case from whatever status it had by then. "Triaging", chosen on an
-  old page, opened a case again that a colleague had just closed with a reason. The answer is
-  `409 status_changed_concurrently` now: nothing is written, the page shows the case as it is, and what was typed stays
-  (ADR-024).
+- A page that had been open for a while moved the case from whatever status it had by then. "Investigating", chosen on
+  an old page, opened a case again that a colleague had just closed with a reason. The answer is
+  `409 status_changed_concurrently` now. Nothing is written, the page shows the case as it is, a reason that was typed
+  stays, and the status has to be chosen again (ADR-024).
 - After five wrong passwords, neither lifting the lock nor choosing a new password let anybody in for a quarter of an
   hour, because the budget for signing in was used up as well. And of a team that signs in through the dashboard in the
   morning, the sixth was refused.

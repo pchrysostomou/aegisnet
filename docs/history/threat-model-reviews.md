@@ -259,6 +259,7 @@ review and nowhere else. The current answer is §6 of the threat model, which th
   (T-1.3). It never reaches a model (T-3.1). A name proves nothing about who somebody is, so the audit page keeps the id.
 - **A page that is out of date** (ADR-024). The status that the page showed comes with a move, and a move from another one
   is refused (T-2.3). Until then the sentence in T-2.3 was true of two requests in the same moment and of nothing longer.
+  A choice that was made before the case changed is dropped, and has to be made again.
 - **The budgets for signing in** (ADR-036). 20 for an account and 50 for an address, in place of five each. The lock
   still counts to five, so nobody gets more guesses at an account, and **R-9** says what one address may try now (T-2.1).
 - **A content policy on every page** (ADR-054). Behind the escaping of hostile text stands a second wall, and a test takes

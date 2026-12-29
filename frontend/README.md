@@ -78,17 +78,17 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 
 ## Commands
 
-```bash
-pnpm install          # the locked set
-pnpm dev              # http://localhost:3000, expects the API at AEGISNET_API_URL
-pnpm typecheck        # tsc --noEmit
-pnpm lint             # eslint, including the dangerouslySetInnerHTML ban (T-1.3)
-pnpm test             # vitest
-pnpm build            # next build (standalone, for the container)
-pnpm e2e:install      # Chromium, once — nothing else installs it, and CI runs this step
-pnpm e2e              # Playwright against a running stack (see below)
-pnpm e2e:shots        # regenerate docs/screenshots/ from the committed scenario
-```
+| Command | What it does |
+|---|---|
+| `pnpm install` | installs the locked set |
+| `pnpm dev` | serves <http://localhost:3000>, and expects the API at `AEGISNET_API_URL` |
+| `pnpm typecheck` | `tsc --noEmit` |
+| `pnpm lint` | eslint, including the ban on `dangerouslySetInnerHTML` (T-1.3) |
+| `pnpm test` | vitest |
+| `pnpm build` | `next build` (standalone, for the container) |
+| `pnpm e2e:install` | fetches Chromium, once; nothing else installs it, and CI runs this step |
+| `pnpm e2e` | Playwright against a running stack (see below) |
+| `pnpm e2e:shots` | makes `docs/screenshots/` again from the committed scenario |
 
 The browser suite needs a stack with cases in it — `make up && make migrate && make demo-scenario`,
 which is the chain the `e2e` CI job runs, because nearly every spec opens a case by clicking an `AEG-`

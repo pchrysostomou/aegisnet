@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 import pytest
 
@@ -20,6 +21,8 @@ PAGES = (
 )
 # These record what was done or decided on a certain day. Nobody follows them.
 RECORDS = ("CHANGELOG.md", "docs/adr/", "docs/history/", "docs/fresh-clone-transcript.md")
+# Its commands are for the sensor, which is an Ubuntu machine with bash.
+FOR_A_SENSOR = "docs/live-sensor.md"
 
 
 def _read(*patterns: str) -> dict[str, str]:
@@ -45,4 +48,31 @@ def test_no_command_asks_for_a_case_of_a_certain_year() -> None:
         for name, text in texts.items()
         for line in text.splitlines()
         if of_one_year.search(line)
+    ] == []
+
+
+def _commands(text: str) -> Iterator[str]:
+    """The lines that somebody may paste into a terminal."""
+    language = None
+    for line in text.splitlines():
+        if fence := re.match(r"\s*```(\w*)", line):
+            language = fence[1] if language is None else None
+        elif language in {"bash", "sh"} or (
+            language == "" and re.match(r"\s*(make|pnpm|uv|docker|git|curl) ", line)
+        ):
+            yield line
+
+
+def test_no_command_has_a_comment_behind_it() -> None:
+    """In the terminal of a Mac, `#` is a word like any other. `make up  # builds the images` ends
+    with `No rule to make target '#'`, a comment with brackets keeps the command from running at
+    all, and one with `-> file` empties that file. The words belong beside the commands."""
+    pages = _read(*PAGES)
+    assert list(_commands(pages["README.md"])), "it reads the blocks"
+    assert [
+        f"{name}: {line.strip()}"
+        for name, text in pages.items()
+        if name != FOR_A_SENSOR
+        for line in _commands(text)
+        if re.search(r"(^|\s)#(\s|$)", line)
     ] == []

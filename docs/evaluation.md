@@ -155,13 +155,13 @@ Two consequences worth knowing before you run it. `make eval` needs a git checko
 while the corpus has uncommitted changes, because there is no honest commit for bytes that live nowhere — so
 regenerating a corpus is `make gen-synthetic`, commit, then `make eval`, in that order.
 
-```
-make eval            # T1 + T2, rewrites §8 in place (a test pins it)
-make lab-capture     # T3: one lab run, sensor output into infra/lab/out/
-make lab-sanitize    # T3: strip and verify, into samples/lab/
-make eval-lab        # T3: ingest the sanitised capture, sweep it, print what fired
-make test-security   # the security-marked suite, including the lab's own policy tests
-```
+| Command | What it does |
+|---|---|
+| `make eval` | T1 and T2; rewrites §8 in place, and a test pins it |
+| `make lab-capture` | T3: one lab run, with the sensor's output in `infra/lab/out/` |
+| `make lab-sanitize` | T3: strips and verifies it, into `samples/lab/` |
+| `make eval-lab` | T3: imports the sanitised capture, sweeps it and prints what fired |
+| `make test-security` | the security-marked suite, including the lab's own policy tests |
 
 The gates G-1 to G-8 above are tests of the AI layer, and `make test-security` runs them.
 
@@ -809,15 +809,15 @@ repository root:
 
 ```sh
 suricata -c /etc/suricata/suricata.yaml -r <recording>.pcap -k none -l eve/<recording>
-# for the UNSW recordings, add the filter 'net 192.168.1.0/24'
 ENV=test uv run --project backend --frozen python tools/measure_recordings.py tools/recordings.csv eve
 ```
 
-`--split design` measures the other group, and `--live` judges either as a running system would. For the earlier
-versions, run the same tool with `PYTHONPATH=<checkout>/backend/src`: commit `aa5eb90` has D-001 version 1 and
-D-004 version 2, and `ffc5ae7` has D-001 version 2 and D-004 version 3. The first scoring stopped before it
-printed anything, because one recording has an hour with more events than a sweep may load. The tool was
-corrected in `ffc5ae7` and leaves such an hour out, as a sweep does.
+For the UNSW recordings, add the filter `'net 192.168.1.0/24'` to the first line. `--split design` measures the
+other group, and `--live` judges either as a running system would. For the earlier versions, run the same tool with
+`PYTHONPATH=<checkout>/backend/src`: commit `aa5eb90` has D-001 version 1 and D-004 version 2, and `ffc5ae7` has
+D-001 version 2 and D-004 version 3. The first scoring stopped before it printed anything, because one recording
+has an hour with more events than a sweep may load. The tool was corrected in `ffc5ae7` and leaves such an hour
+out, as a sweep does.
 
 The infected and the clean computers are from the
 [Stratosphere Laboratory](https://www.stratosphereips.org/datasets-overview), CTU-13 among them, and the household
@@ -936,13 +936,14 @@ meet new malware before there is one for it.
 
 ```sh
 sudo sed -i 's#^    HOME_NET: .*#    HOME_NET: "[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,147.32.84.0/24]"#' \
-  /etc/suricata/suricata.yaml                                                      # the last one is that of CTU-13
-tcpdump -r 18-06-13.pcap -w house.pcap 'net 192.168.1.0/24'                         # each day of the house
+  /etc/suricata/suricata.yaml
+tcpdump -r 18-06-13.pcap -w house.pcap 'net 192.168.1.0/24'
 suricata -c /etc/suricata/suricata.yaml -r <recording>.pcap -k none -l eve/<recording>
 ENV=test uv run --project backend --frozen python tools/measure_recordings.py <list> eve
 ```
 
-`<list>` is `tools/recordings.csv` without its sixteen `check-ins` lines. `--signatures-of-the-day`, `--live` and
+The last network is that of CTU-13, and `tcpdump` is for each day of the house. `<list>` is
+`tools/recordings.csv` without its sixteen `check-ins` lines. `--signatures-of-the-day`, `--live` and
 `--split design` give the other columns.
 
 ### A rehearsal of a live network, 2026-12-27
@@ -1112,14 +1113,16 @@ the same host.
 **Reproduce it:**
 
 ```bash
-make up && make migrate                    # the stack the suite drives, with its schema
-make create-user EMAIL=analyst@example.test ROLE=analyst   # once; the password is read from stdin
-export AEGISNET_E2E_ANALYST=… AEGISNET_E2E_ANALYST_PASSWORD=…
-export AEGISNET_LOAD_INGEST_TOKEN=…          # make create-service-token NAME=load-probe
-                                            # without it the two ingest tests skip
-# For a custom Compose project, set AEGISNET_LOAD_NETWORK to its stack network.
+make up && make migrate
+make create-user EMAIL=analyst@example.test ROLE=analyst
+make create-service-token NAME=load-probe
+export AEGISNET_E2E_ANALYST=analyst@example.test AEGISNET_E2E_ANALYST_PASSWORD=…
+export AEGISNET_LOAD_INGEST_TOKEN=…
 make load-test
 ```
+
+The account and its token are made once, and the last two exports take the password and the token. Without a token
+the two tests of the ingest skip. For a custom Compose project, set `AEGISNET_LOAD_NETWORK` to its stack network.
 
 The window-edge test waits up to a minute for a real boundary rather than skipping or
 manufacturing one, so a run takes about twenty seconds longer than the requests themselves.

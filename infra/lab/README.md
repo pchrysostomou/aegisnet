@@ -35,12 +35,12 @@ stack: the lab's containers have a writable root filesystem, and the sensor runs
 
 ## The run
 
-```bash
-make lab-capture        # clean, pre-flight, sensor up, traffic, flush  -> infra/lab/out/eve.json
-make lab-soak HOURS=24  # one round of traffic an hour for a day, for D-005; run lab-clean and lab-preflight first
-make lab-sanitize       # L-5: strip, verify and register the checksum -> samples/lab/lab-capture-01.ndjson
-make lab-down           # stop everything and remove the lab network
-```
+| Command | What it does |
+|---|---|
+| `make lab-capture` | one full run: clean, pre-flight, sensor up, traffic, flush. Writes `infra/lab/out/eve.json` |
+| `make lab-soak HOURS=24` | one round of traffic an hour for a day, for D-005. Run `make lab-clean` and `make lab-preflight` first |
+| `make lab-sanitize` | L-5: strips and verifies the capture, writes `samples/lab/lab-capture-01.ndjson` and registers its checksum |
+| `make lab-down` | stops everything and removes the lab's network |
 
 `make lab-capture` takes about two minutes, most of it the beaconing scenario waiting out
 its twelve five-second intervals. To watch a single shape instead:
@@ -51,10 +51,11 @@ make lab-traffic SCENARIOS=sweep,dns
 make lab-down
 ```
 
-Then, with the application stack running (`make up && make migrate`):
+Then, with the application stack running (`make up && make migrate`), import the sanitised capture, sweep it and
+print what fired (T3):
 
 ```bash
-make eval-lab           # T3: ingest the sanitised capture, sweep it, print what fired
+make eval-lab
 ```
 
 ### Before you publish anything from a run

@@ -53,9 +53,12 @@ and for unusual volume have never met a real attacker. [Results and denominators
 ```bash
 git clone https://github.com/pchrysostomou/aegisnet.git && cd aegisnet
 make bootstrap && make up && make migrate
-make demo-scenario        # three cases: one escalated by four rules, a bystander, and the first host again later
-make create-user EMAIL=admin@example.test ROLE=admin     # prompts for a password, without echo
+make demo-scenario
+make create-user EMAIL=admin@example.test ROLE=admin
 ```
+
+The demonstration opens three cases: one that four rules escalated, a bystander, and the first host again later.
+The last command asks for a password, without echo.
 
 Then sign in at <http://127.0.0.1:3000>. [`demo-script.md`](demo-script.md) walks through it in three
 minutes, and [`live-sensor.md`](live-sensor.md) connects a network of your own. [`STATUS.md`](STATUS.md) says

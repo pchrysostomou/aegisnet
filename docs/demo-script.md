@@ -118,14 +118,15 @@ make export REF=AEG-$(date -u +%Y)-0001 > case.md
 Two additions, in the order they are worth showing:
 
 ```bash
-make eval          # rewrites docs/evaluation.md §8 in place; a test pins the block
-make lab-preflight # asks a running lab container whether it can reach anything
+make eval
+make lab-preflight
 ```
 
-`make eval` is the one to show a sceptic: the numbers in the document are generated, and a
-hand-edited metric fails the suite rather than passing review. `make lab-preflight` prints
-`default routes: none` from *inside* a container on the lab network — the isolation asked of the
-running thing rather than asserted by a manifest.
+`make eval` is the one to show a sceptic: it rewrites §8 of [`evaluation.md`](evaluation.md) in place. The
+numbers in the document are generated, and a hand-edited metric fails the suite rather than passing review.
+`make lab-preflight` asks a running container of the lab whether it can reach anything, and prints
+`default routes: none` from *inside* it — the isolation asked of the running thing rather than asserted by a
+manifest.
 
 ## What to do if something fails on stage
 

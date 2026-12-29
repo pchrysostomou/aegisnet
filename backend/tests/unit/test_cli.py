@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import socket
 from datetime import timedelta
 from pathlib import Path
@@ -194,6 +195,31 @@ def test_export_writes_the_document_and_not_json(
     assert cli.cmd_export(object(), "AEG-2026-0001", out) == 0  # type: ignore[arg-type]
     assert out.getvalue() == document, "byte for byte, with nothing added"
     assert capsys.readouterr().out == "", "and nothing on stdout beside it"
+
+
+def test_what_is_logged_during_an_export_stands_beside_the_document_and_never_in_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`make export REF=… > case.md` keeps what is printed. A warning on the way, here of names that
+    could not be looked up in time, was the first line of the report."""
+    from aegisnet import cli
+
+    document = "# AEG\\-2026\\-0001 — a case\n"
+
+    def export(_settings: object, _action: object) -> tuple[str, str]:
+        logging.getLogger("aegisnet.adapters.db.address_book").warning("address_lookup_given_up")
+        return "AEG-2026-0001", document
+
+    monkeypatch.setattr(cli, "_run", export)
+    monkeypatch.setattr(cli, "get_settings", make_settings)
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", list(root.handlers))
+    monkeypatch.setattr(root, "level", root.level)
+
+    assert cli.main(["export", "AEG-2026-0001"]) == EXIT_OK
+    printed = capsys.readouterr()
+    assert printed.out == document
+    assert json.loads(printed.err)["message"] == "address_lookup_given_up"
 
 
 def test_a_brief_and_an_export_leave_the_same_trace_as_through_the_api(

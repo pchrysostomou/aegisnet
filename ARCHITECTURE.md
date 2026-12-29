@@ -2,7 +2,7 @@
 
 AegisNet reads what a network sensor wrote down, looks for six patterns in it, groups what it finds into
 cases, and gives an analyst a place to work them. This page explains how it is built and why, as of
-v2.2.0. Everything in it was checked against the code.
+v2.3.0. Everything in it was checked against the code.
 
 1. [Style and layers](#1-style-and-layers)
 2. [The parts](#2-the-parts)

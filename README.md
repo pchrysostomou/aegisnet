@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml)
 [![security](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml)
-[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-29)
+[![Version 2.3.0](https://img.shields.io/badge/version-2.3.0-blue)](CHANGELOG.md#230--2026-12-29)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -22,7 +22,7 @@ keep an eye on a small network of their own.
 See also <a href="docs/screenshots/incident-case.png">the critical case, opened</a>, and
 <a href="docs/screenshots/incident-queue-mobile.png">the queue on a phone</a>.</sub></p>
 
-> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-29) is the last one, and the project is no longer
+> **Finished.** [Version 2.3.0](CHANGELOG.md#230--2026-12-29) is the last one, and the project is no longer
 > maintained. Its dependencies are frozen, so a new advisory against a pinned version is expected and not a
 > regression. The scan for them repeats every week, and the *security* badge can turn red without a change here.
 
@@ -216,7 +216,7 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | Recordings of two computers with ransomware, played back to a sensor that had just been set up from nothing | A case opened for each of them within two minutes, counted from the malware's first call to its server for one and from its first attempt to spread for the other |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
-More than 2,900 tests need nothing but Python, 189 run against a real PostgreSQL, and a browser suite uses the
+More than 3,000 tests need nothing but Python, 191 run against a real PostgreSQL, and a browser suite uses the
 dashboard as an analyst would. On every change CI also starts the whole stack, uploads a port scan over HTTP and
 waits for the case that has to open by itself.
 
@@ -311,6 +311,8 @@ docs/        the documents below
 - **v2.2.0** (2026-12-29): the rules judged on malware they had never seen and corrected, a sixth one for malware
   that is already known, a guide for a network of your own, cases that open by themselves and say what happened,
   two-step sign-in, briefs that are read before anybody sees them, and every document checked against the code.
+- **v2.3.0** (2026-12-29): a case that says who worked on it, two people on one case who cannot undo each other's
+  decision unseen, and pages that run no script but their own.
 
 The [changelog](CHANGELOG.md) lists every change.
 

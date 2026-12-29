@@ -2,7 +2,7 @@
 
 Method: STRIDE per trust boundary, with a data-flow-driven asset inventory.
 Status: **Reviewed at every milestone gate up to v1.0.0 (2026-09-06), and again from 2026-12-26 to
-2026-12-29 for v2.2.0.** §6 is a coverage matrix that the test suite checks on every run. The project is
+2026-12-29 for v2.2.0 and v2.3.0.** §6 is a coverage matrix that the test suite checks on every run. The project is
 finished, so no further review is planned.
 Last updated: 2026-12-29
 

@@ -4,9 +4,64 @@ All notable changes to AegisNet are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] — 2026-12-29
+
+The last release. Version 2.2.0 was set up from nothing and used by two analysts at once, and this is what was
+missing or wrong. A case says who worked on it. Nobody undoes a colleague's decision from an old page without
+seeing it. Whoever was locked out gets in as soon as the lock is lifted. And a page runs no script but its own. No
+rule has changed, so everything that was measured still holds. To update an installation of 2.2.0, run `git pull`
+and `make up`; an older one needs `make migrate` as well. An `.env` that exists keeps its own budgets for signing
+in: put `RATE_LIMIT_LOGIN_PER_15MIN=20` and `RATE_LIMIT_LOGIN_IP_PER_15MIN=50` in it by hand.
+
+### Added
+
+- **A case says who worked on it** (ADR-053). A name stands beside every note, every move and every line of the
+  timeline that a person caused: on the page, over the API and in the downloaded document. The audit section has it
+  beside the id. `make create-user … NAME="Maria P."` gives an account its name, and `make change-user` changes it. No
+  name reaches a model.
+- What a status means stands under the choice, before a case is moved. Two of the three that close one also keep the
+  same regular calls and the same malware signatures of that machine from opening another until midnight, and nothing
+  on the page said so.
+- `from_status` in the request that moves a case: the status that whoever moves it has seen.
+- The dashboard has pages of its own for an address that leads nowhere and for an error that no page expected.
+
+### Changed
+
+- The budgets for signing in are 20 for an account and 50 for an address in fifteen minutes, where both were five
+  (ADR-036). What bounds the guesses at an account is the lock after five wrong passwords, as before.
+- The moves of a case are offered in the order of the work. The first one for a new case used to close it.
+- An account can only be made for an address that a browser accepts in the sign-in form.
+- The audit section can be read on a phone, and an empty queue says that cases open by themselves.
+
+### Fixed
+
+- A page that had been open for a while moved the case from whatever status it had by then. "Triaging", chosen on an
+  old page, opened a case again that a colleague had just closed with a reason. The answer is
+  `409 status_changed_concurrently` now: nothing is written, the page shows the case as it is, and what was typed stays
+  (ADR-024).
+- After five wrong passwords, neither lifting the lock nor choosing a new password let anybody in for a quarter of an
+  hour, because the budget for signing in was used up as well. And of a team that signs in through the dashboard in the
+  morning, the sixth was refused.
+- The sample brief spoke of eighty times the usual volume, below an alert that says 69. It tells what the rules found
+  now, and a test holds it to that. On any other case its figures come out marked (ADR-047).
+- A case with more than fifty notes did not say that the page leaves the older ones out, and a very long note ended
+  where the page stopped drawing it.
+- The downloaded document of a case that was closed and opened again did not say why it had been closed.
+- The audit trail kept at most twenty of the services that one closure makes known. It keeps a hundred, and says how
+  many it left out.
+- The assets page searches the owner as well as the hostname, which is what it always said it did.
+- A typing mistake in the inventory file was an internal error. The answer is a sentence with the file, the line and
+  the column now.
+
+### Security
+
+- Every page of the dashboard says what it may run, in a content policy with a random word that is another one each time
+  (ADR-054). Text from a log is drawn as text and never as markup. Should that ever fail, the browser runs none of it,
+  and it neither loads anything from another machine nor sends anything there.
+
 ## [2.2.0] — 2026-12-29
 
-The last release. The rules were judged on malware and on clean computers that nobody here had seen before, and
+The rules were judged on malware and on clean computers that nobody here had seen before, and
 corrected where that showed them wrong, and a sixth one opens a case for malware that is already known. A guide
 connects a network of your own. Cases open by themselves and say what happened in words, an alert says what the
 addresses are called, and the queue says when a sensor has gone quiet. Accounts have two-step sign-in, a brief is

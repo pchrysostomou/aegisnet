@@ -2,7 +2,7 @@
 
 ## Version 2.2.0
 
-Finished on 2026-12-29, and the last one.
+Released on 2026-12-29.
 
 | Check | Result |
 |---|---|

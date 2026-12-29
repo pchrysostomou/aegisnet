@@ -9,9 +9,10 @@ export function formatUtc(iso: string): string {
   return `${moment.toISOString().slice(0, 19).replace("T", " ")}Z`;
 }
 
-/** In a narrow column the hour goes below the day, and neither is cut. */
-export function Timestamp({ value }: { value: string }) {
-  const [day, hour] = formatUtc(value).split(" ");
+/** In a narrow column the hour goes below the day, and neither is cut. `exact` keeps the parts of a
+ * second, because what two sensors saw of one connection may lie less than a millisecond apart. */
+export function Timestamp({ value, exact = false }: { value: string; exact?: boolean }) {
+  const [day, hour] = (exact ? value.replace("T", " ") : formatUtc(value)).split(" ");
   return (
     <time dateTime={value} className="mono">
       <span className="whole">{day}</span>

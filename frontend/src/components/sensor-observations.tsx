@@ -1,3 +1,4 @@
+import { Timestamp } from "@/components/timestamp";
 import type { SensorObservation } from "@/lib/api/schemas";
 import { visible } from "@/lib/visible";
 
@@ -65,7 +66,7 @@ export function SensorObservations({ rows: inTime, bySize = false }: Readonly<Pr
                       <br />
                       {visible(row.source_label)}
                     </td>
-                    <td><time dateTime={row.event_time}>{row.event_time}</time></td>
+                    <td><Timestamp value={row.event_time} exact /></td>
                     <td className="wide mono">
                       {endpoint(row.src_ip, row.src_port)} → {endpoint(row.dest_ip, row.dest_port)}{" "}
                       {row.proto && visible(row.proto)}

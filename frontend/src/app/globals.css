@@ -46,7 +46,8 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* In rem like every other size, so that all of them follow the one chosen in the browser. */
+  font: 0.9375rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 a { color: var(--accent); text-underline-offset: 0.18em; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
@@ -90,8 +91,8 @@ h2 { margin: 0 0 0.4rem; font: 500 clamp(2.65rem, 5.5vw, 4.7rem)/1.05 var(--disp
 .severity-profile figcaption, caption, .field label, .facts dt {
   color: var(--muted-text); font-size: 0.78rem; font-weight: 600;
 }
-.severity-profile ol { list-style: none; display: flex; gap: 0.55rem; margin: 0.45rem 0 0; padding: 0; }
-.severity-profile li { display: grid; flex: 1; min-width: 0; font-size: 0.72rem; text-transform: capitalize; }
+.severity-profile ol { list-style: none; display: flex; flex-wrap: wrap; gap: 0.55rem; margin: 0.45rem 0 0; padding: 0; }
+.severity-profile li { display: grid; flex: 1; min-width: min-content; font-size: 0.72rem; text-transform: capitalize; }
 .severity-profile li > span:last-child { color: var(--muted-text); }
 .severity-profile abbr { text-decoration: none; }
 .profile-count { font: 1.35rem/1.25 var(--mono); color: var(--text); }
@@ -153,7 +154,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, var(--surface)
 .login { align-self: center; padding: clamp(1.5rem, 4.8vw, 5rem); }
 .login h2 { margin-bottom: 0.85rem; }
 .login .field { margin-bottom: 1rem; }
-.login .field input, .login button { width: 100%; }
+.login .field input, .login button { width: 100%; min-width: 0; }
 .login button { margin-top: 0.45rem; }
 .login-aside { margin: 1.1rem 0 0; font-size: 0.88rem; }
 .login-picture { min-height: 29rem; background: #263c32 url("./patch-panel.svg") center / cover; }
@@ -354,25 +355,27 @@ td.detail { max-width: 26rem; overflow-wrap: anywhere; color: var(--muted-text);
   .masthead-inner, main { width: calc(100% - 2rem); }
   .masthead-inner { flex-wrap: wrap; align-items: center; gap: 0 1rem; padding-top: 0.6rem; }
   .masthead-inner:has(.wordmark:only-child) { padding-block: 0.7rem; min-height: 3.5rem; }
-  .section-nav { width: 100%; order: 1; gap: 1.5rem; }
+  .section-nav { width: 100%; order: 1; flex-wrap: wrap; gap: 0 1.5rem; }
   .section-nav a { padding-block: 0.65rem; }
-  .account { gap: 0.6rem; max-width: 56%; }
+  /* Beside the name of the program, or in a line of its own where large letters need one. */
+  .account { gap: 0.6rem; max-width: min(100%, max(56%, 11.5rem)); }
   .sign-out { padding-inline: 0.55rem; }
   .queue-head { display: grid; gap: 1.25rem; margin-bottom: 1.3rem; }
   .severity-profile { width: min(100%, 22rem); }
   .filters { gap: 0.65rem; }
   .filters .field { flex: 1 1 8rem; }
   .filters select, .filters input:not([type="checkbox"]) { width: 100%; min-width: 0; }
-  /* Each row of these tables becomes a block of its own, with the headings beside the values. */
+  /* Each row of these tables becomes a block of its own, with the headings beside the values. Two
+     stand next to each other as long as the longest status has room. */
   .stacks, .stacks tbody, .stacks caption { display: block; }
   .stacks thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .stacks tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; padding: 1rem 0.8rem; border-top: 1px solid var(--rule); }
+  .stacks tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(7.5rem, 50% - 0.5rem), 1fr)); gap: 0.6rem 1rem; padding: 1rem 0.8rem; border-top: 1px solid var(--rule); }
   .stacks td, .stacks tbody th { padding: 0; border: 0; }
   .stacks .wide { width: auto; grid-column: 1 / -1; }
   .stacks td[data-label]::before { content: attr(data-label); display: block; color: var(--muted-text); font: 500 0.72rem/1.5 system-ui, sans-serif; }
   th, td { padding-inline: 0.6rem; }
   .recovery-codes { columns: 1; }
-  .login-spread { grid-template-columns: 1fr; }
+  .login-spread { grid-template-columns: minmax(0, 1fr); }
   .login-picture { order: -1; min-height: 7.5rem; background-position: 50% 38%; }
   .facts { gap: 0.7rem 1rem; }
   .facts dd, .timeline .summary, .timeline .detail, .prose { overflow-wrap: anywhere; }

@@ -49,7 +49,7 @@ the `X-Correlation-ID` header of the response.
 | `403` | `forbidden` |
 | `404` | `not_found` |
 | `408` | `request_timeout`: the body did not arrive in time |
-| `409` | `conflict`, `network_overlap`, `case_has_grown`, `dataset_unavailable` |
+| `409` | `conflict`, `network_overlap`, `case_has_grown`, `status_changed_concurrently`, `dataset_unavailable` |
 | `413` | `payload_too_large` |
 | `422` | `validation_failed`, `reauthentication_failed` |
 | `429` | `rate_limited`, with `Retry-After` |
@@ -67,10 +67,10 @@ be reached (ADR-042).
 
 | Endpoint group | Limit |
 |---|---|
-| `POST /auth/login` | 5 / 15 min per client address **and** per account. 5 consecutive failures lock the account for 15 minutes, and each further one doubles the lock up to 60; a lock that nobody touches for 24 h is forgotten (ADR-036) |
+| `POST /auth/login` | 50 / 15 min per client address and 20 per account, right passwords included. 5 consecutive failures lock the account for 15 minutes, and each further one doubles the lock up to 60; a lock that nobody touches for 24 h is forgotten (ADR-036) |
 | `POST /auth/login/mfa` | The same two limits, counted apart from the password step. The account's is only touched once the challenge has been checked |
-| `POST /account/mfa/*`, `POST /account/password` | 5 / 15 min per user, one budget for each route |
-| `POST /account/password/reset` | 5 / 15 min per client address |
+| `POST /account/mfa/*`, `POST /account/password` | 20 / 15 min per user, one budget for each route |
+| `POST /account/password/reset` | 50 / 15 min per client address |
 | `POST /ingest/eve`, `POST /ingest/zeek/*` | 30 requests/min and 200 MiB/hour, per token or user |
 | Read endpoints | 120 requests/min per user or token |
 | Everything else, `POST /ingest/import` among it | 60 requests/min per user; `POST /auth/refresh` per client address |
@@ -294,7 +294,7 @@ at most 32 are allowed; `tags` are at most 20, each of 1–32 characters of `a-z
 `409 network_overlap`.
 
 **`GET /api/v1/assets`** — `viewer`+ · filters `environment`, `criticality_min`, `tag`, `q` (part of a
-hostname), `include_inactive`.
+hostname or of an owner), `include_inactive`.
 
 **`GET /api/v1/assets/{asset_id}`** — `viewer`+
 
@@ -344,7 +344,9 @@ Returns the columns of the event, and its `payload` for `analyst`+ only; it is `
 ### Audit (read-only)
 
 **`GET /api/v1/audit`** — `admin` · newest first. Filters: `action`, `actor` (a user id), `result`, `from`,
-`to`. Nothing changes or deletes an entry through the API. [`SECURITY.md`](../SECURITY.md) lists the actions.
+`to`. An entry names the account in `actor_user_id` or the service token in `actor_token_id`, and says in `actor_name`
+what either is called now. Two can have the same name, so the id is what counts. Nothing changes or deletes an entry
+through the API. [`SECURITY.md`](../SECURITY.md) lists the actions.
 
 ---
 

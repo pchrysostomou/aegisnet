@@ -23,6 +23,7 @@ from aegisnet.domain.ports import AuditEntry, AuditFilter, AuditReadStore, Audit
 
 MAX_DETAIL_KEYS: Final = 32
 MAX_DETAIL_CHARS: Final = 512
+MAX_DETAIL_ITEMS: Final = 100
 _SENSITIVE_KEY: Final = re.compile(
     r"(pass(word)?|secret|token|api[_-]?key|authorization|cookie|credential)", re.IGNORECASE
 )
@@ -48,7 +49,9 @@ def bounded_detail(detail: Mapping[str, Any] | None, *, depth: int = 1) -> dict[
         elif isinstance(value, Mapping) and depth > 0:
             cleaned[safe_key] = bounded_detail(value, depth=depth - 1)
         elif isinstance(value, list | tuple):
-            cleaned[safe_key] = [clean_text(str(item), 128) for item in value[:20]]
+            cleaned[safe_key] = [clean_text(str(item), 128) for item in value[:MAX_DETAIL_ITEMS]]
+            if (missing := len(value) - MAX_DETAIL_ITEMS) > 0:
+                cleaned[safe_key].append(f"and {missing} more")
         else:
             cleaned[safe_key] = clean_text(str(value), MAX_DETAIL_CHARS)
     return cleaned

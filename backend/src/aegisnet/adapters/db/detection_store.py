@@ -19,7 +19,7 @@ from typing import Any, Final
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Text, and_, any_, func, literal, select, update
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -358,7 +358,7 @@ async def _sample_new_signatures(
     )
     unnamed = (
         select(literal(alert_id), Event.id, literal(SampleRole.sample, SAMPLE_ROLE))
-        .distinct(Event.sig_signature_id)
+        .ext(distinct_on(Event.sig_signature_id))
         .where(_of_new_signatures([alert_id], matches))
         .order_by(Event.sig_signature_id, Event.event_time, Event.id)
         .limit(room)

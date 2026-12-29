@@ -18,6 +18,7 @@ const ID = "5a4419f6-af88-4b2b-bdab-672f20331af7";
 
 function form(fields: Record<string, string>): FormData {
   const data = new FormData();
+  data.set("from_status", "new");
   data.set("revision", "3");
   for (const [key, value] of Object.entries(fields)) data.set(key, value);
   return data;
@@ -34,31 +35,31 @@ describe("moveStatus", () => {
     changeStatus.mockResolvedValue({});
     const state = await moveStatus(idle, form({ id: ID, status: "triaging" }));
     expect(state).toEqual({ error: null, ok: true });
-    expect(changeStatus).toHaveBeenCalledWith(ID, "triaging", {
-      reason: "",
-      rememberServices: false,
-      revision: 3,
-    });
+    expect(changeStatus).toHaveBeenCalledWith(
+      ID,
+      { from: "new", to: "triaging" },
+      { reason: "", rememberServices: false, revision: 3 },
+    );
   });
 
   it("sends a closure reason only with a closing status", async () => {
     changeStatus.mockResolvedValue({});
     await moveStatus(idle, form({ id: ID, status: "closed_benign", closure_reason: " known " }));
-    expect(changeStatus).toHaveBeenCalledWith(ID, "closed_benign", {
-      reason: "known",
-      rememberServices: false,
-      revision: 3,
-    });
+    expect(changeStatus).toHaveBeenCalledWith(
+      ID,
+      { from: "new", to: "closed_benign" },
+      { reason: "known", rememberServices: false, revision: 3 },
+    );
   });
 
   it("asks for silence only when somebody ticked the box", async () => {
     changeStatus.mockResolvedValue({});
     await moveStatus(idle, form({ id: ID, status: "closed_benign", remember_services: "on" }));
-    expect(changeStatus).toHaveBeenCalledWith(ID, "closed_benign", {
-      reason: "",
-      rememberServices: true,
-      revision: 3,
-    });
+    expect(changeStatus).toHaveBeenCalledWith(
+      ID,
+      { from: "new", to: "closed_benign" },
+      { reason: "", rememberServices: true, revision: 3 },
+    );
   });
 
   it("refuses a closure reason on a move that closes nothing, before calling the API", async () => {
@@ -91,12 +92,13 @@ describe("moveStatus", () => {
     expect(state.error).toContain("may become");
   });
 
-  it("shows how the case has grown when it refuses to close it unseen", async () => {
-    const said = "this case has grown since you opened it: look at it again before you close it";
+  it.each([
+    ["case_has_grown", "this case has grown since you opened it"],
+    ["status_changed_concurrently", "this case has been moved since you opened it"],
+  ])("shows the case as it is now when it answers %s", async (code, said) => {
+    changeStatus.mockRejectedValue(new ApiError(409, code, said));
     const closing = form({ id: ID, status: "closed_benign" });
-    changeStatus.mockRejectedValue(new ApiError(409, "case_has_grown", said));
-    const shown =
-      "This case has grown since you opened it: look at it again before you close it.";
+    const shown = `T${said.slice(1)}.`;
     expect(await moveStatus(idle, closing)).toEqual({ error: shown, ok: false });
     expect(revalidatePath).toHaveBeenCalledWith(`/incidents/${ID}`);
 
@@ -106,10 +108,14 @@ describe("moveStatus", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
-  it("does not close a case without saying what was on the page", async () => {
-    for (const revision of ["", "0", "-1", "1.5", "three"]) {
-      const state = await moveStatus(idle, form({ id: ID, status: "closed_benign", revision }));
-      expect(state.ok, revision).toBe(false);
+  it("does not move a case without saying what was on the page", async () => {
+    const wrong = [
+      ...["", "0", "-1", "1.5", "three"].map((revision) => ({ revision })),
+      ...["", "resolved"].map((from_status) => ({ from_status })),
+    ];
+    for (const shown of wrong) {
+      const state = await moveStatus(idle, form({ id: ID, status: "closed_benign", ...shown }));
+      expect(state.ok, JSON.stringify(shown)).toBe(false);
     }
     expect(changeStatus).not.toHaveBeenCalled();
   });

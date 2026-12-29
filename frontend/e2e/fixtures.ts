@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
 /**
  * Signing in for real, through the form, against the running API.
@@ -36,11 +36,43 @@ export async function signIn(page: Page, who: { email: string; password: string 
   await page.waitForURL(/\/incidents/);
 }
 
+/** The demonstration's attack in four steps, which is the case with four rules. */
+export async function openTheAttack(page: Page) {
+  await page.goto("/incidents");
+  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
+  await row.getByRole("link", { name: /AEG-/ }).click();
+}
+
 /** Where a signed-in session is kept between tests. Gitignored: these files hold a live
  * session cookie for the operator's own stack. */
 export function statePath(role: "analyst" | "viewer"): string {
   return path.join(process.cwd(), "playwright", ".auth", `${role}.json`);
 }
 
-export const test = base;
-export { expect } from "@playwright/test";
+/**
+ * What the browser refused because of the content policy, while one test ran.
+ *
+ * Every test of the suite has it, and a test that leaves something in it fails: whatever a page
+ * needs is allowed by name, and nothing else is there (T-4.4, ADR-054).
+ */
+export const test = base.extend<{ refused: string[] }>({
+  refused: [
+    async ({ context }, use) => {
+      const refused: string[] = [];
+      // A script that tries `eval` and catches the refusal leaves nothing in the console, so the
+      // page itself says there what the browser refused.
+      await context.addInitScript(() => {
+        addEventListener("securitypolicyviolation", (event) => {
+          console.error(`Content Security Policy: ${event.effectiveDirective} ${event.blockedURI}`);
+        });
+      });
+      context.on("console", (message) => {
+        if (message.text().includes("Content Security Policy")) refused.push(message.text());
+      });
+      await use(refused);
+      expect(refused, "the content policy refused something that a page asked for").toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+export { expect };

@@ -18,7 +18,7 @@ from aegisnet.cli import (
     public_user,
     read_password,
 )
-from aegisnet.domain.auth import PasswordPolicyError
+from aegisnet.domain.auth import PasswordPolicyError, checked_name
 from aegisnet.domain.enums import ServiceTokenRole, UserRole
 from aegisnet.domain.ports import ServiceTokenRecord, UserRecord
 
@@ -85,6 +85,20 @@ def test_changing_a_user_needs_to_be_told_what_to_change(
 ) -> None:
     assert main(["change-user", "a@example.test"]) == EXIT_USAGE
     assert "--role" in json.loads(capsys.readouterr().out)["error"]
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 65, "Ana\u202ebank", "\u200b", "a\x00b"])
+def test_a_name_that_nobody_can_read_is_refused_before_any_connection(
+    name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["change-user", "a@example.test", "--display-name", name]) == EXIT_USAGE
+    assert "1 to 64" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_a_name_is_kept_as_it_is_written() -> None:
+    for name in ("Μαρία Παπά", "O'Brien-Smith", "José", "李雷", "analyst"):
+        assert checked_name(f" {name}  ") == name
+    assert checked_name("Ana\n Papa") == "Ana Papa"
 
 
 def test_public_views_never_carry_hashes() -> None:

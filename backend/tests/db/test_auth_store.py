@@ -4,7 +4,9 @@ auth service running end to end on them."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections import Counter
+from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -27,7 +29,13 @@ from aegisnet.domain.auth import (
     hash_token,
 )
 from aegisnet.domain.enums import ServiceTokenRole, UserRole
-from aegisnet.services.auth_service import AuthPolicy, AuthService, LoginOutcome
+from aegisnet.domain.ports import UserRecord
+from aegisnet.services.auth_service import (
+    AuthPolicy,
+    AuthService,
+    LoginOutcome,
+    LoginRejectedError,
+)
 from tests.fakes import TEST_HASHER, Clock, FakeDenylist
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
@@ -51,6 +59,16 @@ def stores(app_engine: AsyncEngine) -> Stores:
     return SqlUserStore(sessions), SqlRefreshTokenStore(sessions), SqlServiceTokenStore(sessions)
 
 
+def _one_more(locked_until: datetime | None = None) -> Callable[[UserRecord], UserRecord]:
+    """What a wrong password makes of an account."""
+
+    def judge(user: UserRecord) -> UserRecord:
+        count = user.failed_login_count + 1
+        return replace(user, failed_login_count=count, locked_until=locked_until)
+
+    return judge
+
+
 async def test_users_are_unique_by_email_and_track_failures_and_locks(stores: Stores) -> None:
     users, _, _ = stores
     user = await users.create("ana@example.test", "Ana", "$argon2id$x", UserRole.analyst, T0)
@@ -61,15 +79,17 @@ async def test_users_are_unique_by_email_and_track_failures_and_locks(stores: St
     assert await users.get(uuid4()) is None
     with pytest.raises(EmailTakenError):
         await users.create("ana@example.test", "Dup", "$argon2id$y", UserRole.viewer, T0)
-    await users.record_failure(user.id, T0, lock_until=None)
-    await users.record_failure(user.id, T0, lock_until=T0 + timedelta(minutes=15))
-    locked = await users.get(user.id)
-    assert locked is not None and locked.failed_login_count == 2
-    assert locked.locked_until == T0 + timedelta(minutes=15)
-    await users.record_success(user.id, T0 + timedelta(hours=1))
-    cleared = await users.get(user.id)
-    assert cleared is not None and cleared.failed_login_count == 0
-    assert cleared.locked_until is None and cleared.last_login_at == T0 + timedelta(hours=1)
+    before, once = await users.settle(user.id, T0, _one_more())
+    assert before == user and once.failed_login_count == 1 and once.locked_until is None
+    before, locked = await users.settle(user.id, T0, _one_more(T0 + timedelta(minutes=15)))
+    assert before == once and locked == await users.get(user.id)
+    assert locked.failed_login_count == 2
+    assert locked.is_locked(T0) and not locked.is_locked(T0 + timedelta(minutes=15))
+    later = T0 + timedelta(hours=1)
+    cleared = replace(locked, failed_login_count=0, locked_until=None, last_login_at=later)
+    assert await users.settle(user.id, later, lambda _: cleared) == (locked, cleared)
+    assert await users.get(user.id) == cleared
+    assert await users.settle(user.id, later, lambda same: same) == (cleared, cleared)
     await users.create("bob@example.test", "Bob", "$argon2id$z", UserRole.viewer, T0 + timedelta(1))
     assert [u.email for u in await users.list()] == ["ana@example.test", "bob@example.test"]
 
@@ -195,6 +215,40 @@ async def test_of_many_uses_of_one_refresh_token_at_once_one_counts(stores: Stor
         await auth.authenticate_access(renewed[0].access_token)
 
 
+async def test_attempts_on_one_account_are_settled_one_after_another(stores: Stores) -> None:
+    users, _, _ = stores
+    user = await users.create("ana@example.test", "Ana", "$argon2id$x", UserRole.analyst, T0)
+    settled = await asyncio.gather(*(users.settle(user.id, T0, _one_more()) for _ in range(20)))
+    assert sorted(before.failed_login_count for before, _ in settled) == list(range(20))
+
+
+async def test_the_lock_holds_against_passwords_that_arrive_together(stores: Stores) -> None:
+    """Whoever sends twenty at once is told about five, and a right one that was still being
+    checked when they locked the account is refused like the rest (T-2.1)."""
+    users, refresh, service = stores
+    email, password = "ana@example.test", "correct horse battery"
+    auth = _auth(stores, Clock(T0))
+    earlier = await auth.register_user(email, "Ana", password, UserRole.analyst)
+
+    async def reason(auth: AuthService, typed: str) -> str:
+        with pytest.raises(LoginRejectedError) as refused:
+            await auth.login(email, typed, ip=None, user_agent=None)
+        return refused.value.failure.reason
+
+    told = await asyncio.gather(*(reason(auth, f"guess number {n:02}") for n in range(20)))
+    assert Counter(told) == {"wrong_password": 5, "locked": 15}
+
+    class ReadEarlier(SqlUserStore):
+        async def get_by_email(self, email: str) -> UserRecord | None:
+            return earlier
+
+    late = _auth((ReadEarlier(users._sessions), refresh, service), Clock(T0))
+    assert await reason(late, password) == "locked"
+    account = await users.get(earlier.id)
+    assert account is not None and account.failed_login_count == 5
+    assert account.locked_until == T0 + timedelta(minutes=15) and account.last_login_at is None
+
+
 async def test_the_auth_service_runs_end_to_end_on_the_sql_stores(stores: Stores) -> None:
     clock = Clock(T0)
     auth = _auth(stores, clock)
@@ -224,7 +278,7 @@ async def test_unlock_writes_the_audit_entry_and_preserves_last_login(
 ) -> None:
     users, _, _ = stores
     user = await users.create("ops@example.test", "Ops", "unused", UserRole.analyst, T0)
-    await users.record_failure(user.id, T0, lock_until=T0 + timedelta(minutes=15))
+    await users.settle(user.id, T0, _one_more(T0 + timedelta(minutes=15)))
     account = await users.unlock(user.email, T0)
     assert account and account.last_login_at is None
     assert account.locked_until is None and account.failed_login_count == 0

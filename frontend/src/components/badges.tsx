@@ -32,8 +32,25 @@ const STATUS_WORDS: Record<IncidentStatus, string> = {
   closed_benign: "closed (benign)",
 };
 
+const QUIET =
+  "Until midnight (UTC), the same regular calls and the same malware signatures open no new case " +
+  "about this machine.";
+
+/** What each word says about a case, and what a closure changes. Shown when somebody chooses it. */
+const STATUS_MEANS: Record<IncidentStatus, string> = {
+  new: "Nobody has looked at it yet.",
+  triaging: "Somebody is finding out whether it matters.",
+  investigating: "It matters, and somebody is finding out what happened.",
+  contained_recommended:
+    "The machine should be taken off the network or cleaned. A person has to do that: AegisNet " +
+    "changes nothing.",
+  closed_true_positive: "It was an attack, or malware. If it goes on, a new case opens.",
+  closed_false_positive: `A rule was wrong about it. ${QUIET}`,
+  closed_benign: `It happened, and it is allowed. ${QUIET}`,
+};
+
 export function StatusBadge({ value }: { value: IncidentStatus }) {
   return <span className="badge status">{STATUS_WORDS[value]}</span>;
 }
 
-export { SEVERITY_WORDS, STATUS_WORDS };
+export { SEVERITY_WORDS, STATUS_MEANS, STATUS_WORDS };

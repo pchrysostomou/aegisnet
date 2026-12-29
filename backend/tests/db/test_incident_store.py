@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.asset_store import SqlAssetStore
+from aegisnet.adapters.db.auth_store import SqlUserStore
 from aegisnet.adapters.db.detection_store import SqlAlertStore, SqlRuleStore
 from aegisnet.adapters.db.incident_store import SqlIncidentStore
 from aegisnet.adapters.db.models import AlertAsset
@@ -30,6 +31,7 @@ from aegisnet.domain.enums import (
     EntityType,
     IncidentStatus,
     TimelineEntryType,
+    UserRole,
 )
 from aegisnet.domain.incidents import Window
 from aegisnet.domain.ports import (
@@ -63,6 +65,7 @@ async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
             "detection_rules",
             "asset_networks",
             "assets",
+            "users",
         ):
             await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
         await connection.execute(text("ALTER SEQUENCE incident_case_seq RESTART WITH 1"))
@@ -525,7 +528,6 @@ async def test_a_note_is_stored_with_its_timeline_line_and_pages_newest_first(
     store: SqlIncidentStore, sessions
 ) -> None:  # type: ignore[no-untyped-def]
     record, _ = await _open_one(store, sessions)
-    author = uuid4()
     notes = []
     for index in range(3):
         note = await store.add_note(
@@ -543,7 +545,6 @@ async def test_a_note_is_stored_with_its_timeline_line_and_pages_newest_first(
         assert note is not None
         notes.append(note)
     assert [n.body for n in notes] == ["note 0", "note 1", "note 2"]
-    assert author  # the FK path is exercised by the API tests; None is the anonymous case
 
     first = await store.list_notes(record.id, limit=2, cursor=None)
     assert [n.body for n in first.items] == ["note 2", "note 1"]
@@ -557,6 +558,42 @@ async def test_a_note_is_stored_with_its_timeline_line_and_pages_newest_first(
     lines = [e for e in detail.timeline if e.entry_type is TimelineEntryType.note_added]
     assert len(lines) == 3
     assert lines[0].detail["note_id"] == str(notes[0].id)
+
+
+async def test_what_somebody_did_to_a_case_is_read_with_their_name(
+    store: SqlIncidentStore, sessions
+) -> None:  # type: ignore[no-untyped-def]
+    """Every way to read the story, because each is a statement of its own. The name comes from the
+    account and is stored nowhere else, so an entry that nobody signed in for has none."""
+    record, _ = await _open_one(store, sessions)
+    users = SqlUserStore(sessions)
+    ana = await users.create("ana@example.test", "Ana", "$argon2id$x", UserRole.analyst, T0)
+    maria = await users.create("maria@example.test", "Maria", "$argon2id$x", UserRole.analyst, T0)
+    moved = replace(_change(IncidentStatus.triaging, NOW), actor_user_id=ana.id)
+    await store.set_status(
+        record.id,
+        expected=IncidentStatus.new,
+        target=IncidentStatus.triaging,
+        closure_reason=None,
+        entry=moved,
+        now=NOW,
+    )
+    for minute, author in enumerate((maria.id, None), start=1):
+        at = NOW + timedelta(minutes=minute)
+        line = NewTimelineEntry(
+            at, TimelineEntryType.note_added, "Note added", actor_user_id=author
+        )
+        note = await store.add_note(record.id, body="x", author_id=author, entry=line, now=at)
+        assert note is not None and note.author_name == ("Maria" if author else None)
+
+    told = [None, "Ana", "Maria", None]
+    detail = await store.get(record.id)
+    assert detail is not None
+    assert [entry.actor_name for entry in detail.timeline] == told
+    paged = await store.list_timeline(record.id, limit=10, cursor=None)
+    assert [entry.actor_name for entry in paged.items] == told
+    notes = await store.list_notes(record.id, limit=10, cursor=None)
+    assert [written.author_name for written in notes.items] == [None, "Maria"]
 
 
 async def test_a_note_on_a_case_that_does_not_exist_is_refused_not_orphaned(

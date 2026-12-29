@@ -79,7 +79,7 @@ def test_the_dashboard_knows_every_word_that_the_api_uses(name: str) -> None:
 
 
 def test_no_other_list_of_words_goes_unchecked() -> None:
-    """`closedStatuses` is not among them: its type says that each is one of `incidentStatuses`."""
+    """The closed ones are in `lib/case-status.ts`, whose type says that each is a status."""
     assert set(WORDS) - set(THE_API_SAYS) == set()
 
 

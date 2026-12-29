@@ -38,6 +38,7 @@ def test_admins_read_the_trail_newest_first_with_filters_and_cursors(
     assert [i["action"] for i in items] == ["asset.updated", "asset.created"]
     assert items[0]["id"] > items[1]["id"]
     assert items[0]["actor_user_id"] == admin_id and items[0]["actor_token_id"] is None
+    assert items[0]["actor_name"] == "admin"
     assert items[0]["target_type"] == "asset" and items[0]["target_id"] == asset_id
     assert items[0]["detail"] == {"before": {"owner": None}, "after": {"owner": "x"}}
     assert items[0]["correlation_id"]
@@ -48,6 +49,7 @@ def test_admins_read_the_trail_newest_first_with_filters_and_cursors(
     assert rest.json()["next_cursor"] is None
     assert denied["action"] == "rbac.denied" and denied["result"] == "denied"
     assert denied["target_id"] == f"GET {AUDIT}" and denied["actor_user_id"] == viewer_id
+    assert denied["actor_name"] == "viewer"
     assert denied["detail"] == {"permission": "audit.read", "role": "viewer"}
 
     by_result = client.get(AUDIT, params={"result": "denied"}, headers=admin_headers).json()

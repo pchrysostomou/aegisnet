@@ -1,6 +1,6 @@
 # AegisNet: project status
 
-**Complete · last version [v2.2.0](../CHANGELOG.md#220--2026-12-29), 2026-12-29 · no longer maintained**
+**Complete · last version [v2.3.0](../CHANGELOG.md#230--2026-12-29), 2026-12-29 · no longer maintained**
 
 AegisNet is finished. Every phase of the original [delivery plan](delivery-plan.md) shipped in v1.0.0
 (2026-09-06). Version 2.1.0 added native Zeek evidence, an independent measurement on real benign traffic
@@ -8,7 +8,9 @@ and grouped beaconing alerts inside a case; 2.1.1 made the incident queue work o
 2.2.0 judged the rules on malware and clean computers they had never seen and corrected them, added a rule
 for malware that is already known, and can be connected to a network of your own. It files alerts into cases
 by itself, says what their addresses are called and when a sensor has gone quiet, added two-step sign-in,
-reads a brief before anybody is shown it, and checked every document against the code.
+reads a brief before anybody is shown it, and checked every document against the code. Version 2.3.0 is what
+two reviews of that release found: a case says who worked on it, and one analyst no longer undoes what another
+has decided without seeing it.
 Dependencies are frozen, so a new advisory against a pinned version is expected rather than a regression.
 
 This page says what exists, what was verified and what was not. The working record up to 2026-12-25 is
@@ -38,6 +40,7 @@ trackers for each phase, and the decisions made along the way. What was measured
 | Briefs that are read sentence by sentence before they are shown, with the evidence and its reading apart, and with sources that a search returned | v2.2.0 | [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) · [ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md) |
 | Sessions that end where they are stored, and an outage that says so instead of signing people out | v2.2.0 | [ADR-042](adr/ADR-042-a-session-ends-where-it-is-stored.md) |
 | Closing an account or changing its role, a backup that CI restores, and sweeps that split a busy interval | v2.2.0 | [`CHANGELOG.md`](../CHANGELOG.md) |
+| Cases that say who worked on them, a page that is out of date and moves nothing, and pages that run no script but their own | v2.3.0 | [ADR-053](adr/ADR-053-a-case-says-who-worked-on-it.md) · [ADR-024](adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md) · [ADR-054](adr/ADR-054-a-page-runs-only-what-was-sent-with-it.md) |
 
 ## Definition of done for v1.0.0
 
@@ -141,7 +144,7 @@ All nine conditions were met. The evidence for each one is in the
 - **A requested brief still sends metadata**, redacted but not zero. Briefs are opt-in per
   incident and off by default (R-2).
 - **One login budget per address.** Proxy headers are not trusted, so clients behind one NAT
-  share a budget (R-9).
+  share one, of 50 tries in fifteen minutes (R-9).
 - **Base images and GitHub Actions are pinned by tag, not digest**, and nothing updates them any
   more (R-10).
 - **Two-step sign-in is each user's choice.** An administrator cannot require it, and whoever can run
@@ -157,6 +160,15 @@ All nine conditions were met. The evidence for each one is in the
 
 ## Maintenance after release
 
+- **2026-12-29, v2.3.0.** The published version 2.2.0 was set up from nothing and reviewed twice, by asking what a
+  stranger would miss and by using it as two analysts would. A case did not say who had worked on it
+  ([ADR-053](adr/ADR-053-a-case-says-who-worked-on-it.md)). A page left open undid a colleague's closure without a word
+  ([ADR-024](adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md)). A lock that an operator had lifted
+  still kept its owner out ([ADR-036](adr/ADR-036-two-bounds-that-live-inside-the-application.md)). The sample brief told
+  other numbers than the case above it. All of that is corrected, and so is what a review of the corrections found: a
+  right password among twenty that arrived in one moment was let in, although the lock counts to five. A content policy
+  stands behind the escaping of hostile text ([ADR-054](adr/ADR-054-a-page-runs-only-what-was-sent-with-it.md)), and no
+  rule has changed.
 - **2026-12-29, v2.2.0.** D-004 was rebuilt against recorded malware
   ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)). All five rules were then
   judged on recordings nobody here had opened, which showed that D-001 took browsing for a scan and that D-002

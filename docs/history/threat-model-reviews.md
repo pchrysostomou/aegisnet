@@ -1,6 +1,7 @@
 # Reviews of the threat model
 
-The [threat model](../../THREAT_MODEL.md) was gone through at every milestone gate, and again for v2.2.0.
+The [threat model](../../THREAT_MODEL.md) was gone through at every milestone gate, and again for v2.2.0
+and v2.3.0.
 This page keeps what each review found, in the order they happened. Every entry says
 what was true when it was written: a count of unfinished rows in one of them is true as at that
 review and nowhere else. The current answer is §6 of the threat model, which the test suite checks.
@@ -250,3 +251,20 @@ review and nowhere else. The current answer is §6 of the threat model, which th
   say (T-4.2). **R-7** used to say that nobody checks whether a page exists. It is only about what the page says now. An
   answer that was cut short is not read (T-4.5). By Perplexity's own account `store: false` hides an answer and does not
   delete it, so TB-3 goes on assuming that whatever is sent is kept.
+
+## 2026-12-29, for v2.3.0
+
+- **Who worked on a case** (ADR-053). Two routes answer with one more field, the name of an account, and so do the
+  timeline and the exported document. An operator chose it, one line without invisible characters, and it is shown as text
+  (T-1.3). It never reaches a model (T-3.1). A name proves nothing about who somebody is, so the audit page keeps the id.
+- **A page that is out of date** (ADR-024). The status that the page showed comes with a move, and a move from another one
+  is refused (T-2.3). Until then the sentence in T-2.3 was true of two requests in the same moment and of nothing longer.
+  A choice that was made before the case changed is dropped, and has to be made again.
+- **The budgets for signing in** (ADR-036). 20 for an account and 50 for an address, in place of five each. The lock
+  still counts to five, so nobody gets more guesses at an account, and **R-9** says what one address may try now (T-2.1).
+- **Guesses that arrive together** (ADR-036). An independent review of these changes sent twenty passwords in one moment, and
+  the right one among them was let in. The lock had only ever counted attempts that came one after another, and the narrow
+  budget had hidden it. Every password and every code is settled on the account as it is at that time now (T-2.1).
+- **A content policy on every page** (ADR-054). Behind the escaping of hostile text stands a second wall, and a test takes
+  the first one away to see that it holds (T-1.3, T-4.4). It cannot forbid that a page leads its reader to another address.
+  No new route and no new egress in any of this.

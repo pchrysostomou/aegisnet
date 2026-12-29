@@ -271,11 +271,12 @@ repository. What the filter does with stand-in answers, steered and honest, is i
 - Synthetic corpora are cleaner than real networks; T2 false-positive rates are optimistic.
 - Correlation is entity+time based, so multi-hop activity across unrelated entities will fragment into
   separate cases.
-- Citation checking never fetches anything. It verifies that a source is an https URL on a site the
-  operator listed, with no credentials in its authority, and that a claim only cites an id the brief
-  itself declared. That a page is at that URL, and that it says what the model claims, rests
-  entirely on the model — which is residual risk **R-7**, and why an uncited external claim is kept
-  and marked `UNVERIFIED` rather than silently dropped.
+- Citation checking never fetches anything. It verifies that a source is an https page on a site the
+  operator listed, that the API's own search returned that page
+  ([ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)), and that a claim only cites an id
+  the brief itself declared. Whether the page says what the claim says is for the reader to check. That is
+  residual risk **R-7**, and why an external claim without such a source is kept and marked `UNVERIFIED`
+  rather than silently dropped.
 
 ---
 
@@ -1080,8 +1081,8 @@ counter is only correct if its increment is atomic, and a serial test cannot tel
 
 `make load-test` fires whole budgets at once against a running stack. It is opt-in, joins that
 stack's own network, spends the same Redis budgets an operator's requests would, and deletes the
-keys it burned afterwards — the login limit is per-IP and fails closed, so leaving it spent would
-lock the operator out of their own deployment for fifteen minutes.
+keys it burned afterwards — the login limit fails closed, so leaving it spent would lock the operator
+out of their own deployment for fifteen minutes.
 
 | Property | Measured | Result |
 |---|---|---|
@@ -1089,7 +1090,7 @@ lock the operator out of their own deployment for fifteen minutes.
 | Refusal shape | `429`, `{"error":{"code":"rate_limited",…}}`, correlation id present | as documented |
 | `Retry-After` | integer, within 1–61 s | the time left in the window, not a constant |
 | Read and write budgets | read budget exhausted, a write still accepted | counted apart |
-| Login, 10 wrong passwords at once | `429` after 5; every response 401 or 429 | fails closed, never succeeds |
+| Login, 10 wrong passwords at once | `429` after 5, the budget of that day; every response 401 or 429 | fails closed, never succeeds |
 | **Fixed-window edge** | **240 allowed across two adjacent windows** | **exactly 2× the limit — the ceiling, not an excess** |
 
 The last row is the point of running this at all. `adapters/cache/rate_limiter.py` says in its
@@ -1098,6 +1099,9 @@ reach twice the limit for an instant". That is now measured rather than asserted
 measurement agrees exactly: a burst timed onto a boundary spends the closing window's remainder
 and the opening window's whole budget, and there is no third window inside a minute, so 2× is a
 ceiling rather than a number that grows with the burst.
+
+The budgets of signing in are larger since version 2.3.0: 20 tries for an account and 50 for an address, every
+fifteen minutes. The same seven tests passed with them on 2026-12-29.
 
 **What this does not say.** It does not say the limits are the *right* numbers — that is a
 tuning question no test can answer, and 120 reads a minute is a guess that has never met a real

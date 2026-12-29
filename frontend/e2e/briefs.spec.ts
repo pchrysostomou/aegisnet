@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./fixtures";
+import { expect, openTheAttack, test } from "./fixtures";
 
 /**
  * The brief panel and the Markdown export, against a running stack with the analyst's stored
@@ -10,16 +10,16 @@ import { expect, test } from "./fixtures";
  * checkout takes, and therefore the one worth proving.
  */
 
-async function openACase(page: Page) {
-  await page.goto("/incidents");
-  await page.getByRole("link", { name: /AEG-/ }).first().click();
+/** The case that the sample tells of. */
+async function openTheCase(page: Page) {
+  await openTheAttack(page);
   await expect(page.getByRole("heading", { level: 3, name: "Investigation brief" })).toBeVisible();
   return new URL(page.url()).pathname.split("/").pop() ?? "";
 }
 
 test("asking for a brief stores one and shows it as the sample it is", async ({ page }) => {
-  await openACase(page);
-  await expect(page.getByText(/Nobody wrote it about this case/)).toBeVisible();
+  await openTheCase(page);
+  await expect(page.getByText(/A person wrote it about the demonstration/)).toBeVisible();
 
   await page.getByRole("button", { name: /^Store/ }).click();
   await expect(page.getByText(/offline sample/).first()).toBeVisible();
@@ -39,10 +39,25 @@ test("asking for a brief stores one and shows it as the sample it is", async ({ 
     page.getByRole("heading", { level: 4, name: "What a person could do next" }),
   ).toBeVisible();
   await expect(page.getByText(/not things to do to a system/)).toBeVisible();
+  await expect(page.locator(".brief .unverified")).toHaveCount(0);
+});
+
+test("on another case the sample is marked, as an answer that is not about it would be", async ({
+  page,
+}) => {
+  await page.goto("/incidents");
+  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^1$/ }) });
+  await row.first().getByRole("link", { name: /AEG-/ }).click();
+  await page.getByRole("button", { name: /^Store/ }).click();
+  const brief = page.locator("div.brief");
+  await expect(brief.locator(".badge.unverified").first()).toBeVisible();
+  await expect(brief).toContainText("about 69 times its own seven-day p95 [UNVERIFIED]");
+  await expect(brief.getByRole("heading", { name: "The evidence, retold" })).toHaveCount(0);
+  await expect(brief.locator(".claim-observed")).toHaveCount(0);
 });
 
 test("a brief's sources are https links this app set the terms for", async ({ page }) => {
-  await openACase(page);
+  await openTheCase(page);
   if ((await page.getByRole("heading", { level: 4, name: "Sources" }).count()) === 0) {
     await page.getByRole("button", { name: /^Store/ }).click();
   }
@@ -58,7 +73,7 @@ test("a brief's sources are https links this app set the terms for", async ({ pa
 });
 
 test("the brief appended to the case and changed nothing about it", async ({ page }) => {
-  const id = await openACase(page);
+  const id = await openTheCase(page);
   const severity = await page.locator(".case-head .badges").first().innerText();
 
   await page.getByRole("button", { name: /^Store/ }).click();
@@ -71,7 +86,7 @@ test("the brief appended to the case and changed nothing about it", async ({ pag
 });
 
 test("the case downloads as Markdown, and twice gives the same bytes", async ({ page }) => {
-  const id = await openACase(page);
+  const id = await openTheCase(page);
   const link = page.getByRole("link", { name: "Download the case as Markdown" });
   await expect(link).toBeVisible();
 
@@ -97,7 +112,7 @@ test("nothing in a brief or a report can run in the browser", async ({ page }) =
     await dialog.dismiss();
   });
 
-  await openACase(page);
+  await openTheCase(page);
   if ((await page.getByRole("heading", { level: 4, name: "Sources" }).count()) === 0) {
     await page.getByRole("button", { name: /^Store/ }).click();
     await expect(page.getByText(/offline sample/).first()).toBeVisible();

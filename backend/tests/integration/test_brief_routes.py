@@ -7,6 +7,7 @@ demonstration's does, so these tests also happen to be the proof that the offlin
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -18,62 +19,73 @@ from fastapi.testclient import TestClient
 
 from aegisnet.adapters.perplexity import PerplexityClient
 from aegisnet.config import Settings
-from aegisnet.domain.enums import AlertStatus, AuditResult, EntityType, TimelineEntryType
+from aegisnet.domain.detectors.model import DetectionResult
+from aegisnet.domain.enums import AlertStatus, AuditResult, TimelineEntryType, UserRole
 from aegisnet.domain.ports import AlertRecord, NewIncident, NewTimelineEntry
 from aegisnet.services.brief_service import BriefService
 from tests.conftest import make_settings
 from tests.fakes import REPO_ROOT, FakeWiring
+from tests.scenario import the_attack, the_other_scan
 
 pytestmark = pytest.mark.integration
 
 INCIDENTS = "/api/v1/incidents"
 T0 = datetime(2026, 9, 5, 9, 0, tzinfo=UTC)
-HOST = "10.10.0.42"
+
+
+async def _open(wiring: FakeWiring, alerts: Sequence[DetectionResult]) -> UUID:
+    """A case of the demonstration, with the alerts that the rules raise on its data."""
+    records = [
+        AlertRecord(
+            id=uuid4(),
+            rule_id=alert.rule_id,
+            rule_version=alert.rule_version,
+            dedup_key=alert.dedup_key,
+            severity=4,
+            confidence=alert.confidence,
+            severity_rationale={"result": 4},
+            entity_type=alert.entity.type,
+            entity_value=alert.entity.value,
+            first_seen=alert.first_seen,
+            last_seen=alert.last_seen,
+            evidence=alert.evidence,
+            event_count=alert.event_count,
+            status=AlertStatus.correlated,
+            created_at=T0,
+        )
+        for alert in alerts
+    ]
+    wiring.alert_store.rows.update({record.id: record for record in records})
+    host = alerts[0].entity.value
+    incident = await wiring.incident_store.open_case(
+        NewIncident(
+            correlation_key=f"src_ip={host}",
+            title=f"Something from {host}",
+            severity=4,
+            severity_rationale={"result": 4},
+            window_start=min(record.first_seen for record in records),
+            window_end=max(record.last_seen for record in records),
+            distinct_rule_count=len({record.rule_id for record in records}),
+            alert_ids=tuple(record.id for record in records),
+        ),
+        [
+            NewTimelineEntry(
+                occurred_at=record.first_seen,
+                entry_type=TimelineEntryType.alert_fired,
+                summary=f"{record.rule_id} fired on src_ip {host}",
+                alert_id=record.id,
+            )
+            for record in records
+        ],
+        now=T0 + timedelta(hours=1),
+    )
+    wiring.incident_store.from_datasets.add(incident.id)
+    return incident.id
 
 
 @pytest.fixture
 async def case(wiring: FakeWiring) -> UUID:
-    alert = AlertRecord(
-        id=uuid4(),
-        rule_id="D-004",
-        rule_version=1,
-        dedup_key="D-004:src_ip=10.10.0.42:x",
-        severity=4,
-        confidence=0.9,
-        severity_rationale={"result": 4},
-        entity_type=EntityType.src_ip,
-        entity_value=HOST,
-        first_seen=T0,
-        last_seen=T0 + timedelta(minutes=14),
-        evidence={"connections": 14, "jitter": 0.016, "destination": "203.0.113.55"},
-        event_count=14,
-        status=AlertStatus.correlated,
-        created_at=T0,
-    )
-    wiring.alert_store.rows[alert.id] = alert
-    incident = await wiring.incident_store.open_case(
-        NewIncident(
-            correlation_key=f"src_ip={HOST}",
-            title=f"Beaconing from {HOST}",
-            severity=4,
-            severity_rationale={"result": 4},
-            window_start=T0,
-            window_end=T0 + timedelta(minutes=14),
-            distinct_rule_count=1,
-            alert_ids=(alert.id,),
-        ),
-        [
-            NewTimelineEntry(
-                occurred_at=T0,
-                entry_type=TimelineEntryType.alert_fired,
-                summary=f"D-004 fired on src_ip {HOST}",
-                alert_id=alert.id,
-            )
-        ],
-        now=T0 + timedelta(minutes=20),
-    )
-    wiring.incident_store.from_datasets.add(incident.id)
-    return incident.id
+    return await _open(wiring, the_attack())
 
 
 # ---------------------------------------------------------------- the offline path
@@ -97,6 +109,7 @@ def test_a_reviewer_with_no_key_still_sees_a_brief(
     assert body["summary_evidence"] and body["summary_reading"]
     assert body["limitations"]
     assert {claim["kind"] for claim in body["claims"]} <= {"observed", "reading", "external"}
+    assert body["has_unverified"] is False, "it tells of this very case"
     assert [c["action"] for c in body["recommendations"]]
     assert all(c["url"].startswith("https://") for c in body["citations"])
     assert body["packet_hash"] and len(body["packet_hash"]) == 64
@@ -116,6 +129,21 @@ def test_the_offline_brief_is_admitted_the_same_way_a_real_one_would_be() -> Non
     assert brief.summary
     assert brief.has_unverified is False, "every external claim in the fixture cites a source"
     assert {c.kind for c in brief.claims} == {"observed", "external"}
+
+
+async def test_the_sample_is_held_to_the_case_it_is_stored_on(
+    client: TestClient, wiring: FakeWiring, analyst_headers: dict[str, str]
+) -> None:
+    """It tells of an attack in four steps, and this case is somebody else's port scan. A model that
+    said so would have its figures marked, and none of it would count as the evidence, retold."""
+    scan = await _open(wiring, the_other_scan())
+    body = client.post(f"{INCIDENTS}/{scan}/briefs", headers=analyst_headers).json()
+    assert body["source"] == "offline_fixture" and body["has_unverified"] is True
+    assert body["summary_evidence"] == "" and body["summary"].count("[UNVERIFIED]") == 2
+    assert [(c["kind"], c["verified"]) for c in body["claims"]] == [
+        *[("reading", False)] * 4,
+        *[("external", True)] * 2,
+    ]
 
 
 def test_the_sample_is_never_written_on_a_case_of_somebodys_own_network(
@@ -231,15 +259,13 @@ def test_a_brief_appends_to_the_story_and_the_audit_trail_without_touching_the_c
     assert "summary" not in entry.detail
 
 
-def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
+def _asked(
     app: FastAPI,
-    client: TestClient,
     wiring: FakeWiring,
     settings: Settings,
-    analyst_headers: dict[str, str],
-    case: UUID,
+    answer: Callable[[httpx.Request], httpx.Response],
 ) -> None:
-    """Every way the call can go wrong ends as a row an analyst can see, not a 502."""
+    """Briefs are switched on, and ``answer`` stands in for the API."""
     enabled = make_settings(
         brief_enabled=True,
         perplexity_api_key="pplx-" + "x" * 24,
@@ -255,15 +281,47 @@ def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
         briefs=BriefService(
             wiring.incident_store,
             wiring.brief_store,
-            PerplexityClient(
-                enabled,
-                transport=httpx.MockTransport(lambda _r: httpx.Response(503)),
-                sleep=_instant,
-            ),
+            PerplexityClient(enabled, transport=httpx.MockTransport(answer), sleep=_instant),
             samples_dir=REPO_ROOT / "samples",
             clock=wiring.clock,
         ),
     )
+
+
+async def test_what_people_did_is_sent_without_saying_who_or_why(
+    app: FastAPI, client: TestClient, wiring: FakeWiring, settings: Settings, case: UUID
+) -> None:
+    """A name, a note and a reason are for the people on the case (ADR-053)."""
+    sent: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content.decode())
+        return httpx.Response(503)
+
+    _asked(app, wiring, settings, answer)
+    await wiring.add_user("maria@example.test", UserRole.analyst)
+    marias, path = await wiring.login_headers("maria@example.test"), f"{INCIDENTS}/{case}"
+    client.post(f"{path}/notes", headers=marias, json={"body": "Asked Kostas."})
+    closing = {"status": "closed_benign", "closure_reason": "Eleni had planned it"}
+    last = client.post(f"{path}/status", headers=marias, json=closing).json()["timeline"][-1]
+    assert last["actor_name"] == "maria"
+    assert client.post(f"{path}/briefs", headers=marias).status_code == 201
+
+    assert "Status changed from new to closed_benign" in sent[0] and "Note added" in sent[0]
+    for kept in ("maria", "Kostas", "Eleni", last["actor_user_id"]):
+        assert kept not in sent[0], kept
+
+
+def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
+    app: FastAPI,
+    client: TestClient,
+    wiring: FakeWiring,
+    settings: Settings,
+    analyst_headers: dict[str, str],
+    case: UUID,
+) -> None:
+    """Every way the call can go wrong ends as a row an analyst can see, not a 502."""
+    _asked(app, wiring, settings, lambda _request: httpx.Response(503))
     detail = client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json()
     assert detail["brief_offer"] == "perplexity"
 

@@ -38,6 +38,7 @@ from aegisnet.adapters.db.models import (
     IncidentTimelineEntry,
     IngestBatch,
     KnownService,
+    User,
 )
 from aegisnet.domain.correlation import MAX_INCIDENT_SPAN
 from aegisnet.domain.enums import (
@@ -98,17 +99,18 @@ def _incident(row: Incident) -> IncidentRecord:
     )
 
 
-def _note(row: IncidentNote) -> NoteRecord:
+def _note(row: IncidentNote, author_name: str | None) -> NoteRecord:
     return NoteRecord(
         id=row.id,
         incident_id=row.incident_id,
         author_id=row.author_id,
         body=row.body,
         created_at=row.created_at,
+        author_name=author_name,
     )
 
 
-def _entry(row: IncidentTimelineEntry) -> TimelineEntryRecord:
+def _entry(row: IncidentTimelineEntry, actor_name: str | None) -> TimelineEntryRecord:
     return TimelineEntryRecord(
         id=row.id,
         incident_id=row.incident_id,
@@ -119,7 +121,15 @@ def _entry(row: IncidentTimelineEntry) -> TimelineEntryRecord:
         alert_id=row.alert_id,
         actor_user_id=row.actor_user_id,
         created_at=row.created_at,
+        actor_name=actor_name,
     )
+
+
+# Each with what the account behind it is called, if there is one (ADR-053).
+_NOTES = select(IncidentNote, User.display_name).outerjoin(User, User.id == IncidentNote.author_id)
+_ENTRIES = select(IncidentTimelineEntry, User.display_name).outerjoin(
+    User, User.id == IncidentTimelineEntry.actor_user_id
+)
 
 
 class SqlIncidentStore:
@@ -448,7 +458,7 @@ class SqlIncidentStore:
             .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
             .where(IncidentAlert.incident_id == incident_id)
         )
-        return services_of(member._tuple() for member in members)
+        return services_of(tuple(member) for member in members)
 
     async def add_note(
         self,
@@ -482,7 +492,8 @@ class SqlIncidentStore:
                 update(Incident).where(Incident.id == incident_id).values(updated_at=now)
             )
             await session.refresh(row)
-            return _note(row)
+            author = select(User.display_name).where(User.id == author_id)
+            return _note(row, (await session.execute(author)).scalar_one_or_none())
 
     async def add_timeline_entry(
         self, incident_id: UUID, entry: NewTimelineEntry, *, now: datetime
@@ -493,7 +504,7 @@ class SqlIncidentStore:
     async def list_notes(
         self, incident_id: UUID, *, limit: int, cursor: str | None
     ) -> Page[NoteRecord]:
-        statement = select(IncidentNote).where(IncidentNote.incident_id == incident_id)
+        statement = _NOTES.where(IncidentNote.incident_id == incident_id)
         if cursor:
             created_at, ident = decode_time_id(cursor)
             statement = statement.where(
@@ -503,22 +514,19 @@ class SqlIncidentStore:
             IncidentNote.created_at.desc(), IncidentNote.id.desc()
         ).limit(limit + 1)
         async with self._sessions() as session:
-            rows = list((await session.execute(statement)).scalars().all())
+            rows = (await session.execute(statement)).all()
+        notes = tuple(_note(row, name) for row, name in rows[:limit])
         return Page(
-            items=tuple(_note(row) for row in rows[:limit]),
+            items=notes,
             next_cursor=(
-                encode_time_id(rows[limit - 1].created_at, rows[limit - 1].id)
-                if len(rows) > limit
-                else None
+                encode_time_id(notes[-1].created_at, notes[-1].id) if len(rows) > limit else None
             ),
         )
 
     async def list_timeline(
         self, incident_id: UUID, *, limit: int, cursor: str | None
     ) -> Page[TimelineEntryRecord]:
-        statement = select(IncidentTimelineEntry).where(
-            IncidentTimelineEntry.incident_id == incident_id
-        )
+        statement = _ENTRIES.where(IncidentTimelineEntry.incident_id == incident_id)
         if cursor:
             occurred_at, ident = decode_time_id(cursor)
             statement = statement.where(
@@ -529,11 +537,12 @@ class SqlIncidentStore:
             IncidentTimelineEntry.occurred_at, IncidentTimelineEntry.id
         ).limit(limit + 1)
         async with self._sessions() as session:
-            rows = list((await session.execute(statement)).scalars().all())
+            rows = (await session.execute(statement)).all()
+        entries = tuple(_entry(row, name) for row, name in rows[:limit])
         return Page(
-            items=tuple(_entry(row) for row in rows[:limit]),
+            items=entries,
             next_cursor=(
-                encode_time_id(rows[limit - 1].occurred_at, rows[limit - 1].id)
+                encode_time_id(entries[-1].occurred_at, entries[-1].id)
                 if len(rows) > limit
                 else None
             ),
@@ -619,20 +628,13 @@ class SqlIncidentStore:
         ).all()
         # The newest entries, then turned back into the order things happened. A long case's
         # recent history is the part an analyst needs; the rest is a page away.
-        newest = list(
-            (
-                await session.execute(
-                    select(IncidentTimelineEntry)
-                    .where(IncidentTimelineEntry.incident_id == row.id)
-                    .order_by(
-                        IncidentTimelineEntry.occurred_at.desc(), IncidentTimelineEntry.id.desc()
-                    )
-                    .limit(timeline_limit + 1)
-                )
+        newest = (
+            await session.execute(
+                _ENTRIES.where(IncidentTimelineEntry.incident_id == row.id)
+                .order_by(IncidentTimelineEntry.occurred_at.desc(), IncidentTimelineEntry.id.desc())
+                .limit(timeline_limit + 1)
             )
-            .scalars()
-            .all()
-        )
+        ).all()
         records: tuple[AlertRecord, ...] = tuple(
             alert_record(alert, rule) for alert, rule in alerts
         )
@@ -642,7 +644,9 @@ class SqlIncidentStore:
             services=tuple(CaseService(service, since.get(service)) for service in services),
             incident=_incident(row),
             alert_ids=tuple(record.id for record in records),
-            timeline=tuple(_entry(entry) for entry in reversed(newest[:timeline_limit])),
+            timeline=tuple(
+                _entry(entry, name) for entry, name in reversed(newest[:timeline_limit])
+            ),
             alerts=records,
             timeline_truncated=len(newest) > timeline_limit,
             revision=revision,

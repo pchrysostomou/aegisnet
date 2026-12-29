@@ -104,6 +104,7 @@ async def test_list_filters_and_keyset_pagination(service: AssetService) -> None
                 criticality=(index % 5) + 1,
                 tags=["even"] if index % 2 == 0 else ["odd"],
                 environment="staging" if index == 6 else "lab",
+                owner="Kitchen_1" if index == 2 else None,
             )
         )
     await service.deactivate((await service.list(AssetFilter(q="host-3"))).items[0].id)
@@ -128,7 +129,12 @@ async def test_list_filters_and_keyset_pagination(service: AssetService) -> None
     assert [a.hostname for a in (await service.list(AssetFilter(q="HOST-5"))).items] == [
         "host-5.lab.example.test"
     ]
+    # The dashboard asks for "hostname or owner", and a wildcard is a letter like any other.
+    assert [a.hostname for a in (await service.list(AssetFilter(q="kitchen_"))).items] == [
+        "host-2.lab.example.test"
+    ]
     assert (await service.list(AssetFilter(q="%"))).items == ()
+    assert (await service.list(AssetFilter(q="host_"))).items == ()
 
 
 async def test_resolution_order_most_specific_primary_then_oldest(

@@ -35,3 +35,14 @@ well. The badge is honest, and the page is still wrong about somebody's network.
   ever deleted.
 - A public recording that is imported as a registered dataset counts as sample data as well. It is a real network,
   and nobody's own.
+
+## Added on 29 December 2026
+
+The demonstration has three cases, and the sample tells of one. On the other two it still said what had not happened there.
+And on its own case it was not right either: it said eighty times the usual volume and a jitter of 1.6 % below alerts that
+said 69 times and 2.2 %. Nothing noticed, because the sample was the one brief that was admitted without the evidence it was
+about.
+
+Now it is admitted like any other answer, with the packet of the case it is stored on. On its own case every figure holds, and a
+test compares it with what the rules find in the scenario. On another case the figures come out marked `[UNVERIFIED]`, which is
+what an answer about the wrong case would look like.

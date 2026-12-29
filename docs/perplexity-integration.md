@@ -124,9 +124,10 @@ and versioned: asking again writes v2 rather than replacing v1 (ADR-031).
 **With the feature off** — the state of a fresh checkout — the same call answers `409` and stores
 nothing. On a case of the demonstration, or of any other registered dataset, it answers `201` with the
 committed sample in [`samples/briefs/`](../samples/briefs), stored under `source: offline_fixture`. Nothing
-leaves the machine, and nothing in the answer pretends a model wrote it. The sample never stands on a case
-of your own network (ADR-047), and never in the place of a *real* failure: `http_503` is recorded as
-`http_503`.
+leaves the machine, and nothing in the answer pretends a model wrote it. The sample tells of the
+demonstration's attack in four steps, `AEG-2026-0001`. It is read like a real answer, so on another case its
+figures come out marked. It never stands on a case of your own network (ADR-047), and never in the place of a
+*real* failure: `http_503` is recorded as `http_503`.
 
 ## When it fails
 

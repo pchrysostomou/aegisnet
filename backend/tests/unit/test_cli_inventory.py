@@ -52,6 +52,25 @@ def test_seed_files_are_confined_to_the_samples_directory(tmp_path: Path) -> Non
         load_seed_file(samples, "invalid")
 
 
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("assets:\n\t- hostname: nas\n", "home.yml, line 2, column 1: found character '\\t' that"),
+        ("assets:\n  - hostname: nas\n   environment: lab\n", "home.yml, line 3, column 4: "),
+        ("assets: [\n", "home.yml, line 2, column 1: "),
+        ("assets: \x00\n", "home.yml: unacceptable character #x0000"),
+    ],
+)
+def test_a_typing_mistake_in_the_file_is_said_with_its_place(
+    tmp_path: Path, typed: str, said: str
+) -> None:
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "home.yml").write_text(typed)
+    with pytest.raises(ValueError) as refused:
+        load_seed_file(tmp_path, "home")
+    assert str(refused.value).startswith(said)
+
+
 def test_event_query_arguments_parse_into_typed_values() -> None:
     args = build_parser().parse_args(
         [

@@ -238,13 +238,11 @@ async def test_a_signed_in_person_is_told_that_the_account_is_locked(
     client: TestClient, wiring: FakeWiring, ana: UserRecord
 ) -> None:
     headers = bearer(login(client))
-    limit = wiring.settings.login_max_failures
-    await wiring.users.record_failure(
-        ana.id, wiring.clock.now, lock_until=wiring.clock.now + timedelta(minutes=15)
-    )
-    assert limit > 1
-    body = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
-    response = client.post(CHANGE, json=body, headers=headers)
+    body = {"current_password": "not the password", "new_password": NEW_PASSWORD}
+    for _ in range(wiring.settings.login_max_failures):
+        refused = client.post(CHANGE, json=body, headers=headers)
+        assert error(refused) == (422, "reauthentication_failed")
+    response = client.post(CHANGE, json=body | {"current_password": PASSWORD}, headers=headers)
     assert error(response) == (429, "rate_limited")
     assert response.headers["retry-after"] == "900"
     assert wiring.audit_store.entries[-1].detail["locked"] is True

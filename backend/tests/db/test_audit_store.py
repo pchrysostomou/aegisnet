@@ -5,16 +5,16 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.audit_store import SqlAuditStore
-from aegisnet.adapters.db.auth_store import SqlUserStore
+from aegisnet.adapters.db.auth_store import SqlServiceTokenStore, SqlUserStore
 from aegisnet.adapters.db.session import make_session_factory
-from aegisnet.domain.enums import AuditResult, UserRole
+from aegisnet.domain.enums import AuditResult, ServiceTokenRole, UserRole
 from aegisnet.domain.ports import AuditEntry, AuditFilter
 
 pytestmark = [pytest.mark.db, pytest.mark.integration]
@@ -26,6 +26,7 @@ T0 = datetime(2026, 9, 5, 12, 0, tzinfo=UTC)
 async def clean_tables(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
     async with migrator_engine.begin() as connection:
         await connection.execute(text("DELETE FROM audit_log"))
+        await connection.execute(text("DELETE FROM service_tokens"))
         await connection.execute(text("DELETE FROM users"))
     yield
 
@@ -70,3 +71,32 @@ async def test_entries_append_and_page_newest_first_with_filters(app_engine: Asy
     window = AuditFilter(time_from=T0 + timedelta(seconds=1), time_to=T0 + timedelta(seconds=2))
     assert _ids((await store.list(window)).items) == ["2", "1"]
     assert (await store.list(AuditFilter(action="none"))).items == ()
+
+
+async def test_a_row_is_read_with_the_name_of_whoever_acted(app_engine: AsyncEngine) -> None:
+    sessions = make_session_factory(app_engine)
+    store = SqlAuditStore(sessions)
+    ana = await SqlUserStore(sessions).create(
+        "ana@example.test", "Ana", "$argon2id$x", UserRole.analyst, T0
+    )
+    sensor = await SqlServiceTokenStore(sessions).create(
+        "sensor-1", b"t" * 32, ServiceTokenRole.ingest_service, ana.id, T0 + timedelta(days=90), T0
+    )
+
+    def entry(user: UUID | None = None, token: UUID | None = None) -> AuditEntry:
+        return AuditEntry(
+            occurred_at=T0,
+            action="a",
+            target_type="t",
+            target_id=None,
+            result=AuditResult.success,
+            detail={},
+            actor_user_id=user,
+            actor_token_id=token,
+        )
+
+    # The last one is an account that is not there. The log has no foreign key, so it can happen.
+    for each in (entry(ana.id), entry(token=sensor.id), entry(), entry(uuid4())):
+        await store.write(each)
+    rows = (await store.list(AuditFilter())).items
+    assert [row.actor_name for row in reversed(rows)] == ["Ana", "sensor-1", None, None]

@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 
-import { STATUS_WORDS } from "@/components/badges";
-import { isClosed, type CaseService, type IncidentStatus } from "@/lib/api/schemas";
+import { STATUS_MEANS, STATUS_WORDS } from "@/components/badges";
+import type { CaseService, IncidentStatus } from "@/lib/api/schemas";
+import { isClosed } from "@/lib/case-status";
 
 import { moveStatus } from "./actions";
 import { RememberServices } from "./remember-services";
@@ -14,19 +15,35 @@ import { useCaseForm } from "./use-case-form";
  * that will one day disagree with the server about what a case may do (ADR-024). */
 export function StatusControl({
   id,
+  status,
   revision,
   allowed,
   services,
 }: {
   id: string;
+  status: IncidentStatus;
   revision: number;
   allowed: readonly IncidentStatus[];
   services: readonly CaseService[];
 }) {
   const { state, pending, form } = useCaseForm(moveStatus);
-  const [target, setTarget] = useState<IncidentStatus | "">("");
+  // A choice is about the case that was on the page when it was made. If a colleague has moved it
+  // since, or something has joined it, the choice is made again. "Investigating" is a step onward
+  // for an open case, and the same word opens a closed one.
+  const seen = `${status} ${revision}`;
+  const [chosen, setChosen] = useState<{ seen: string; to: IncidentStatus | "" }>({ seen, to: "" });
   // Kept here, because its box comes and goes with the status that is chosen.
   const [reason, setReason] = useState("");
+  // Only a move that worked empties the form, and only a closure takes the reason with it.
+  const [answered, setAnswered] = useState(state);
+  if (state !== answered) {
+    setAnswered(state);
+    if (state.ok) {
+      if (chosen.to !== "" && isClosed(chosen.to)) setReason("");
+      setChosen({ seen, to: "" });
+    }
+  }
+  const target = chosen.seen === seen ? chosen.to : "";
   const closing = target !== "" && isClosed(target);
 
   if (allowed.length === 0) {
@@ -44,6 +61,7 @@ export function StatusControl({
         </p>
       ) : null}
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="from_status" value={status} />
       <input type="hidden" name="revision" value={revision} />
       <div className="field">
         <label htmlFor="status">New status</label>
@@ -52,19 +70,21 @@ export function StatusControl({
           name="status"
           value={target}
           onChange={(event) => {
-            setTarget(event.target.value as IncidentStatus | "");
+            setChosen({ seen, to: event.target.value as IncidentStatus | "" });
           }}
+          aria-describedby={target === "" ? undefined : "status-means"}
           required
         >
           <option value="">Choose…</option>
-          {allowed.map((status) => (
-            <option key={status} value={status}>
-              {STATUS_WORDS[status]}
+          {allowed.map((move) => (
+            <option key={move} value={move}>
+              {STATUS_WORDS[move]}
             </option>
           ))}
         </select>
       </div>
-      {closing ? (
+      {/* A reason that nobody has sent stays in sight, also when a colleague was faster. */}
+      {closing || (target === "" && reason !== "") ? (
         <div className="field grow">
           <label htmlFor="closure_reason">Why (optional, kept in the timeline)</label>
           <input
@@ -80,10 +100,12 @@ export function StatusControl({
           />
         </div>
       ) : null}
-      {/* The key takes the tick out again when the list beside it has changed. */}
-      {target === "closed_benign" ? (
-        <RememberServices key={revision} services={services} />
-      ) : null}
+      {target === "" ? null : (
+        <p id="status-means" className="control-note status-means">
+          {STATUS_MEANS[target]}
+        </p>
+      )}
+      {target === "closed_benign" ? <RememberServices services={services} /> : null}
       <button type="submit" disabled={pending || target === ""}>
         {pending ? "Moving…" : "Move"}
       </button>

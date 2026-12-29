@@ -56,8 +56,8 @@ def alembic_config(settings: Settings) -> Config:
 async def somebody_waits(engine: AsyncEngine, *, how_many: int = 1) -> None:
     """Until a statement waits for a row that another one holds. A role sees only its own."""
     waits = text(
-        "SELECT count(*) FROM pg_stat_activity"
-        " WHERE usename = current_user AND wait_event_type = 'Lock'"
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+        " AND usename = current_user AND wait_event_type = 'Lock'"
     )
     async with asyncio.timeout(20), engine.connect() as connection:
         while (await connection.execute(waits)).scalar_one() < how_many:

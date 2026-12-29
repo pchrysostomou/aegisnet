@@ -15,7 +15,8 @@ and served is [ADR-031](adr/ADR-031-a-brief-is-append-only-and-a-failure-is-a-br
 that state `POST` answers `409` and stores nothing. The one exception is a case whose evidence came
 with a registered dataset, as the demonstration's does: there it answers `201` with the committed
 sample in `samples/briefs/` and `"source": "offline_fixture"`. Nothing leaves the machine, and nothing
-in the response pretends a model wrote it
+in the response pretends a model wrote it. The sample tells of the demonstration's attack in four steps and is
+held to the case it is stored on, so on any other case its figures are marked `[UNVERIFIED]`
 ([ADR-047](adr/ADR-047-the-sample-brief-stands-on-sample-data-only.md)).
 
 **A failure is stored, not raised.** Every way the call itself can go wrong — the daily budget is

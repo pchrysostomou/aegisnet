@@ -119,7 +119,7 @@ class BriefService:
         detail = await self._require(incident_id)
         packet, _names = self._packet(detail)
         if not self._client.available:
-            sample = await self._sample_for(incident_id)
+            sample = await self._sample_for(incident_id, packet.serialise())
             if sample is None:
                 raise BriefsOffError
             return await self._store_brief(
@@ -186,18 +186,22 @@ class BriefService:
             home=self._home,
         )
 
-    async def _sample_for(self, incident_id: UUID) -> InvestigationBrief | None:
-        return self._offline() if await self._incidents.is_from_datasets(incident_id) else None
+    async def _sample_for(
+        self, incident_id: UUID, packet: str | None = None
+    ) -> InvestigationBrief | None:
+        from_datasets = await self._incidents.is_from_datasets(incident_id)
+        return self._offline(packet) if from_datasets else None
 
-    def _offline(self) -> InvestigationBrief | None:
+    def _offline(self, packet: str | None = None) -> InvestigationBrief | None:
         """The committed answer a reviewer without a key sees. It goes through exactly the same
-        admission as a real one — schema, citations, safety — because a fixture that could not
-        be admitted would be a fixture that lies about what the feature does."""
+        admission as a real one — schema, citations, safety, the evidence of the case — because a
+        fixture that could not be admitted would be a fixture that lies about what the feature
+        does. It tells of one attack, so on any other case its figures come out marked."""
         path = self._samples / OFFLINE_BRIEF
         if not path.is_file():
             return None
         try:
-            return admit(json.loads(path.read_text(encoding="utf-8"))).brief
+            return admit(json.loads(path.read_text(encoding="utf-8")), packet=packet).brief
         except (ValueError, OSError) as error:
             logger.warning("offline_brief_unusable", extra={"reason": type(error).__name__})
             return None

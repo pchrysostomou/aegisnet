@@ -399,13 +399,11 @@ jobs:
       - name: Enable the pnpm version pinned in package.json
         run: corepack enable
 
-      # Every browser here reaches the API through the web container, so nearly all of the suite's
-      # sign-ins draw on one per-address budget (R-9). The per-account budget keeps its default.
-      # The suite also turns pages faster than a person does.
-      - name: Generate a throwaway .env, with room for the suite's sign-ins and pages
+      # The suite turns pages faster than a person does. Its sign-ins draw on one per-address budget,
+      # like everybody's who uses the dashboard (R-9), and stay within the default.
+      - name: Generate a throwaway .env, with room for the suite's pages
         run: |
           python3 infra/scripts/bootstrap_env.py
-          sed -i 's/^RATE_LIMIT_LOGIN_IP_PER_15MIN=.*/RATE_LIMIT_LOGIN_IP_PER_15MIN=50/' .env
           sed -i 's/^RATE_LIMIT_READ_PER_MIN=.*/RATE_LIMIT_READ_PER_MIN=600/' .env
 
       - name: Build and start every service

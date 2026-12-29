@@ -126,16 +126,14 @@ class Settings(BaseSettings):
     # account that never manages a successful login.
     login_failure_reset_hours: Annotated[int, Field(ge=1)] = 24
     cookie_secure: bool = True
-    # Per account. The per-address budget below is a *different* control with a different
-    # failure mode, and one number served both until Chunk 28: raising it because a dozen
-    # analysts share one NAT address would also have widened how many guesses an attacker gets
-    # against a single account. They are separate settings now, at the same default, so an
-    # operator can move one without moving the other (T-2.1).
-    rate_limit_login_per_15min: Annotated[int, Field(ge=1)] = 5
-    # Per client address. Proxy headers are not trusted, so behind a NAT or a reverse proxy this
-    # is one budget for everybody — see R-9. Raise it for such a deployment; the per-account
-    # limit above and the lengthening lockout are what bound guessing at one account.
-    rate_limit_login_ip_per_15min: Annotated[int, Field(ge=1)] = 5
+    # Per account, and every attempt counts, a right password too. The lock above is what bounds
+    # guessing at one account. This bounds the work that somebody can ask for, and it is wider than
+    # the lock on purpose: whoever was locked out gets in as soon as the lock is lifted.
+    rate_limit_login_per_15min: Annotated[int, Field(ge=1)] = 20
+    # Per client address, a different control with a failure mode of its own (T-2.1). Proxy headers
+    # are not trusted, so behind a NAT or a reverse proxy this is one budget for everybody, and the
+    # dashboard is such a place itself (R-9). It has room for a team that signs in together.
+    rate_limit_login_ip_per_15min: Annotated[int, Field(ge=1)] = 50
     rate_limit_ingest_per_min: Annotated[int, Field(ge=1)] = 30
     rate_limit_ingest_bytes_per_hour: Annotated[int, Field(ge=1024)] = 200 * 1024 * 1024
     rate_limit_read_per_min: Annotated[int, Field(ge=1)] = 120

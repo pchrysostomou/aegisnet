@@ -100,7 +100,7 @@ export async function listTimeline(
  * analyst; it is a normal answer, not a fault (ADR-024). */
 export async function changeStatus(
   id: string,
-  status: IncidentStatus,
+  move: { from: IncidentStatus; to: IncidentStatus },
   closing: { reason?: string; rememberServices?: boolean; revision?: number } = {},
 ): Promise<IncidentDetail> {
   const { data } = await apiRequest(`/api/v1/incidents/${encodeURIComponent(id)}/status`, {
@@ -108,7 +108,9 @@ export async function changeStatus(
     method: "POST",
     accessToken: await requireAccessToken(),
     body: {
-      status,
+      status: move.to,
+      // Whoever was faster is not overruled by a page that did not show it yet.
+      from_status: move.from,
       ...(closing.reason ? { closure_reason: closing.reason } : {}),
       ...(closing.rememberServices ? { remember_services: true } : {}),
       ...(closing.revision === undefined ? {} : { revision: closing.revision }),

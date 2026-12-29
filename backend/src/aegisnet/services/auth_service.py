@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Final, NoReturn
 
@@ -51,6 +51,8 @@ from aegisnet.domain.auth import (
     RefreshReuseError,
     SecondFactor,
     check_password_policy,
+    checked_address,
+    checked_name,
     derive_key,
     fingerprint,
     generate_token,
@@ -213,11 +215,12 @@ class AuthService:
     async def register_user(
         self, email: str, display_name: str, password: str, role: UserRole
     ) -> UserRecord:
-        normalised = email.strip().lower()
-        if "@" not in normalised or len(normalised) > 254:
-            raise ValueError("email must be an address")
         return await self._users.create(
-            normalised, display_name.strip(), self.hash_password(password), role, self._clock()
+            checked_address(email),
+            checked_name(display_name),
+            self.hash_password(password),
+            role,
+            self._clock(),
         )
 
     def hash_password(self, password: str) -> str:
@@ -228,39 +231,54 @@ class AuthService:
         self, email: str, password: str, *, ip: str | None, user_agent: str | None
     ) -> LoginOutcome | MfaChallenge:
         now = self._clock()
-        user = await self._check_password(email.strip().lower(), password, now)
-        if user.mfa_enabled:
-            return self._challenge(user, now)
-        await self._users.record_success(user.id, now)
-        return await self._issue(user, now, ip, user_agent)
-
-    async def _check_password(self, email: str, password: str, now: datetime) -> UserRecord:
-        user = await self._users.get_by_email(email)
+        user = await self._users.get_by_email(email.strip().lower())
+        # One hash for every answer, so that the time it takes does not say which one it is.
+        right = self._verify(self._nobody if user is None else user.password_hash, password)
         if user is None:
-            self._verify(self._nobody, password)
             raise LoginRejectedError(LoginFailure("unknown_user"))
         if not user.is_active:
-            self._verify(user.password_hash, password)
             raise LoginRejectedError(LoginFailure("inactive", user.id))
-        if user.locked_until is not None and user.locked_until > now:
-            self._verify(user.password_hash, password)
-            raise LoginRejectedError(LoginFailure("locked", user.id, locked=True))
-        if not self._verify(user.password_hash, password):
-            locked = await self._count_failure(user, now)
-            raise LoginRejectedError(LoginFailure("wrong_password", user.id, locked=locked))
-        return user
+        wrong = None if right else "wrong_password"
+        await self._admit(user, now, wrong, signs_in=not user.mfa_enabled)
+        if user.mfa_enabled:
+            return self._challenge(user, now)
+        return await self._issue(user, now, ip, user_agent)
 
-    async def _count_failure(self, user: UserRecord, now: datetime) -> bool:
-        """One more wrong password or code; true when it locked the account."""
+    async def _admit(
+        self, user: UserRecord, now: datetime, wrong: str | None, *, signs_in: bool
+    ) -> None:
+        """Let a step of the sign-in pass, or refuse it. ``wrong`` says what was wrong with the
+        answer, for the audit trail; ``signs_in`` that this is the last step."""
+        before, after = await self._settle(user, now, right=wrong is None, signs_in=signs_in)
+        if before.is_locked(now):
+            raise LoginRejectedError(LoginFailure("locked", user.id, locked=True))
+        if wrong is not None:
+            raise LoginRejectedError(LoginFailure(wrong, user.id, locked=after.is_locked(now)))
+
+    async def _settle(
+        self, user: UserRecord, now: datetime, *, right: bool, signs_in: bool
+    ) -> tuple[UserRecord, UserRecord]:
+        """Every password and every code ends here, the right ones too, and the lock is looked at
+        now and not when the account was read. Of guesses that arrive together, those after the
+        one that locks the account are refused, and nobody learns that one of them was right."""
+        return await self._users.settle(
+            user.id, now, lambda current: self._judge(current, now, right=right, signs_in=signs_in)
+        )
+
+    def _judge(self, user: UserRecord, now: datetime, *, right: bool, signs_in: bool) -> UserRecord:
+        """What one attempt makes of an account. A locked one stays as it is, whatever was typed."""
+        if user.is_locked(now) or (right and not signs_in):
+            return user
+        if right:
+            return replace(user, failed_login_count=0, locked_until=None, last_login_at=now)
         prior = self._prior_failures(user, now)
         failures = prior + 1
-        lock_until = (
-            now + self._lockout_for(failures) if failures >= self._policy.max_failures else None
-        )
-        await self._users.record_failure(
-            user.id, now, lock_until=lock_until, reset=prior == 0 and user.failed_login_count > 0
-        )
-        return lock_until is not None
+        # A forgiven lock goes: it anchored the count, and leaving it would forgive the count again
+        # on the next failure, so that the account could never escalate.
+        locked_until = user.locked_until if prior else None
+        if failures >= self._policy.max_failures:
+            locked_until = now + self._lockout_for(failures)
+        return replace(user, failed_login_count=failures, locked_until=locked_until)
 
     # ---------------------------------------------------------------- the second step
     def totp_secret(self, user_id: uuid.UUID, salt: bytes) -> bytes:
@@ -311,14 +329,12 @@ class AuthService:
             or await self._denylist.contains(password_step.token_id)
         ):
             raise ChallengeExpiredError("the password step no longer counts")
-        if user.locked_until is not None and user.locked_until > now:
+        if user.is_locked(now):
+            # Before the code is looked at, because looking at a right one uses it up.
             raise LoginRejectedError(LoginFailure("locked", user.id, locked=True))
         factor = await self.spend_code(user, code)
-        if factor is None:
-            locked = await self._count_failure(user, now)
-            raise LoginRejectedError(LoginFailure("wrong_code", user.id, locked=locked))
+        await self._admit(user, now, None if factor else "wrong_code", signs_in=True)
         await self._denylist.add(password_step.token_id, int(CHALLENGE_TTL.total_seconds()))
-        await self._users.record_success(user.id, now)
         return await self._issue(user, now, ip, user_agent, factor)
 
     async def spend_code(self, user: UserRecord, code: str) -> SecondFactor | None:
@@ -346,15 +362,20 @@ class AuthService:
         user = await self._users.get(user_id)
         if user is None or not user.is_active:
             raise NotAuthenticatedError(_INVALID_ACCESS_MESSAGE)
-        if user.locked_until is not None and user.locked_until > now:
-            raise AccountLockedError(int((user.locked_until - now).total_seconds()))
+        self._say_locked(user, now)
         proven = self._verify(user.password_hash, password) and (
             code is None or await self.spend_code(user, code) is not None
         )
+        before, _ = await self._settle(user, now, right=proven, signs_in=False)
+        self._say_locked(before, now)
         if not proven:
-            await self._count_failure(user, now)
             raise ReauthenticationError("the password or the code was not accepted")
         return user
+
+    @staticmethod
+    def _say_locked(user: UserRecord, now: datetime) -> None:
+        if user.locked_until is not None and user.is_locked(now):
+            raise AccountLockedError(int((user.locked_until - now).total_seconds()))
 
     def _lockout_for(self, failures: int) -> timedelta:
         """How long the account is locked after `failures` consecutive wrong passwords.

@@ -5,18 +5,19 @@ from __future__ import annotations
 
 from ipaddress import ip_address
 
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aegisnet.adapters.db.models import AuditLog
+from aegisnet.adapters.db.models import AuditLog, ServiceToken, User
 from aegisnet.domain.enums import AuditResult
 from aegisnet.domain.pagination import decode_int, encode_int
 from aegisnet.domain.ports import AuditEntry, AuditFilter, AuditRow, Page
 
 
-def _row(row: AuditLog) -> AuditRow:
+def _row(row: AuditLog, actor_name: str | None) -> AuditRow:
     return AuditRow(
         id=row.id,
+        actor_name=actor_name,
         entry=AuditEntry(
             occurred_at=row.occurred_at,
             action=row.action,
@@ -56,7 +57,13 @@ class SqlAuditStore:
             )
 
     async def list(self, query: AuditFilter) -> Page[AuditRow]:
-        statement = select(AuditLog)
+        # The log has no foreign keys, so that nothing can ever rewrite a row of it. An id whose
+        # account is not there any more has no name, and the row is shown all the same.
+        statement = (
+            select(AuditLog, func.coalesce(User.display_name, ServiceToken.name))
+            .outerjoin(User, User.id == AuditLog.actor_user_id)
+            .outerjoin(ServiceToken, ServiceToken.id == AuditLog.actor_token_id)
+        )
         if query.action is not None:
             statement = statement.where(AuditLog.action == query.action)
         if query.actor_user_id is not None:
@@ -71,8 +78,7 @@ class SqlAuditStore:
             statement = statement.where(AuditLog.id < decode_int(query.cursor))
         statement = statement.order_by(AuditLog.id.desc()).limit(query.limit + 1)
         async with self._sessions() as session:
-            rows = list((await session.execute(statement)).scalars())
-        has_more = len(rows) > query.limit
-        rows = rows[: query.limit]
-        next_cursor = encode_int(rows[-1].id) if has_more else None
-        return Page(items=tuple(_row(row) for row in rows), next_cursor=next_cursor)
+            rows = (await session.execute(statement)).all()
+        items = tuple(_row(row, name) for row, name in rows[: query.limit])
+        next_cursor = encode_int(items[-1].id) if len(rows) > query.limit else None
+        return Page(items=items, next_cursor=next_cursor)

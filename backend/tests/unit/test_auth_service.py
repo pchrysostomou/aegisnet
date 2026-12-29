@@ -139,10 +139,37 @@ async def test_register_normalises_the_address_and_enforces_the_policy(h: Harnes
     assert user.password_hash != PASSWORD and TEST_HASHER.verify(user.password_hash, PASSWORD)
     with pytest.raises(PasswordPolicyError):
         await h.auth.register_user("b@example.test", "B", "short", UserRole.viewer)
-    with pytest.raises(ValueError, match="address"):
-        await h.auth.register_user("not-an-address", "B", PASSWORD, UserRole.viewer)
     with pytest.raises(EmailTakenError):
         await h.register()
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "",
+        "ana",
+        "@example.test",
+        "ana@",
+        "ana@home_lab",
+        "ana@-lab.test",
+        "ana@lab.test.",
+        "ana@a@b",
+        "ana maria@example.test",
+        "ana@παράδειγμα.test",
+        f"{'a' * 250}@b.test",
+    ],
+)
+async def test_nobody_gets_an_address_that_the_sign_in_form_refuses(h: Harness, email: str) -> None:
+    """A browser checks the field before it sends anything, so the account would be of no use."""
+    with pytest.raises(ValueError, match="a browser would accept"):
+        await h.auth.register_user(email, "Ana", PASSWORD, UserRole.viewer)
+
+
+@pytest.mark.parametrize(
+    "email", ["ana@localhost", "ana.m+soc@lab-1.example.test", "o'neil@b.test"]
+)
+async def test_what_a_browser_accepts_is_accepted_here(h: Harness, email: str) -> None:
+    assert (await h.auth.register_user(email, "A", PASSWORD, UserRole.viewer)).email == email
 
 
 async def test_login_issues_a_bearer_and_a_refresh_token_and_stamps_the_user(h: Harness) -> None:
@@ -212,6 +239,29 @@ async def test_the_account_locks_after_max_failures_and_releases_after_the_windo
     assert (await h.login()).user.id == user.id
     released = await h.user(user.id)
     assert released.failed_login_count == 0 and released.locked_until is None
+
+
+async def test_of_passwords_that_arrive_together_the_lock_stops_the_rest(h: Harness) -> None:
+    """Checking a password takes long enough for twenty sign-ins to have read the account before
+    the first is counted. Each of them was judged on what it had read, so all twenty were, and the
+    right one among them was let in (T-2.1)."""
+    user = await h.register()
+    guesses = [f"guess number {number:02}" for number in range(19)]
+    refused = await asyncio.gather(*(h.rejected(password=typed) for typed in (*guesses, PASSWORD)))
+    judged = [failure.reason for failure in refused]
+    assert judged == ["wrong_password"] * POLICY.max_failures + ["locked"] * 17
+    assert [failure.locked for failure in refused] == [False] * 2 + [True] * 18
+    locked = await h.user(user.id)
+    assert locked.failed_login_count == POLICY.max_failures and locked.last_login_at is None
+    assert locked.locked_until == h.clock.now + POLICY.lockout
+
+
+async def test_right_passwords_that_arrive_together_all_sign_in(h: Harness) -> None:
+    user = await h.register()
+    await h.rejected(password="wrong password here")
+    sessions = await asyncio.gather(*(h.login() for _ in range(20)))
+    assert len({session.session_id for session in sessions}) == 20
+    assert (await h.user(user.id)).failed_login_count == 0
 
 
 async def test_deactivated_users_cannot_log_in(h: Harness) -> None:

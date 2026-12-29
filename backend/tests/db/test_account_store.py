@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -105,8 +106,9 @@ async def test_a_code_presented_many_times_at_once_is_accepted_once(
 async def test_a_reset_code_is_redeemed_once_and_sets_the_password_with_it(
     users: SqlUserStore, ana: UserRecord
 ) -> None:
-    await users.record_failure(ana.id, T0, lock_until=T0 + timedelta(hours=1))
     later, code = T0 + timedelta(hours=1), CODES[0]
+    locked = replace(ana, failed_login_count=5, locked_until=later)
+    assert await users.settle(ana.id, T0, lambda _: locked) == (ana, locked)
     assert await users.issue_reset("Ana@Example.test", code, T0, later) is not None
     assert await users.open_reset(code, T0) == ana.id
     assert await users.open_reset(code, later) is None, "too old"
@@ -177,10 +179,10 @@ async def test_closing_an_account_ends_what_it_had_open_and_says_so(
             return [row.detail for row in await session.execute(query)]
 
     later = T0 + timedelta(hours=1)
-    assert await users.change("nobody@example.test", T0, role=None, active=False) is None
+    assert await users.change("nobody@example.test", T0, active=False) is None
     await users.issue_reset(ana.email, CODES[0], T0, later)
 
-    closed = await users.change(ana.email, T0, role=None, active=False)
+    closed = await users.change(ana.email, T0, active=False)
     assert closed is not None and not closed.is_active and closed.role is ana.role
     assert closed.session_epoch == ana.session_epoch + 1
     assert await users.issue_reset(ana.email, CODES[1], T0, later) is None
@@ -190,10 +192,15 @@ async def test_closing_an_account_ends_what_it_had_open_and_says_so(
     assert back.session_epoch == closed.session_epoch, "nothing was open that could be ended"
     assert await users.open_reset(CODES[0], T0) is None, "the code did not come back with it"
 
+    called = await users.change(ana.email, T0, name="Ana Papa")
+    assert called is not None and called.display_name == "Ana Papa"
+    assert called.role is UserRole.viewer and called.session_epoch == back.session_epoch
+
     role = ana.role.value
     assert await trail() == [
         {"via": "cli", "role": role, "is_active": False},
         {"via": "cli", "role": "viewer", "is_active": True},
+        {"via": "cli", "role": "viewer", "is_active": True, "renamed": True},
     ]
 
 

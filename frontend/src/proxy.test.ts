@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { proxy } from "./proxy";
+import { config, proxy } from "./proxy";
 
 const QUEUE = "http://localhost:3000/incidents";
 
@@ -151,6 +151,45 @@ describe("a form that is sent when the session is over", () => {
   });
 });
 
+describe("the policy on what a page may run (T-4.4)", () => {
+  const POLICY = "content-security-policy";
+  const signedIn = () => request({ aegisnet_access: "a", aegisnet_session: "s" });
+
+  it("comes with every answer, and is another one each time", async () => {
+    api(503);
+    const answers = [
+      await proxy(signedIn()),
+      await proxy(request({}, "http://localhost:3000/login")),
+      await proxy(request({})),
+      await proxy(idle()),
+    ];
+    expect(answers.map(({ status }) => status)).toEqual([200, 200, 307, 503]);
+    const nonces = answers.map(
+      (each) => /'nonce-([\w-]{36})'/.exec(each.headers.get(POLICY) ?? "")?.[1],
+    );
+    expect(new Set(nonces).size).toBe(answers.length);
+    expect(nonces).not.toContain(undefined);
+    expect(await answers[3]?.text()).toContain(`<style nonce="${nonces[3] ?? ""}">`);
+  });
+
+  it("allows no script that somebody wrote into a page, and no other machine", async () => {
+    const policy = (await proxy(signedIn())).headers.get(POLICY) ?? "";
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).not.toMatch(/unsafe-|data:|blob:|https?:|\*/);
+  });
+
+  it("reaches the page, which is what puts the word on its scripts", async () => {
+    api();
+    for (const asked of [signedIn(), idle(), request({}, "http://localhost:3000/login")]) {
+      // A browser may send the header as well, and that one counts for nothing.
+      asked.headers.set(POLICY, "script-src 'nonce-mine'");
+      const { headers } = await proxy(asked);
+      expect(headers.get(`x-middleware-request-${POLICY}`)).toBe(headers.get(POLICY));
+      expect(headers.get(POLICY)).not.toContain("mine");
+    }
+  });
+});
+
 describe("everything else", () => {
   it("does not ask the API about a session that has not run out", async () => {
     const answer = api();
@@ -168,5 +207,12 @@ describe("everything else", () => {
       expect(open.headers.get("location"), path).toBeNull();
     }
     expect(answer).not.toHaveBeenCalled();
+  });
+
+  it("passes by here, but for what the sign-in page is drawn with", () => {
+    const passes = new RegExp(`^${config.matcher[0]}$`);
+    const pages = ["/", "/login", "/incidents", "/api/health", "/favicon.ico", "/icon.svgz", "/_next/statics"];
+    const files = ["/icon.svg", "/_next/static/chunks/a.js"];
+    expect([...pages, ...files].filter((path) => passes.test(path))).toEqual(pages);
   });
 });

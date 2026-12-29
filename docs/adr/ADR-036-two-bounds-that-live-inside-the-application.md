@@ -112,3 +112,34 @@ companion to `echo=False`: it keeps untrusted bound values out of the string for
 ## Operator recovery, 2026-11-29
 
 The operator CLI now clears an account lock and audits the action in the same transaction. The one-hour default still bounds the recovery time when an operator is unavailable.
+
+## The budgets are wider than the lock, 2026-12-29
+
+An independent reviewer locked an account with five wrong passwords, unlocked it, and was refused with the right one for up
+to a quarter of an hour. Both budgets were five, and five wrong passwords had spent them as well. A new password by
+`make reset-password` ended the same way: "Your password is changed. Sign in with the new one", and then "Too many
+attempts". And because the dashboard is one address, the sixth colleague of a morning was refused, with a right password.
+
+The account's budget is 20 now and the address's is 50. That gives nobody more guesses at an account: the lock counts to
+five as before, and an answer during a lock says nothing about the password that was tried. What the budgets bound is work
+and guessing across many accounts, and there one address may try 50 passwords in a quarter of an hour instead of five.
+Clearing the counters when a lock is lifted was the other way. It would have left the address's budget spent, and that was
+the one that stopped a whole team.
+
+An `.env` that exists keeps its numbers, so an installation that was made before has to change these two lines by hand.
+
+## Attempts that arrive together, 2026-12-29
+
+"The lock counts to five as before" was true of attempts that came one after another. An account was read, the password
+was checked, and then the attempt was counted. The check is slow on purpose, so many more could arrive in the meantime, and
+each of them saw the account as it was before the first. The review of the wider budgets sent twenty passwords in one
+moment. Nineteen were wrong, the last one was right, and it was let in. The budget of five had hidden this at the form.
+
+An attempt is settled now when its password has been checked, and on the account as it is at that time. The account's row
+is locked while that happens, so attempts are settled one after another. The right ones go through the same place. After
+the fifth wrong one the rest are refused, whatever was typed, and the answer does not say that one of them was right. The
+codes of the second step and the password on the account page are settled in the same way.
+
+Counting an attempt before its password is checked was the other way. Then right passwords that arrive together would lock
+their owner out, unless each of them is taken back afterwards, and every place that asks for a password would have to
+remember to do so.

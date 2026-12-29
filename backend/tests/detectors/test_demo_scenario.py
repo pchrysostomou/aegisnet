@@ -11,11 +11,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from aegisnet.adapters.files.registry import load_registry
+from aegisnet.domain.briefs.schema import admit
+from aegisnet.domain.detectors.model import DetectionResult
+from aegisnet.domain.redaction.packet import build_packet
 from aegisnet.services.scenario_service import (
     BEGIN,
     END,
@@ -26,6 +30,7 @@ from aegisnet.services.scenario_service import (
     run_scenario,
 )
 from tests.conftest import REPO_ROOT
+from tests.scenario import the_attack, the_other_scan
 
 pytestmark = pytest.mark.unit
 
@@ -126,6 +131,55 @@ def test_d005_had_a_real_baseline_rather_than_abstaining() -> None:
     # The spike has to clear the absolute floor, not just the asset's own history: a scenario
     # whose "large upload" only beat a tiny mean would be testing the arithmetic, not the rule.
     assert baseline.mean < 50 * 1024 * 1024
+
+
+def _packet(alerts: Sequence[DetectionResult]) -> str:
+    """What a model would be sent about these alerts, built as the brief service builds it."""
+    packet, _names = build_packet(
+        case_number="AEG-2026-0001",
+        severity=5,
+        status="new",
+        distinct_rule_count=len({alert.rule_id for alert in alerts}),
+        window_start=min(alert.first_seen for alert in alerts),
+        window_end=max(alert.last_seen for alert in alerts),
+        subject=alerts[0].entity.value,
+        alerts=[
+            {
+                "rule_id": alert.rule_id,
+                "severity": 3,
+                "confidence": alert.confidence,
+                "event_count": alert.event_count,
+                "first_seen": alert.first_seen,
+                "last_seen": alert.last_seen,
+                "entity_value": alert.entity.value,
+                "evidence": alert.evidence,
+            }
+            for alert in alerts
+        ],
+    )
+    return packet.serialise()
+
+
+def test_the_sample_brief_says_what_the_rules_found_in_the_scenario() -> None:
+    """It is stored on the demonstration's main case, below the alerts it retells. It said eighty
+    times the p95 where the alert said 69, and a jitter of 1.6 % where the alert said 2.2."""
+    attack = the_attack()
+    assert [alert.rule_id for alert in attack] == ["D-001", "D-002", "D-004", "D-005"]
+    path = REPO_ROOT / "samples" / "briefs" / "offline-brief.json"
+    sample = json.loads(path.read_text(encoding="utf-8"))
+
+    admitted = admit(sample, packet=_packet(attack))
+    assert admitted.doubted == admitted.left_out == ()
+    assert admitted.brief.has_unverified is False
+    # The admission also takes the ratio to the mean, which is another number.
+    volume, beacon = attack[3].evidence, attack[2].evidence
+    times = round(volume["bytes_out"] / volume["baseline_p95"])
+    assert f"about {times} times its own seven-day p95" in sample["summary"]
+    assert f"jitter near {beacon['jitter']:.1%}." in sample["claims"][2]["text"]
+
+    elsewhere = admit(sample, packet=_packet(the_other_scan())).brief
+    observed = [claim.verified for claim in elsewhere.claims if claim.kind == "observed"]
+    assert observed == [False] * 4, "another case does not bear it out, and the reader is told"
 
 
 def test_the_registry_entry_matches_the_committed_file() -> None:

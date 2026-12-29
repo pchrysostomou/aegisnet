@@ -43,7 +43,8 @@ page size ≤ 200. Filters: `status`, `open` (`true` hides closed cases), `sever
 
 **`GET /api/v1/incidents/{id}`** — `incidents.read` · the case, plus `alerts` (the linked
 alerts in full, oldest first, in the shape `GET /alerts` returns), `timeline` (the newest 200
-entries, in the order they happened), `timeline_truncated`, `allowed_transitions`, `revision`: a number that grows when
+entries, in the order they happened), `timeline_truncated`, `allowed_transitions` (in the order of the table above),
+`revision`: a number that grows when
 an alert joins the case or another signature matches, `brief_offer`: where
 [a brief](api-milestone-5.md) would come from if somebody asked now, or null, `names` and `signatures`: what the
 addresses of its alerts are called and what the signatures behind them recognise, as in
@@ -53,8 +54,11 @@ they are reported and `names` holds only the names in that network.
 `404 not_found` otherwise. A timeline entry is:
 ```json
 { "id": "…", "occurred_at": "…", "entry_type": "status_change", "summary": "Status changed from new to triaging",
-  "detail": { "from": "new", "to": "triaging" }, "alert_id": null, "actor_user_id": "…", "created_at": "…" }
+  "detail": { "from": "new", "to": "triaging" }, "alert_id": null, "actor_user_id": "…", "actor_name": "Maria P.",
+  "created_at": "…" }
 ```
+`actor_name` is what the account is called now, and null for what the system did by itself
+([ADR-053](adr/ADR-053-a-case-says-who-worked-on-it.md)).
 `entry_type` is one of `alert_fired`, `observation`, `status_change`, `note_added`,
 `brief_generated`, `report_exported`, `asset_linked`. An `observation` is a remark of the correlation: the case
 was opened beside one that was already closed, it became more severe because one of its alerts grew, or its services
@@ -68,6 +72,9 @@ oldest first, keyset-paginated. This is how a case longer than the detail's 200 
 (≤ 500 characters, and only on a closing status — otherwise `422`). Answers `200` with the same
 body as the detail route.
 
+- **`"from_status"`** is the status that the case had when you read it. When it has another one by now, the answer is
+  `409 status_changed_concurrently`, nothing is written, and the case has to be read again. Without it, the move starts
+  from whatever status the case has by then. The dashboard always sends it.
 - **`"revision"`** is the one that came with the case. With it a closure judges what you have read: when something has
   joined the case since, or one of its alerts has become more severe, the answer is `409 case_has_grown`, nothing is
   written, and the case has to be read again.
@@ -78,10 +85,10 @@ body as the detail route.
 Writes an `incident_timeline` entry of type `status_change` carrying `from`, `to` and, when
 closing, the reason; and an audit entry `incident.status_changed`. A move the workflow forbids —
 including a move to the status the case already holds — answers `409 conflict` and is audited as
-`incident.status_change_refused` with `result: denied`. A move whose starting status somebody
-else changed first answers `409` as well, audited with `reason: status_changed_concurrently`;
-nothing is written, and the analyst re-reads the case rather than overwriting a decision they
-never saw.
+`incident.status_change_refused` with `result: denied`. So is a move that starts from a status
+somebody else has changed, since the case was read or in the same moment, with the reason
+`status_changed_concurrently`: the analyst reads the case again rather than overwriting a decision
+they never saw.
 
 Closing stamps `closed_at` and stores the reason; reopening clears both. The reason survives in
 the timeline, which is where a case's history lives.
@@ -98,7 +105,7 @@ is never copied into the timeline, the audit log or a log line** — one place h
 words, and it is the one nothing rewrites (ADR-024).
 
 **`GET /api/v1/incidents/{id}/notes?limit=&cursor=`** — `incidents.read` · newest first,
-keyset-paginated, bodies in full.
+keyset-paginated, bodies in full, each with its `author_id` and `author_name`.
 
 ### Audit actions these routes write
 

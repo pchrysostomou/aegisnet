@@ -127,8 +127,14 @@ export function parseBlocks(source: string): Block[] {
   let fence: CodeBlock | null = null;
   let afterBlank = false;
 
-  for (const line of lines) {
-    if (blocks.length >= MAX_BLOCKS) break;
+  for (const [number, line] of lines.entries()) {
+    if (blocks.length >= MAX_BLOCKS) {
+      // The rest stands there in one block, as it was typed. Cut off without a word, a note would
+      // seem to end where it does not.
+      const rest = [...(fence?.lines ?? []), ...lines.slice(number)];
+      if (rest.some((left) => !BLANK.test(left))) blocks.push({ kind: "code", lines: rest });
+      return blocks;
+    }
 
     if (FENCE.test(line)) {
       fence = toggleFence(blocks, fence);

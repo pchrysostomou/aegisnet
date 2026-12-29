@@ -19,6 +19,7 @@ from aegisnet.domain.incidents import (
     MAX_CLOSURE_REASON_CHARS,
     MAX_NOTE_CHARS,
     NoteBodyError,
+    allowed_from,
 )
 from aegisnet.domain.ports import DETAIL_TIMELINE_LIMIT, NewIncident, NewTimelineEntry
 from aegisnet.services.incident_service import (
@@ -132,6 +133,33 @@ async def test_a_second_analyst_working_from_a_stale_read_loses_the_race() -> No
         await slow.change_status(incident_id, IncidentStatus.contained_recommended)
     assert refusal.value.reason == "status_changed_concurrently"
     assert store.rows[incident_id].status is IncidentStatus.investigating
+
+
+@pytest.mark.parametrize(
+    ("chosen", "allowed_by_now"),
+    [(IncidentStatus.investigating, True), (IncidentStatus.triaging, False)],
+)
+async def test_an_old_page_does_not_undo_what_somebody_else_decided(
+    chosen: IncidentStatus, allowed_by_now: bool
+) -> None:
+    """One closes a case, and another one, whose page still shows a new case, begins to work on it.
+    For the table that is a reopening, which is why the table is not what decides here."""
+    service, store, incident_id = await service_with_case()
+    await service.change_status(
+        incident_id, IncidentStatus.closed_benign, closure_reason="the nightly backup"
+    )
+    assert (chosen in allowed_from(IncidentStatus.closed_benign)) is allowed_by_now
+
+    with pytest.raises(StatusRefusedError, match="moved since you opened it") as refusal:
+        await service.change_status(incident_id, chosen, seen=IncidentStatus.new)
+    assert refusal.value.reason == "status_changed_concurrently"
+    assert refusal.value.current is IncidentStatus.closed_benign
+    assert store.rows[incident_id].closure_reason == "the nightly backup"
+
+    # Whoever has seen that it is closed may open it again.
+    seen = IncidentStatus.closed_benign
+    moved = await service.change_status(incident_id, IncidentStatus.investigating, seen=seen)
+    assert moved.incident.status is IncidentStatus.investigating
 
 
 async def test_a_closure_judges_what_was_on_the_page_and_nothing_else() -> None:

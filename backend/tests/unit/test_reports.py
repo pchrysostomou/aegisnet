@@ -10,6 +10,7 @@ whatever zone the machine is in. Each of those has a test here.
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_network
 from uuid import UUID, uuid4
@@ -202,6 +203,22 @@ def test_the_order_the_rows_arrive_in_cannot_change_the_document() -> None:
         assert render_report(**shuffled) == expected  # type: ignore[arg-type]
 
 
+def test_the_document_says_who_wrote_and_who_decided() -> None:
+    moved = entry(40, "Status changed from new to triaging", TimelineEntryType.status_change)
+    document = render_report(
+        incident=incident(),
+        timeline=[
+            entry(0, "D-001 fired", TimelineEntryType.alert_fired),
+            replace(moved, actor_name="Ana"),
+        ],
+        notes=[replace(note("Asked the owner."), author_name="Maria P."), note("From before.", 55)],
+    )
+    assert "| D\\-001 fired | — |" in document
+    assert "| Status changed from new to triaging | Ana |" in document
+    headings = [line for line in document.splitlines() if line.startswith("### 2026")]
+    assert [line.partition("Z")[2] for line in headings] == [r" — Maria P\.", ""]
+
+
 def test_two_rows_sharing_an_instant_keep_a_fixed_order() -> None:
     """The tie-break is the row's own id, which is why every sort here ends in one."""
     same_minute = [
@@ -308,7 +325,7 @@ def test_the_offline_sample_is_never_presented_as_something_a_model_said() -> No
         incident=incident(), briefs=[brief(source=BriefSource.offline_fixture, model=None)]
     )
     assert "the offline sample committed to this repository, not a model" in document
-    assert "The same sample is shown for every case" in document
+    assert "No model wrote it. It tells of the demonstration's attack in four steps" in document
     assert "perplexity/sonar" not in document
     assert "Written by a language model" not in document
 
@@ -318,7 +335,7 @@ def test_a_brief_says_what_it_was_written_from() -> None:
     assert "Written by a language model from a redacted summary" in document
     assert "model `perplexity/sonar`" in document
     assert "It has spoken to nobody" in document
-    assert "The same sample" not in document
+    assert "No model wrote it" not in document
 
 
 def test_what_the_evidence_says_and_what_is_made_of_it_are_shown_apart() -> None:
@@ -405,6 +422,15 @@ def test_a_suggestion_that_would_end_the_work_is_answered_beside_it(action: str)
     assert reminder not in render_report(incident=incident(), briefs=[brief()])
     ending = brief(recommendations=[{"action": action, "detail": ""}])
     assert reminder in render_report(incident=incident(), briefs=[ending])
+
+
+def test_a_case_that_was_opened_again_keeps_why_it_was_closed() -> None:
+    closed = entry(40, "Status changed from new to closed_benign", TimelineEntryType.status_change)
+    closed = replace(closed, detail={"closure_reason": "the backup | of the office"})
+    opened = entry(90, "Status changed from closed_benign to new", TimelineEntryType.status_change)
+    document = render_report(incident=incident(), timeline=[closed, opened])
+    assert r"to closed\_benign\, because\: the backup \| of the office |" in document
+    assert r"| Status changed from closed\_benign to new |" in document
 
 
 def test_a_truncated_case_says_so_rather_than_trailing_off() -> None:

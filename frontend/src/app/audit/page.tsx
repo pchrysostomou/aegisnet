@@ -8,6 +8,7 @@ import { listAudit } from "@/lib/api/inventory";
 import { auditResults } from "@/lib/api/schemas";
 import { currentUserOrNull } from "@/lib/session";
 import { signInAgainIfEnded } from "@/lib/session-ended";
+import { visible } from "@/lib/visible";
 
 export const metadata: Metadata = { title: "Audit — AegisNet" };
 export const dynamic = "force-dynamic";
@@ -18,6 +19,18 @@ const one = (v: string | string[] | undefined) => (typeof v === "string" && v !=
 /** Action names are server-owned strings; only the ones this build knows are offered, so a
  * filter cannot be used to probe with arbitrary text. */
 const ACTION = /^[a-z][a-z0-9_.]{0,63}$/;
+
+/** `incident.status_changed` has one good place to break, and it is not inside a word. */
+function Action({ name }: Readonly<{ name: string }>) {
+  const area = name.indexOf(".") + 1;
+  return (
+    <>
+      {name.slice(0, area)}
+      <wbr />
+      {name.slice(area)}
+    </>
+  );
+}
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await currentUserOrNull();
@@ -88,7 +101,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <p className="empty">No audit row matches.</p>
       ) : (
         <div className="table-scroll" role="region" aria-label="Audit entries" tabIndex={0}>
-          <table>
+          <table className="stacks">
             <caption>
               {page.items.length} row{page.items.length === 1 ? "" : "s"}
               {page.next_cursor || cursor ? " on this page" : ""}, newest first
@@ -106,20 +119,30 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             <tbody>
               {page.items.map((row) => (
                 <tr key={row.id}>
-                  <td>
+                  <td data-label="When">
                     <Timestamp value={row.occurred_at} />
                   </td>
-                  <td className="mono">{row.action}</td>
-                  <td>
+                  <td className="mono action" data-label="Action">
+                    <Action name={row.action} />
+                  </td>
+                  <td data-label="Result">
                     <span className={`badge result-${row.result}`}>{row.result}</span>
                   </td>
-                  <td className="mono">
+                  <td className="mono wide" data-label="Target">
                     {row.target_type}
                     {row.target_id ? `:${row.target_id}` : ""}
                   </td>
-                  <td className="mono">{row.actor_user_id ?? row.actor_token_id ?? "—"}</td>
+                  {/* Two accounts may have one name, so the id is what counts and stays in sight. */}
+                  <td className="wide" data-label="Actor">
+                    {row.actor_name ? <strong>{visible(row.actor_name)}</strong> : null}
+                    <span className="actor-id mono">
+                      {row.actor_user_id ?? row.actor_token_id ?? "—"}
+                    </span>
+                  </td>
                   {/* Bounded and scrubbed by the audit writer before storage; rendered as text. */}
-                  <td className="detail mono">{JSON.stringify(row.detail)}</td>
+                  <td className="detail mono wide" data-label="Detail">
+                    {JSON.stringify(row.detail)}
+                  </td>
                 </tr>
               ))}
             </tbody>

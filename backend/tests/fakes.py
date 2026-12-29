@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import AsyncIterator, Collection, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -472,10 +472,22 @@ class FakeUserStore:
         return record
 
     async def get(self, user_id: UUID) -> UserRecord | None:
-        return self.rows.get(user_id)
+        return await self._read(self.rows.get(user_id))
+
+    @staticmethod
+    async def _read(row: UserRecord | None) -> UserRecord | None:
+        """The row as it was, handed over after everybody else has had a turn. A database does the
+        same, and whatever is decided on such a row is decided on something old."""
+        await asyncio.sleep(0)
+        return row
+
+    def name(self, user_id: UUID | None) -> str | None:
+        """What the other stores look up beside their own rows."""
+        row = None if user_id is None else self.rows.get(user_id)
+        return None if row is None else row.display_name
 
     async def get_by_email(self, email: str) -> UserRecord | None:
-        return next((r for r in self.rows.values() if r.email == email), None)
+        return await self._read(next((r for r in self.rows.values() if r.email == email), None))
 
     def _replace(self, user_id: UUID, **changes: object) -> None:
         current = self.rows[user_id]
@@ -483,18 +495,12 @@ class FakeUserStore:
         values.update(changes)
         self.rows[user_id] = UserRecord(**values)  # type: ignore[arg-type]
 
-    async def record_failure(
-        self, user_id: UUID, now: datetime, *, lock_until: datetime | None, reset: bool = False
-    ) -> None:
-        current = self.rows[user_id]
-        changes: dict[str, object] = {
-            "failed_login_count": 1 if reset else current.failed_login_count + 1
-        }
-        if lock_until is not None:
-            changes["locked_until"] = lock_until
-        elif reset:
-            changes["locked_until"] = None
-        self._replace(user_id, **changes)
+    async def settle(
+        self, user_id: UUID, now: datetime, judge: Callable[[UserRecord], UserRecord]
+    ) -> tuple[UserRecord, UserRecord]:
+        before = self.rows[user_id]
+        self.rows[user_id] = after = judge(before)
+        return before, after
 
     async def unlock(self, email: str, now: datetime) -> UserRecord | None:
         user = await self.get_by_email(email)
@@ -504,7 +510,13 @@ class FakeUserStore:
         return self.rows[user.id]
 
     async def change(
-        self, email: str, now: datetime, *, role: UserRole | None, active: bool | None
+        self,
+        email: str,
+        now: datetime,
+        *,
+        role: UserRole | None = None,
+        active: bool | None = None,
+        name: str | None = None,
     ) -> UserRecord | None:
         user = await self.get_by_email(email)
         if user is None:
@@ -513,14 +525,12 @@ class FakeUserStore:
             user.id,
             role=user.role if role is None else role,
             is_active=user.is_active if active is None else active,
+            display_name=user.display_name if name is None else name,
         )
         if active is False:
             self._end_sessions(user.id)
             self.resets = {code: row for code, row in self.resets.items() if row[0] != user.id}
         return self.rows[user.id]
-
-    async def record_success(self, user_id: UUID, now: datetime) -> None:
-        self._replace(user_id, failed_login_count=0, locked_until=None, last_login_at=now)
 
     async def list(self) -> tuple[UserRecord, ...]:
         return tuple(self.rows.values())
@@ -737,14 +747,25 @@ class FakeSensorStore:
 
 
 class FakeAuditStore:
-    def __init__(self) -> None:
+    def __init__(
+        self, users: FakeUserStore | None = None, tokens: FakeServiceTokenStore | None = None
+    ) -> None:
+        self._users = FakeUserStore() if users is None else users
+        self._tokens = FakeServiceTokenStore() if tokens is None else tokens
         self.entries: list[AuditEntry] = []
+
+    def _name(self, entry: AuditEntry) -> str | None:
+        token = self._tokens.rows.get(entry.actor_token_id) if entry.actor_token_id else None
+        return self._users.name(entry.actor_user_id) or (None if token is None else token.name)
 
     async def write(self, entry: AuditEntry) -> None:
         self.entries.append(entry)
 
     async def list(self, query: AuditFilter) -> Page[AuditRow]:
-        rows = [AuditRow(index + 1, entry) for index, entry in enumerate(self.entries)]
+        rows = [
+            AuditRow(index + 1, entry, self._name(entry))
+            for index, entry in enumerate(self.entries)
+        ]
         if query.action is not None:
             rows = [r for r in rows if r.entry.action == query.action]
         if query.result is not None:
@@ -896,8 +917,12 @@ class FakeIncidentStore:
     alert belongs to one case, and a case says the same thing about an alert once."""
 
     def __init__(
-        self, alert_store: FakeAlertStore | None = None, asset_store: FakeAssetStore | None = None
+        self,
+        alert_store: FakeAlertStore | None = None,
+        asset_store: FakeAssetStore | None = None,
+        users: FakeUserStore | None = None,
     ) -> None:
+        self._users = FakeUserStore() if users is None else users
         self.rows: dict[UUID, IncidentRecord] = {}
         self.alerts: dict[UUID, UUID] = {}
         """alert id -> incident id, which is the UNIQUE that makes a re-run a no-op."""
@@ -1124,6 +1149,7 @@ class FakeIncidentStore:
             author_id=author_id,
             body=body,
             created_at=now,
+            author_name=self._users.name(author_id),
         )
         self.notes.setdefault(incident_id, []).append(note)
         self._append_one(
@@ -1286,6 +1312,7 @@ class FakeIncidentStore:
                 alert_id=entry.alert_id,
                 actor_user_id=entry.actor_user_id,
                 created_at=now,
+                actor_name=self._users.name(entry.actor_user_id),
             )
         )
 
@@ -1590,7 +1617,7 @@ class FakeWiring:
         self.users = FakeUserStore()
         self.refresh_tokens = FakeRefreshTokenStore()
         self.service_tokens = FakeServiceTokenStore()
-        self.audit_store = FakeAuditStore()
+        self.audit_store = FakeAuditStore(self.users, self.service_tokens)
         self.ingest_store = FakeIngestStore()
         self.asset_store = FakeAssetStore()
         self.event_store = FakeEventStore()
@@ -1631,7 +1658,7 @@ class FakeWiring:
         self.baselines = BaselineService(
             self.asset_store, self.event_store, self.baseline_store, clock=self.clock
         )
-        self.incident_store = FakeIncidentStore(self.alert_store, self.asset_store)
+        self.incident_store = FakeIncidentStore(self.alert_store, self.asset_store, self.users)
         self.incidents = IncidentService(self.incident_store, clock=self.clock)
         self.known_services = KnownServices(self.alert_store.known, clock=self.clock)
         self.address_book = FakeAddressBook()

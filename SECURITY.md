@@ -39,8 +39,9 @@ AegisNet is finished and no longer maintained. This is its last release, and no 
   `LOGIN_LOCKOUT_MINUTES` (15), and **each further failure doubles the lock** up to
   `LOGIN_LOCKOUT_MAX_MINUTES` (60): 15, 30, 60, 60 … The counter goes back to zero on a successful
   login, and a lock that nobody has touched for `LOGIN_FAILURE_RESET_HOURS` (24) is forgotten.
+  Attempts on one account are settled one after another, so sending many at once buys no more of them.
   `make unlock-user EMAIL=…` clears the counter and the lock, and its audit entry is written in the
-  same transaction.
+  same transaction. The [rate limits](#rate-limits) are wider than the lock, so its owner gets in at once.
 - **Two-step sign-in** is each user's own choice, on the account page. With it on, a right password
   answers with the challenge and no session; `POST /auth/login/mfa` finishes with a code from the
   phone or a recovery code. A code is accepted and used up in one statement, so it works once even for
@@ -73,6 +74,9 @@ AegisNet is finished and no longer maintained. This is its last release, and no 
   in the page can read them, and the browser never learns the API's address. The browser drops them
   after twelve hours without use, long before the refresh token itself would run out
   ([ADR-026](docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md)).
+  Every page also says what it may run: the scripts that were sent with it, and nothing that somebody
+  got into a name, a note or a brief. It loads nothing from another machine and sends no form to one
+  ([ADR-054](docs/adr/ADR-054-a-page-runs-only-what-was-sent-with-it.md)).
 - **Service tokens** are the only credential ingest sensors hold. They carry the `ingest_service` role
   and can do nothing but ingest, report on their own sensor and read the version route. They are
   minted, renewed and revoked from the operator CLI (`make create-service-token`,
@@ -202,11 +206,11 @@ exceeded.
 
 | Limit | Default | Subject | If Redis is down |
 |---|---|---|---|
-| Login, per account | `RATE_LIMIT_LOGIN_PER_15MIN` (5) | account (hashed) | refuse (`429`) |
-| Login, per address | `RATE_LIMIT_LOGIN_IP_PER_15MIN` (5) | client address | refuse (`429`) |
+| Login, per account | `RATE_LIMIT_LOGIN_PER_15MIN` (20) | account (hashed) | refuse (`429`) |
+| Login, per address | `RATE_LIMIT_LOGIN_IP_PER_15MIN` (50) | client address | refuse (`429`) |
 | The second step | the same two numbers, counted apart from the password step | client address, and the account once its challenge has been checked | refuse (`429`) |
-| Reset codes | `RATE_LIMIT_LOGIN_IP_PER_15MIN` (5) | client address | refuse (`429`) |
-| Changing how one signs in | `RATE_LIMIT_LOGIN_PER_15MIN` (5), one budget for each of the four changes | user | refuse (`429`) |
+| Reset codes | `RATE_LIMIT_LOGIN_IP_PER_15MIN` (50) | client address | refuse (`429`) |
+| Changing how one signs in | `RATE_LIMIT_LOGIN_PER_15MIN` (20), one budget for each of the four changes | user | refuse (`429`) |
 | Uploads (`/ingest/eve`, `/ingest/zeek/*`) | `RATE_LIMIT_INGEST_PER_MIN` (30) | token or user | refuse (`429`) |
 | Bytes uploaded | `RATE_LIMIT_INGEST_BYTES_PER_HOUR` (200 MiB) | token or user | refuse (`429`) |
 | Reads | `RATE_LIMIT_READ_PER_MIN` (120) | user or token | allow, log an error |

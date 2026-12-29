@@ -1,8 +1,28 @@
 # Release checklist
 
+## Version 2.3.0
+
+Finished on 2026-12-29, and the last one. It has what two reviews of version 2.2.0 found and what a third one found in
+the corrections, and no change to a rule.
+
+| Check | Result |
+|---|---|
+| `make check` | Ruff, both import contracts, mypy and 3,023 hermetic tests passed. |
+| PostgreSQL 16 | `make test-db`: 193 database tests passed. |
+| Dashboard | TypeScript, ESLint, 339 unit tests and the production build passed. |
+| Browser suite | 37 Playwright checks passed, as an analyst and as a viewer. From this version on, each of them also fails when a page is refused something by its own content policy. |
+| Load | The seven tests passed, with the new budgets for signing in. |
+| An update from v2.2.0 | Six cases with 4,834 alerts, their notes, their timelines and their reports, read from the published version and then from this one over the same database. Nothing was missing or different but what the changelog names, and what had been done before the update has a name as well. |
+| Outages | The API was killed under an open case. What had been typed was still there, nobody was signed out, and the case was back as soon as the API was. The other services as version 2.2.0 below. |
+| Backup, the guide, the rehearsal | As version 2.2.0 below: nothing that they are about has changed. CI restores a backup on every change. |
+| Detector evaluation | As version 2.2.0 below: the rules are the same, line for line. |
+| Documents | Every changed statement read against the code, and every link and anchor followed. |
+
+The tag belongs on a commit of `main` whose checks are all green.
+
 ## Version 2.2.0
 
-Finished on 2026-12-29, and the last one.
+Released on 2026-12-29.
 
 | Check | Result |
 |---|---|

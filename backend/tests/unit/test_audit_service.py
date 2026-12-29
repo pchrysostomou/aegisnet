@@ -13,6 +13,7 @@ from aegisnet.domain.pagination import InvalidCursorError
 from aegisnet.domain.ports import AuditFilter
 from aegisnet.services.audit_service import (
     MAX_DETAIL_CHARS,
+    MAX_DETAIL_ITEMS,
     MAX_DETAIL_KEYS,
     AuditReadService,
     AuditService,
@@ -52,7 +53,7 @@ def test_values_are_scalars_cleaned_and_capped() -> None:
             "none": None,
             "long": "x" * (MAX_DETAIL_CHARS + 50),
             "ctrl": "a\x00b\x1bc",
-            "list": [f"item{i}\x07" for i in range(25)],
+            "list": [f"item{i}\x07" for i in range(MAX_DETAIL_ITEMS + 25)],
             "obj": ip_address("10.0.0.1"),
             "k\x00ey": 1,
             "deep": {"level1": {"level2": {"level3": "v"}}},
@@ -62,7 +63,10 @@ def test_values_are_scalars_cleaned_and_capped() -> None:
     assert detail["none"] is None
     assert len(detail["long"]) <= MAX_DETAIL_CHARS + 1
     assert "\x00" not in detail["ctrl"] and "\x1b" not in detail["ctrl"]
-    assert len(detail["list"]) == 20 and all("\x07" not in item for item in detail["list"])
+    assert all("\x07" not in item for item in detail["list"])
+    # Whoever reads it is told that something is missing, because nobody can add it later.
+    assert detail["list"][-2:] == [f"item{MAX_DETAIL_ITEMS - 1}", "and 25 more"]
+    assert len(detail["list"]) == MAX_DETAIL_ITEMS + 1
     assert detail["obj"] == "10.0.0.1"
     assert all("\x00" not in key for key in detail)
     assert isinstance(detail["deep"]["level1"], str)  # nesting is bounded to one level

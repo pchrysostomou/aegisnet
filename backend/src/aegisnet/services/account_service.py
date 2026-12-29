@@ -27,6 +27,7 @@ from aegisnet.domain.auth import (
     ReauthenticationError,
     ResetRefusedError,
     check_password_policy,
+    checked_name,
     generate_code,
     hash_code,
 )
@@ -111,12 +112,19 @@ class AccountService:
 
     # ---------------------------------------------------------------- the account itself
     async def change_user(
-        self, email: str, *, role: UserRole | None = None, active: bool | None = None
+        self,
+        email: str,
+        *,
+        role: UserRole | None = None,
+        active: bool | None = None,
+        name: str | None = None,
     ) -> UserRecord | None:
-        """Give somebody another role, or close or reopen their account. Either counts from the
-        next request: an access token names a role, and none is accepted for a closed account."""
+        """Give somebody another role or name, or close or reopen their account. All of it counts
+        from the next request: an access token names a role, none is accepted for a closed account,
+        and a name is looked up wherever it is shown."""
+        name = None if name is None else checked_name(name)
         return await self._users.change(
-            email.strip().lower(), self._clock(), role=role, active=active
+            email.strip().lower(), self._clock(), role=role, active=active, name=name
         )
 
     # ---------------------------------------------------------------- passwords

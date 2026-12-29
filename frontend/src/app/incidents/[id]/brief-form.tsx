@@ -24,8 +24,9 @@ const WORDS = {
     again: "Store the sample again",
     note:
       "Briefs are switched off here, and this case comes from a data set that AegisNet brings " +
-      "along. So that you can see what a brief looks like, the sample is stored on it. Nobody " +
-      "wrote it about this case, and nothing leaves this machine.",
+      "along. So that you can see what a brief looks like, a sample is stored on it. A person wrote " +
+      "it about the demonstration's attack in four steps. On any other case its figures come out " +
+      "marked, because that case does not bear them out. Nothing leaves this machine.",
     button: "Store the sample",
     buttonAgain: "Store it once more",
     pending: "Storing…",

@@ -316,20 +316,23 @@ test-security: ## Run the security-marked tests (compose policy, payload limits,
 # token is printed exactly once and stored only as a sha256 hash.
 ROLE ?= analyst
 TTL_DAYS ?= 90
-create-user: require-env ## Create a user (EMAIL=, ROLE=admin|analyst|viewer); password from stdin
+# What cases call somebody. Taken from the command line alone: WSL sets a NAME of its own.
+CALLED = $(if $(filter command,$(firstword $(origin NAME))),--display-name "$(NAME)")
+create-user: require-env ## Create a user (EMAIL=, ROLE=admin|analyst|viewer, NAME=); password from stdin
 	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
 	@if [ -t 0 ]; then \
 	    printf 'Password for $(EMAIL) (not echoed): '; stty -echo; read -r pw; stty echo; printf '\n'; \
 	    printf '%s\n' "$$pw"; \
 	else cat; fi | $(COMPOSE) run --rm -T api python -m aegisnet.cli create-user $(EMAIL) \
-	    --role $(ROLE) --password-stdin
+	    --role $(ROLE) $(CALLED) --password-stdin
 
 # ROLE has a default above, for a new account. Here it counts only when somebody gave one.
 .PHONY: change-user unlock-user
-change-user: require-env ## Another role, or close or reopen an account (EMAIL=, ROLE=, ACTIVE=yes|no)
+change-user: require-env ## Another role or name, or close or reopen an account (EMAIL=, ROLE=, NAME=, ACTIVE=yes|no)
 	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
 	$(COMPOSE) run --rm -T api python -m aegisnet.cli change-user "$(EMAIL)" \
-	    $(if $(filter-out file,$(origin ROLE)),--role $(ROLE)) $(if $(ACTIVE),--active $(ACTIVE))
+	    $(if $(filter-out file,$(origin ROLE)),--role $(ROLE)) $(CALLED) \
+	    $(if $(ACTIVE),--active $(ACTIVE))
 
 unlock-user: require-env ## Clear an account lock and record the operator action (EMAIL=)
 	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }

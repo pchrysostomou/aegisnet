@@ -173,3 +173,21 @@ change is the schema from the previous chunk having been right.
   requests to land inside one microsecond; it is written down here rather than discovered later.
 - Neutral: `IncidentDetail` gained two trailing defaulted fields, so `aegisnet incident REF`
   now prints the linked alerts and the truncation flag as well. Nothing else changed shape.
+
+## Added on 29 December 2026: the status that the page showed
+
+The first consequence above held for two requests in the same moment and for nothing longer. The server read the case again
+before each move, so a page that had been open for an hour moved the case from whatever status it had by then. Somebody
+closed a case with a reason, and a colleague whose page still said "new" chose "investigating". Closed cases may be
+opened again, so it was one, without a word to either of them.
+
+A move now carries the status that the page showed, as `from_status`, and it is refused with
+`409 status_changed_concurrently` when the case has another one. The page then shows the case as it is, and says that it
+has been moved since it was opened. The field is optional: a script that means "from whatever it is" leaves it out, as
+every script written before has.
+
+A choice counts for the case that was on the page when it was made. "Investigating" is the next step of an open case, and
+the same word opens a closed one. The first version of this change left the choice standing beside the new status, and one
+more click on "Move" opened the case again. So the status is chosen again when the case has moved or something has joined
+it, also when it was a note of one's own that brought the page up to date. A reason that was typed stays in its box until
+a closure has taken it along.

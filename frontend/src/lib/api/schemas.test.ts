@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { incidentDetail, incidentPage, isClosed, errorEnvelope } from "./schemas";
+import { incidentDetail, incidentPage, errorEnvelope } from "./schemas";
 
 const incident = {
   id: "5a4419f6-af88-4b2b-bdab-672f20331af7",
@@ -67,16 +67,6 @@ describe("the incident contract", () => {
     });
     expect(detail.allowed_transitions).toEqual(["triaging", "investigating"]);
     expect(detail.timeline_truncated).toBe(false);
-  });
-});
-
-describe("isClosed", () => {
-  it("agrees with the domain's three closed statuses", () => {
-    expect(isClosed("closed_true_positive")).toBe(true);
-    expect(isClosed("closed_false_positive")).toBe(true);
-    expect(isClosed("closed_benign")).toBe(true);
-    expect(isClosed("new")).toBe(false);
-    expect(isClosed("contained_recommended")).toBe(false);
   });
 });
 

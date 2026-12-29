@@ -293,7 +293,7 @@ def admit(
 
     ``packet`` is what the model was sent, ``sources`` is where it may send a reader, and
     ``found`` is every address that its search returned, with the title of the page. The sample
-    committed to this repository has none of them: nothing was sent, and we wrote its links.
+    committed to this repository has only the first: nothing was sent, and we wrote its links.
     """
     answer = InvestigationBrief.model_validate(document, context={"packet": packet})
     censor = Censor(packet)

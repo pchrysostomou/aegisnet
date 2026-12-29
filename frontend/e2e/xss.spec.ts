@@ -63,6 +63,44 @@ test("hostile note content renders as text and executes nothing", async ({ page 
   await expect(notes).toContainText("onerror=");
 });
 
+test("markup that gets into a page by mistake runs nothing, loads nothing and sends no form", async ({
+  page,
+  refused,
+}) => {
+  // No text becomes markup here, as the test above shows. This one puts it there itself, into the
+  // page on its way to the browser: the day somebody gets that wrong, the policy is what is left.
+  const hostile = [
+    "<script>window.__pwned = 1</script>",
+    '<script src="https://evil.test/x.js"></script>',
+    '<img src="/no-such-picture" onerror="window.__pwned = 2">',
+    '<img src="https://evil.test/track.gif">',
+    '<iframe src="https://evil.test/"></iframe>',
+    '<base href="https://evil.test/">',
+    '<a id="bait" href="javascript:void(window.__pwned = 3)">click</a>',
+    '<form action="https://evil.test/"><button id="lure">Sign in again</button></form>',
+  ].join("");
+  await page.route(/\/incidents$/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace("</body>", `${hostile}</body>`);
+    await route.fulfill({ response, body });
+  });
+  const reached: string[] = [];
+  page.on("requestfinished", (request) => reached.push(new URL(request.url()).host));
+
+  await page.goto("/incidents");
+  await page.locator("#bait").click();
+  expect(await page.evaluate(() => "__pwned" in window)).toBe(false);
+  // Last, and not with `click()`, which waits for the page that the form would have led to.
+  await page.locator("#lure").dispatchEvent("click");
+  await expect.poll(() => refused.join("\n")).toContain("form-action");
+
+  expect(new Set(reached)).toEqual(new Set([new URL(page.url()).host]));
+  for (const directive of ["script-src", "img-src", "base-uri", "default-src"]) {
+    expect(refused.join("\n"), directive).toContain(directive);
+  }
+  refused.length = 0;
+});
+
 /* Renamed to what it checks. It was called "hostile log content in a case title and entity
  * renders as text" and never opened a case, never read a title or an entity, and never asserted
  * that anything rendered *as text* — it only checked that the queue had not executed something.

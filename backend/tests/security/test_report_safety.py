@@ -278,12 +278,20 @@ def _poisoned_case() -> str:
         occurred_at=T0,
         entry_type=TimelineEntryType.observation,
         summary=poison,
-        detail={"anything": poison},
+        detail={"anything": poison, "closure_reason": poison},
         alert_id=None,
-        actor_user_id=None,
+        actor_user_id=uuid4(),
         created_at=T0,
+        actor_name=poison,
     )
-    note = NoteRecord(id=uuid4(), incident_id=CASE_ID, author_id=None, body=poison, created_at=T0)
+    note = NoteRecord(
+        id=uuid4(),
+        incident_id=CASE_ID,
+        author_id=uuid4(),
+        body=poison,
+        created_at=T0,
+        author_name=poison,
+    )
     brief = BriefRecord(
         id=uuid4(),
         incident_id=CASE_ID,

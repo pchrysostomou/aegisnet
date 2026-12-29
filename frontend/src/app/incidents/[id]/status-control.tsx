@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { STATUS_MEANS, STATUS_WORDS } from "@/components/badges";
 import type { CaseService, IncidentStatus } from "@/lib/api/schemas";
@@ -43,6 +43,12 @@ export function StatusControl({
       setChosen({ seen, to: "" });
     }
   }
+  // What was chosen while the scripts of the page were on their way stands in the list, and no
+  // event has told of it.
+  const list = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (list.current?.value) list.current.dispatchEvent(new Event("change", { bubbles: true }));
+  }, []);
   const target = chosen.seen === seen ? chosen.to : "";
   const closing = target !== "" && isClosed(target);
 
@@ -66,8 +72,11 @@ export function StatusControl({
       <div className="field">
         <label htmlFor="status">New status</label>
         <select
+          ref={list}
           id="status"
           name="status"
+          // A browser that comes back to the page would put an earlier choice in again.
+          autoComplete="off"
           value={target}
           onChange={(event) => {
             setChosen({ seen, to: event.target.value as IncidentStatus | "" });

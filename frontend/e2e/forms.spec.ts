@@ -132,6 +132,33 @@ test.describe("on a case", () => {
     await expect(page.locator(".case-head .badge.status").first()).toHaveText("investigating");
   });
 
+  test("a status chosen before the scripts are there counts, and one from an earlier visit does not", async ({
+    page,
+  }) => {
+    const form = page.getByRole("form", { name: "Move this case" });
+    const status = form.getByLabel("New status");
+    const move = form.getByRole("button", { name: "Move" });
+    await expect(status).toBeVisible();
+
+    let arrive = () => {};
+    const onTheirWay = new Promise<void>((resolve) => (arrive = resolve));
+    await page.route("**/_next/static/chunks/*.js", async (route) => {
+      await onTheirWay;
+      await route.continue();
+    });
+    await page.reload({ waitUntil: "commit" });
+    await status.selectOption({ index: 1 });
+    arrive();
+    await expect(move).toBeEnabled();
+    await expect(form.locator("#status-means")).toBeVisible();
+
+    // Whoever leaves the page and comes back sees the case as it is now, and chooses again.
+    await page.goto("/account");
+    await page.goBack();
+    await expect(status).toHaveValue("");
+    await expect(move).toBeDisabled();
+  });
+
   test("a page that is out of date does not open again what somebody has closed", async ({
     page,
     context,

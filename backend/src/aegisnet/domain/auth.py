@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 from dataclasses import dataclass
 from enum import StrEnum, unique
@@ -149,6 +150,7 @@ def principal_for_service_token(token_id: UUID, role: ServiceTokenRole) -> Princ
 PASSWORD_MIN_LENGTH: Final = 12
 PASSWORD_MAX_LENGTH: Final = 128
 NAME_MAX_LENGTH: Final = 64
+ADDRESS_MAX_LENGTH: Final = 254
 TOKEN_BYTES: Final = 32
 
 
@@ -164,6 +166,22 @@ def check_password_policy(password: str) -> None:
         raise PasswordPolicyError(f"password must be at most {PASSWORD_MAX_LENGTH} characters")
     if password.strip() != password:
         raise PasswordPolicyError("password must not start or end with whitespace")
+
+
+# What a browser takes for an address (WHATWG HTML, "valid e-mail address"), in lower case.
+_MAILBOX: Final = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+")
+_LABEL: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def checked_address(email: str) -> str:
+    """The address that an account signs in with, as it is stored. The sign-in form is a browser's,
+    and a browser sends nothing that it does not take for one: `me@home_lab` would never get in."""
+    address = email.strip().lower()
+    mailbox, _, domain = address.partition("@")
+    fits = len(address) <= ADDRESS_MAX_LENGTH and _MAILBOX.fullmatch(mailbox) is not None
+    if not fits or not all(_LABEL.fullmatch(label) for label in domain.split(".")):
+        raise ValueError(f"{email!r} is not an e-mail address that a browser would accept")
+    return address
 
 
 def checked_name(name: str) -> str:

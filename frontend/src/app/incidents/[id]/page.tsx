@@ -198,6 +198,12 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <section aria-labelledby="notes-heading">
         <h3 id="notes-heading">Notes</h3>
+        {notes.next_cursor ? (
+          <p className="notice">
+            This case has more notes than are shown; the most recent {notes.items.length} are here,
+            and the downloaded case has the older ones as well.
+          </p>
+        ) : null}
         {notes.items.length === 0 ? (
           <p className="empty">Nobody has written on this case yet.</p>
         ) : (

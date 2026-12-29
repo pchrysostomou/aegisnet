@@ -51,6 +51,7 @@ from aegisnet.domain.auth import (
     RefreshReuseError,
     SecondFactor,
     check_password_policy,
+    checked_address,
     checked_name,
     derive_key,
     fingerprint,
@@ -214,11 +215,8 @@ class AuthService:
     async def register_user(
         self, email: str, display_name: str, password: str, role: UserRole
     ) -> UserRecord:
-        normalised = email.strip().lower()
-        if "@" not in normalised or len(normalised) > 254:
-            raise ValueError("email must be an address")
         return await self._users.create(
-            normalised,
+            checked_address(email),
             checked_name(display_name),
             self.hash_password(password),
             role,

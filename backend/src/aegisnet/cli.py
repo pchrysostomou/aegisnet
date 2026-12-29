@@ -347,7 +347,7 @@ def build_parser() -> argparse.ArgumentParser:
     assets.add_argument("--environment", choices=[e.value for e in AssetEnvironment])
     assets.add_argument("--criticality-min", type=int, default=None)
     assets.add_argument("--tag", default=None)
-    assets.add_argument("-q", "--query", default=None, help="hostname substring")
+    assets.add_argument("-q", "--query", default=None, help="part of a hostname or of an owner")
     assets.add_argument("--all", action="store_true", help="include deactivated assets")
     assets.add_argument("--limit", type=int, default=DEFAULT_LIMIT)
     assets.add_argument("--cursor", default=None)
@@ -634,7 +634,13 @@ def load_seed_file(samples_dir: Path, name: str) -> list[AssetSpec]:
     if not name or not all(ch.isalnum() or ch in "-_" for ch in name):
         raise ValueError("seed name must match [A-Za-z0-9_-]+")
     path = contained_path(samples_dir, str(PurePosixPath(ASSETS_DIR) / f"{name}.yml"))
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        # The file is somebody's own, written by hand, and a tab in it is an ordinary mistake.
+        at = getattr(error, "problem_mark", None)
+        place = "" if at is None else f", line {at.line + 1}, column {at.column + 1}"
+        raise ValueError(f"{path.name}{place}: {getattr(error, 'problem', error)}") from error
     if not isinstance(raw, dict) or not isinstance(raw.get("assets"), list):
         raise ValueError("seed file must be a mapping with an 'assets' list")
     return [AssetSpec.model_validate(item) for item in raw["assets"]]

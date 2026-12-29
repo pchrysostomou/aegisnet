@@ -307,9 +307,12 @@ def _timeline(entries: Sequence[TimelineEntryRecord], *, complete: bool) -> list
 
     lines += ["| When | What | Summary | By |", "| --- | --- | --- | --- |"]
     for entry in entries:
+        # A case that was opened again has lost the reason of its closure everywhere but here.
+        reason = entry.detail.get("closure_reason")
+        said = f"{entry.summary}, because: {reason}" if reason else entry.summary
         lines.append(
             f"| {when(entry.occurred_at)} | {code_cell(entry.entry_type.value)} "
-            f"| {cell(entry.summary)} | {cell(entry.actor_name or '—')} |"
+            f"| {cell(said)} | {cell(entry.actor_name or '—')} |"
         )
     lines.append("")
     return lines

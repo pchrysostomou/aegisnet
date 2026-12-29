@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { SafeMarkdown, parseBlocks, parseInline } from "./safe-markdown";
+import { MAX_BLOCKS, SafeMarkdown, parseBlocks, parseInline } from "./safe-markdown";
 
 const render = (source: string) => renderToStaticMarkup(<SafeMarkdown source={source} />);
 
@@ -106,8 +106,18 @@ describe("the grammar it does support", () => {
   it("bounds what a single note can produce", () => {
     const blocks = parseBlocks(Array.from({ length: 500 }, (_, i) => `- item ${String(i)}`).join("\n"));
     expect(blocks).toHaveLength(1);
-    const many = parseBlocks(Array.from({ length: 500 }, (_, i) => `para ${String(i)}\n`).join("\n"));
-    expect(many.length).toBeLessThanOrEqual(200);
+    const typed = Array.from({ length: 500 }, (_, i) => `para ${String(i)}\n`).join("\n");
+    const many = parseBlocks(typed);
+    expect(many).toHaveLength(MAX_BLOCKS + 1);
+    // Bounded, and all of it is there: nobody is told of a note that a part of it is missing.
+    expect(render(typed)).toContain("para 499");
+    expect(parseBlocks(typed.split("\n").slice(0, 2 * MAX_BLOCKS).join("\n"))).toHaveLength(MAX_BLOCKS);
+  });
+
+  it("keeps a fence that begins where the blocks end", () => {
+    const before = Array.from({ length: MAX_BLOCKS - 1 }, (_, i) => `para ${String(i)}`).join("\n\n");
+    const typed = `${before}\n\nthe last one\n\n\`\`\`\nALERT 1\nALERT 2\n\`\`\``;
+    expect(render(typed)).toContain("ALERT 1\nALERT 2");
   });
 
   it("survives an empty note", () => {

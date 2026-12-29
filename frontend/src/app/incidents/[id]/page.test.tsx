@@ -62,9 +62,11 @@ const MOVED: TimelineEntry = {
   created_at: AT,
 };
 
-async function shown({ timeline = [], notes = [] }: { timeline?: TimelineEntry[]; notes?: Note[] }) {
+type Shown = { timeline?: TimelineEntry[]; notes?: Note[]; older?: string };
+
+async function shown({ timeline = [], notes = [], older }: Shown) {
   read.getIncident.mockResolvedValue({ ...CASE, timeline });
-  read.listNotes.mockResolvedValue({ items: notes, next_cursor: null });
+  read.listNotes.mockResolvedValue({ items: notes, next_cursor: older ?? null });
   return renderToStaticMarkup(await IncidentPage({ params: Promise.resolve({ id: ID }) }));
 }
 
@@ -105,7 +107,10 @@ it("puts the author above a note", async () => {
     body: "Called the owner.",
     created_at: AT,
   };
-  expect(await shown({ notes: [note] })).toMatch(/<strong>Maria P\. <\/strong>.*Called the owner\./);
+  const html = await shown({ notes: [note] });
+  expect(html).toMatch(/<strong>Maria P\. <\/strong>.*Called the owner\./);
+  expect(html).not.toContain("more notes than are shown");
+  expect(await shown({ notes: [note], older: "a-cursor" })).toContain("more notes than are shown");
   expect(await shown({ notes: [{ ...note, author_id: null, author_name: null }] })).toContain(
     "Called the owner.",
   );

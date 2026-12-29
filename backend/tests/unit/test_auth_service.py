@@ -139,10 +139,37 @@ async def test_register_normalises_the_address_and_enforces_the_policy(h: Harnes
     assert user.password_hash != PASSWORD and TEST_HASHER.verify(user.password_hash, PASSWORD)
     with pytest.raises(PasswordPolicyError):
         await h.auth.register_user("b@example.test", "B", "short", UserRole.viewer)
-    with pytest.raises(ValueError, match="address"):
-        await h.auth.register_user("not-an-address", "B", PASSWORD, UserRole.viewer)
     with pytest.raises(EmailTakenError):
         await h.register()
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "",
+        "ana",
+        "@example.test",
+        "ana@",
+        "ana@home_lab",
+        "ana@-lab.test",
+        "ana@lab.test.",
+        "ana@a@b",
+        "ana maria@example.test",
+        "ana@παράδειγμα.test",
+        f"{'a' * 250}@b.test",
+    ],
+)
+async def test_nobody_gets_an_address_that_the_sign_in_form_refuses(h: Harness, email: str) -> None:
+    """A browser checks the field before it sends anything, so the account would be of no use."""
+    with pytest.raises(ValueError, match="a browser would accept"):
+        await h.auth.register_user(email, "Ana", PASSWORD, UserRole.viewer)
+
+
+@pytest.mark.parametrize(
+    "email", ["ana@localhost", "ana.m+soc@lab-1.example.test", "o'neil@b.test"]
+)
+async def test_what_a_browser_accepts_is_accepted_here(h: Harness, email: str) -> None:
+    assert (await h.auth.register_user(email, "A", PASSWORD, UserRole.viewer)).email == email
 
 
 async def test_login_issues_a_bearer_and_a_refresh_token_and_stamps_the_user(h: Harness) -> None:

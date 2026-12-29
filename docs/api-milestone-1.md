@@ -294,7 +294,7 @@ at most 32 are allowed; `tags` are at most 20, each of 1–32 characters of `a-z
 `409 network_overlap`.
 
 **`GET /api/v1/assets`** — `viewer`+ · filters `environment`, `criticality_min`, `tag`, `q` (part of a
-hostname), `include_inactive`.
+hostname or of an owner), `include_inactive`.
 
 **`GET /api/v1/assets/{asset_id}`** — `viewer`+
 

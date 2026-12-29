@@ -13,7 +13,7 @@ from datetime import datetime
 from ipaddress import ip_network
 from uuid import UUID
 
-from sqlalchemy import Text, cast, column, delete, func, literal, select, tuple_
+from sqlalchemy import Text, cast, column, delete, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY, INET, distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -200,8 +200,12 @@ class SqlAssetStore:
         if query.tag is not None:
             statement = statement.where(Asset.tags.contains([query.tag]))
         if query.q:
+            part = f"%{_escape_like(query.q)}%"
             statement = statement.where(
-                Asset.hostname.ilike(f"%{_escape_like(query.q)}%", escape="\\")
+                or_(
+                    Asset.hostname.ilike(part, escape="\\"),
+                    Asset.owner.ilike(part, escape="\\"),
+                )
             )
         if query.cursor is not None:
             moment, last_id = decode_time_id(query.cursor)

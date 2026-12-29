@@ -424,6 +424,15 @@ def test_a_suggestion_that_would_end_the_work_is_answered_beside_it(action: str)
     assert reminder in render_report(incident=incident(), briefs=[ending])
 
 
+def test_a_case_that_was_opened_again_keeps_why_it_was_closed() -> None:
+    closed = entry(40, "Status changed from new to closed_benign", TimelineEntryType.status_change)
+    closed = replace(closed, detail={"closure_reason": "the backup | of the office"})
+    opened = entry(90, "Status changed from closed_benign to new", TimelineEntryType.status_change)
+    document = render_report(incident=incident(), timeline=[closed, opened])
+    assert r"to closed\_benign\, because\: the backup \| of the office |" in document
+    assert r"| Status changed from closed\_benign to new |" in document
+
+
 def test_a_truncated_case_says_so_rather_than_trailing_off() -> None:
     document = render_report(
         incident=incident(),

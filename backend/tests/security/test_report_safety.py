@@ -278,7 +278,7 @@ def _poisoned_case() -> str:
         occurred_at=T0,
         entry_type=TimelineEntryType.observation,
         summary=poison,
-        detail={"anything": poison},
+        detail={"anything": poison, "closure_reason": poison},
         alert_id=None,
         actor_user_id=uuid4(),
         created_at=T0,

@@ -1,9 +1,9 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
+import { unstable_isUnrecognizedActionError, unstable_rethrow } from "next/navigation";
 import { startTransition, useActionState, useEffect, useRef, type FormEvent } from "react";
 
-import { UNANSWERED, idle, type ActionState } from "./action-state";
+import { OUTDATED, UNANSWERED, idle, type ActionState } from "./action-state";
 
 type CaseAction = (previous: ActionState, form: FormData) => Promise<ActionState>;
 
@@ -21,7 +21,10 @@ export function useCaseForm(send: CaseAction) {
         return await send(previous, typed);
       } catch (error) {
         unstable_rethrow(error);
-        return { error: UNANSWERED, ok: false };
+        return {
+          error: unstable_isUnrecognizedActionError(error) ? OUTDATED : UNANSWERED,
+          ok: false,
+        };
       }
     },
     idle,

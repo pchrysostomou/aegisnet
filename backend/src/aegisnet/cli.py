@@ -281,8 +281,12 @@ def _plain(value: object) -> object:
     return str(value)
 
 
-def _emit(payload: object) -> None:
-    print(json.dumps(_plain(payload), sort_keys=True))  # noqa: T201 - CLI output
+def _emit(payload: object, stream: TextIO | None = None) -> None:
+    print(json.dumps(_plain(payload), sort_keys=True), file=stream)
+
+
+def _no_such_case(reference: object) -> dict[str, str]:
+    return {"error": f"no incident {reference}: `make incidents` lists the cases"}
 
 
 def _timestamp(text: str) -> datetime:
@@ -969,7 +973,7 @@ def cmd_incident(settings: Settings, reference: str) -> int:
 
     detail = _run(settings, lookup)
     if detail is None:
-        _emit({"error": f"no incident {reference}"})
+        _emit(_no_such_case(reference))
         return EXIT_FAILED
     _emit(detail)
     return EXIT_OK
@@ -1005,7 +1009,7 @@ def cmd_brief(settings: Settings, reference: str) -> int:
 
     record = _run(settings, action)
     if record is None:
-        _emit({"error": f"no incident {reference}"})
+        _emit(_no_such_case(reference))
         return EXIT_FAILED
     _emit(record)
     return EXIT_OK
@@ -1042,7 +1046,7 @@ def cmd_export(settings: Settings, reference: str, stream: TextIO | None = None)
 
     found = _run(settings, action)
     if found is None:
-        _emit({"error": f"no incident {reference}"})
+        _emit(_no_such_case(reference), sys.stderr)
         return EXIT_FAILED
     _case_number, document = found
     (stream or sys.stdout).write(document)
@@ -1302,8 +1306,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings = get_settings()
     configure_logging(level=settings.log_level, secrets=settings.secret_values())
     samples_dir = args.samples_dir or settings.samples_dir
+    # `make export REF=… > case.md` keeps whatever is printed, and an error is not the document.
+    errors = sys.stderr if args.command == "export" else sys.stdout
     try:
         return dispatch(settings, samples_dir, args)
+    except (BriefIncidentNotFoundError, ReportIncidentNotFoundError) as error:
+        # A uuid that is not a case reaches the store rather than the lookup by case number, so
+        # it comes back as one of these rather than as `None`.
+        _emit(_no_such_case(error), errors)
+        return EXIT_FAILED
     except (
         RegistryError,
         IngestLimitExceededError,
@@ -1314,18 +1325,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         EmailTakenError,
         ServiceTokenNameTakenError,
         AlertNotFoundError,
-        # A syntactically valid uuid that is not a case reaches the store rather than the
-        # case-number lookup, so it comes back as one of these rather than as `None`. Without
-        # them here the operator gets a traceback where every other command prints an envelope.
-        BriefIncidentNotFoundError,
         BriefsOffError,
-        ReportIncidentNotFoundError,
         db_engine.DatabaseUnreachableError,
     ) as error:
-        _emit({"error": str(error)})
+        _emit({"error": str(error)}, errors)
         return EXIT_FAILED
     except (RedisConnectionError, RedisTimeoutError) as error:
-        _emit({"error": f"Redis cannot be reached ({type(error).__name__})."})
+        _emit({"error": f"Redis cannot be reached ({type(error).__name__})."}, errors)
         return EXIT_FAILED
     except DBAPIError as error:
         if db_engine.not_migrated(error):
@@ -1334,13 +1340,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             said = "The disk of the database is full."
         else:
             raise
-        _emit({"error": said})
+        _emit({"error": said}, errors)
         return EXIT_FAILED
     except ValidationError as error:
-        _emit({"error": "invalid input", "details": error.errors(include_url=False)})
+        _emit({"error": "invalid input", "details": error.errors(include_url=False)}, errors)
         return EXIT_USAGE
     except ValueError as error:
-        _emit({"error": str(error)})
+        _emit({"error": str(error)}, errors)
         return EXIT_USAGE
 
 

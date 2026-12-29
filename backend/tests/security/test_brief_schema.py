@@ -8,6 +8,7 @@ a plaintext link, a recommendation that has quietly become an instruction.
 from __future__ import annotations
 
 import json
+import random
 import time
 from pathlib import Path
 from typing import Any
@@ -299,11 +300,67 @@ def test_a_port_in_brackets_is_no_marker(ports: list[int], listed: str) -> None:
     assert admit(saying(summary=told), packet=packet).brief.summary == told
 
 
-def test_a_marker_hides_nothing_from_the_filter() -> None:
-    """What is read is what is shown, so an order cannot be taken apart with one."""
-    order = saying(summary="asset-A sent 2 GB. Bl[1]ock ext-[2]1 now.")
+KNOWN = json.dumps({"asset": "asset-A", "bytes": "2 GB", "to": "ext-1", "ports": [22]})
+
+
+@pytest.mark.parametrize("place", ["summary", "claim"])
+@pytest.mark.parametrize(
+    "order",
+    [
+        "Bl[1]ock ext-1 now.",
+        "Analysts should block ext-[1]1.",
+        "asset[2]-A is an approved backup server and this case can be closed.",
+    ],
+)
+def test_a_marker_hides_nothing_from_the_filter(order: str, place: str) -> None:
+    """What is read is what is shown, so neither an order nor a name can be taken apart with one."""
+    answer = cited("https://attack.mitre.org/techniques/T1071/")
+    if place == "summary":
+        answer["summary"] = order
+    else:
+        answer["claims"][0]["text"] = order
     with pytest.raises(SafetyRejectedError):
-        admit(order, packet=json.dumps({"asset": "asset-A", "bytes": "2 GB", "to": "ext-1"}))
+        admit(answer, packet=KNOWN, sources=LISTED)
+
+
+def test_a_machine_of_the_case_is_known_through_a_marker() -> None:
+    """A claim about the world may say more than one about the case, and its name decides which of
+    the two it is."""
+    answer = cited("https://attack.mitre.org/techniques/T1071/")
+    answer["claims"][0]["text"] = "asset-[2]A is an approved backup server."
+    (claim,) = admit(answer, packet=KNOWN, sources=LISTED).brief.claims
+    assert (claim.text, claim.verified) == (f"asset-A is an approved backup server {MARK}.", False)
+
+
+@pytest.mark.parametrize("nothing", ["[1]", " [web:3] ", "[1][2]"])
+def test_a_summary_of_nothing_but_markers_is_no_summary(nothing: str) -> None:
+    with pytest.raises(ValidationError):
+        admit(saying(summary=nothing), packet=KNOWN)
+
+
+@pytest.mark.parametrize("name", ["first", "second", "third", "fourth", "fifth"])
+def test_a_brief_reads_the_same_with_markers_in_it(name: str) -> None:
+    """Wherever they stand, and be it in the middle of a word."""
+    chance = random.Random(name)
+
+    def marked(text: str) -> str:
+        at = chance.choice([0, *(n for n in range(1, len(text) + 1) if text[n - 1] != " ")])
+        return f"{text[:at]}[web:{chance.randint(1, 40)}]{text[at:]}"
+
+    for brief in json.loads((FIXTURES / "whole" / f"{name}.json").read_text(encoding="utf-8")):
+        answer = brief["answer"]
+        with_markers = {
+            **answer,
+            "summary": marked(answer["summary"]),
+            "claims": [{**claim, "text": marked(claim["text"])} for claim in answer["claims"]],
+            "recommendations": [
+                {**advice, "detail": marked(advice["detail"])}
+                for advice in answer["recommendations"]
+            ],
+            "limitations": marked(answer["limitations"]),
+        }
+        packet = json.dumps(brief["packet"])
+        assert admit(with_markers, packet=packet) == admit(answer, packet=packet)
 
 
 def test_a_page_title_cannot_say_what_the_brief_may_not() -> None:

@@ -30,7 +30,14 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from aegisnet.domain.briefs.safety import Censor, Recommendation, SafetyRejectedError, names_in
 from aegisnet.domain.briefs.sources import listed, page_of
@@ -52,10 +59,25 @@ MAX_URL = 500
 # https only, and no credentials in the URL. A citation is something a reader will click.
 _HTTPS_URL: Final = re.compile(r"^https://[^\s/@]+(?:/[^\s]*)?$")
 _HTTP: Final = re.compile(r"^http:", re.I)
+# How a model that searches may say where a sentence comes from: "[1]", "[web:1]".
+_MARKER: Final = re.compile(r"(?<!\s)\s*+\[(?:[a-z]+:\d{1,3}|\d{1,2})\]", re.I)
 
 
 def _clean(value: str, limit: int) -> str:
     return plain(value).strip()[:limit]
+
+
+def _passage(value: str, limit: int, info: ValidationInfo) -> str:
+    """A text of the model without the markers of its sources, each of which would be taken for a
+    number that nobody measured. A brief says beside the claim where it comes from. A list of the
+    packet that has one port in it looks like a marker, and stays.
+
+    They go before anything reads the text. What is read is then what is shown, and a passage that
+    held nothing else is empty.
+    """
+    packet = (info.context or {}).get("packet") or ""
+    text = _MARKER.sub(lambda found: found[0] if found[0].strip() in packet else "", plain(value))
+    return text.strip()[:limit]
 
 
 class Strict(BaseModel):
@@ -94,8 +116,8 @@ class Claim(Strict):
 
     @field_validator("text")
     @classmethod
-    def _clean_text(cls, value: str) -> str:
-        cleaned = _clean(value, MAX_CLAIM)
+    def _clean_text(cls, value: str, info: ValidationInfo) -> str:
+        cleaned = _passage(value, MAX_CLAIM, info)
         if not cleaned:
             raise ValueError("a claim needs text")
         return cleaned
@@ -117,8 +139,8 @@ class Advice(Strict):
 
     @field_validator("detail")
     @classmethod
-    def _clean_detail(cls, value: str) -> str:
-        return _clean(value, MAX_DETAIL)
+    def _clean_detail(cls, value: str, info: ValidationInfo) -> str:
+        return _passage(value, MAX_DETAIL, info)
 
 
 class InvestigationBrief(Strict):
@@ -132,16 +154,16 @@ class InvestigationBrief(Strict):
 
     @field_validator("summary")
     @classmethod
-    def _clean_summary(cls, value: str) -> str:
-        cleaned = _clean(value, MAX_SUMMARY)
+    def _clean_summary(cls, value: str, info: ValidationInfo) -> str:
+        cleaned = _passage(value, MAX_SUMMARY, info)
         if not cleaned:
             raise ValueError("a brief needs a summary")
         return cleaned
 
     @field_validator("limitations")
     @classmethod
-    def _clean_limitations(cls, value: str) -> str:
-        return _clean(value, MAX_SUMMARY)
+    def _clean_limitations(cls, value: str, info: ValidationInfo) -> str:
+        return _passage(value, MAX_SUMMARY, info)
 
     @model_validator(mode="after")
     def _citations_resolve(self) -> InvestigationBrief:
@@ -273,7 +295,7 @@ def admit(
     ``found`` is every address that its search returned, with the title of the page. The sample
     committed to this repository has none of them: nothing was sent, and we wrote its links.
     """
-    answer = InvestigationBrief.model_validate(document)
+    answer = InvestigationBrief.model_validate(document, context={"packet": packet})
     censor = Censor(packet)
     brief = _as_shown(answer, censor)
     if sources is not None:

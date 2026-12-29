@@ -55,10 +55,6 @@ _NAMED: Final = re.compile(
 )
 
 
-# How a model that searches may say where a sentence comes from: "[1]", "[web:1]".
-_MARKER: Final = re.compile(r"(?<!\s)\s*+\[(?:[a-z]+:\d{1,3}|\d{1,2})\]", re.I)
-
-
 def names_in(text: str) -> set[str]:
     return {name.casefold() for name in _NAMED.findall(text)}
 
@@ -77,7 +73,6 @@ class Censor:
     """Reads one brief, passage by passage, and remembers what it left out and what it marked."""
 
     def __init__(self, packet: str | None = None) -> None:
-        self._packet = packet or ""
         self._known = None if packet is None else names_in(packet)
         self._figures = None if packet is None else Figures(packet)
         self.left_out: list[str] = []
@@ -85,7 +80,6 @@ class Censor:
 
     def shown(self, text: str, *, where: str, voice: Voice, sourced: bool = False) -> str:
         """What a reader may see of this passage. Raises when no reader may see the brief."""
-        text = _MARKER.sub(self._unless_from_the_packet, text)
         if self._known is not None and not names_in(text) <= self._known:
             raise SafetyRejectedError("names_what_it_was_not_sent", where)
         reading = read(text, voice, self._figures, sourced=sourced)
@@ -96,12 +90,6 @@ class Censor:
         if sum(rule != NOT_ADVICE for rule in self.left_out) > MOST_LEFT_OUT:
             raise SafetyRejectedError("breaks_too_many_rules", where)
         return reading.shown
-
-    def _unless_from_the_packet(self, marker: re.Match[str]) -> str:
-        """Nothing in place of the marker of a source. A brief says that beside the claim, and in
-        the text it would be a number that nobody measured. A list of the packet that has one port
-        in it looks the same, and stays."""
-        return marker[0] if marker[0].strip() in self._packet else ""
 
 
 __all__ = [

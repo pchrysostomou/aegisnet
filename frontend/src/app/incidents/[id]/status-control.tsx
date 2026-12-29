@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { STATUS_WORDS } from "@/components/badges";
+import { STATUS_MEANS, STATUS_WORDS } from "@/components/badges";
 import { isClosed, type CaseService, type IncidentStatus } from "@/lib/api/schemas";
 
 import { moveStatus } from "./actions";
@@ -54,6 +54,7 @@ export function StatusControl({
           onChange={(event) => {
             setTarget(event.target.value as IncidentStatus | "");
           }}
+          aria-describedby={target === "" ? undefined : "status-means"}
           required
         >
           <option value="">Choose…</option>
@@ -80,6 +81,11 @@ export function StatusControl({
           />
         </div>
       ) : null}
+      {target === "" ? null : (
+        <p id="status-means" className="control-note status-means">
+          {STATUS_MEANS[target]}
+        </p>
+      )}
       {/* The key takes the tick out again when the list beside it has changed. */}
       {target === "closed_benign" ? (
         <RememberServices key={revision} services={services} />

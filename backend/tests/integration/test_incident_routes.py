@@ -104,14 +104,15 @@ def test_a_viewer_lists_and_opens_a_case(
     assert [a["rule_id"] for a in body["alerts"]] == ["D-001", "D-002"]
     assert [e["entry_type"] for e in body["timeline"]] == ["alert_fired", "alert_fired"]
     assert body["timeline_truncated"] is False
-    # The workflow crosses the wire, so a client never keeps its own copy of the table.
-    assert set(body["allowed_transitions"]) == {
+    # The workflow crosses the wire, so a client never keeps its own copy of the table, and in the
+    # order of the work: the first move of a new case is not to close it.
+    assert body["allowed_transitions"] == [
         "triaging",
         "investigating",
         "closed_true_positive",
         "closed_false_positive",
         "closed_benign",
-    }
+    ]
     assert {entry["actor_name"] for entry in body["timeline"]} == {None}, "a rule has no name"
 
 

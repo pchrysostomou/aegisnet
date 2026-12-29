@@ -911,7 +911,12 @@ class IncidentDetailOut(IncidentOut):
             timeline=[TimelineEntryOut.from_record(e) for e in detail.timeline],
             timeline_truncated=detail.timeline_truncated,
             revision=detail.revision,
-            allowed_transitions=sorted(allowed_from(detail.incident.status)),
+            # In the order of the workflow, which is the order they are declared in.
+            allowed_transitions=[
+                status
+                for status in IncidentStatus
+                if status in allowed_from(detail.incident.status)
+            ],
         )
 
 

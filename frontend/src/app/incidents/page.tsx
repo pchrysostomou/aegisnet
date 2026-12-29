@@ -81,7 +81,11 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
       />
 
       {page.items.length === 0 ? (
-        <p className="empty">No case matches these filters.</p>
+        <p className="empty">
+          {filters.status || filters.open || filters.severityMin || filters.cursor
+            ? "No case matches these filters."
+            : "No case yet. One opens by itself when a rule finds something in the logs."}
+        </p>
       ) : (
         <table className="queue-table stacks">
           <caption>

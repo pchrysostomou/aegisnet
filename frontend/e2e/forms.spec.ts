@@ -79,10 +79,13 @@ test.describe("on a case", () => {
     const why = form.getByLabel(/Why/);
     const move = form.getByRole("button", { name: "Move" });
 
+    await expect(form.locator("#status-means")).toHaveCount(0);
     await status.selectOption("closed_benign");
+    await expect(status).toHaveAccessibleDescription(/It happened, and it is allowed\./);
     await why.fill("the owner's own backup");
     // Somebody who looks at another status and comes back finds the reason as it was.
     await status.selectOption("triaging");
+    await expect(status).toHaveAccessibleDescription(/Somebody is finding out/);
     await expect(why).toHaveCount(0);
     await status.selectOption("closed_benign");
     await expect(why).toHaveValue("the owner's own backup");

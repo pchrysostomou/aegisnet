@@ -5,8 +5,12 @@ Generated, not taken: on a running stack, `make demo-scenario` and `make brief R
 ([how](../../frontend/README.md#commands)). The data is the committed multi-stage scenario (ADR-025), so
 what they show is something a reviewer can reproduce rather than a moment from somebody's laptop.
 
+The tour begins on a case that nobody has touched, so it needs a stack that has just been filled. It also
+needs `ffmpeg`, and is left out without it.
+
 | File | What it shows |
 |---|---|
+| [Tour](tour.gif) | One case from the queue to a decision, in forty seconds. The line below each scene and the ring around what is clicked next were added for the tour, and are not in the dashboard |
 | `incident-queue.png` | The queue: the three cases correlation opened from the scenario, with severity as a number and a word, and the filters |
 | [Phone queue](incident-queue-mobile.png) | The same cases reflowed at 390 CSS pixels |
 | [Sign in](login.png) | Public entry to the dashboard |

@@ -15,11 +15,12 @@ It is for whoever wants to follow a detection from the line in a log to the clos
 keep an eye on a small network of their own.
 
 <p align="center">
-  <a href="docs/screenshots/incident-queue.png"><img src="docs/screenshots/incident-queue.png" width="880" alt="The incident queue with three cases. One is critical, because four rules agree about one machine. The other two are port scans."></a>
+  <img src="docs/screenshots/tour.gif" width="880" alt="A tour of the dashboard. The queue holds three cases. The critical one is opened: four alerts about one machine, each told in one sentence, with the numbers and the connections behind it, and a sample brief. An analyst moves the case on and writes a note, and the timeline says who did what.">
 </p>
 
-<p align="center"><sub>The dashboard after <code>make demo-scenario</code>. Everything in it is synthetic.
-See also <a href="docs/screenshots/incident-case.png">the critical case, opened</a>, and
+<p align="center"><sub>The dashboard after <code>make demo-scenario</code>, in forty seconds. Everything in it is synthetic.
+As still pictures: <a href="docs/screenshots/incident-queue.png">the queue</a>,
+<a href="docs/screenshots/incident-case.png">the critical case</a> and
 <a href="docs/screenshots/incident-queue-mobile.png">the queue on a phone</a>.</sub></p>
 
 > **Finished.** [Version 2.3.0](CHANGELOG.md#230--2026-12-29) is the last one, and the project is no longer
@@ -52,10 +53,10 @@ See also <a href="docs/screenshots/incident-case.png">the critical case, opened<
    happened and who did it. It is as severe as its worst alert, and one step more when three different rules
    agree.
 
-4. **It shows why.** An alert says in one sentence what the machine did, what the addresses are called, and each
-   number beside the one that the rule asks for, with samples of the connections behind it. A case has a
-   workflow that the server enforces, notes, and a timeline that says who did what. Whoever closes a case can say
-   that a service was expected, which then opens no new one.
+4. **It shows why.** An alert says in one sentence what the machine did. Below that are what the rule measured
+   beside what it asks for, the names of the addresses, and samples of the connections. A case has a workflow
+   that the server enforces, notes, and a timeline that says who did what. Whoever closes a case can say that a
+   service was expected, which then opens no new one.
 
 5. **It writes the case down.** A case exports as a Markdown report, the same bytes for as long as the case and
    the records behind it stay the same. An analyst can also ask an AI model for a brief. That is off by default:

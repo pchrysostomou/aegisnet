@@ -26,8 +26,8 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
   [ADR-048](../docs/adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md)): the regular
   connections that somebody expected when they closed a case. They open no other, until an analyst takes them
   off the list.
-- **The evidence behind one alert** (`/alerts/[id]`): what happened in one sentence, every number that the
-  rule measured beside the one it asks for, what the addresses are called
+- **The evidence behind one alert** (`/alerts/[id]`): what happened in one sentence, what the rule measured
+  beside what it asks for, what the addresses are called
   ([ADR-049](../docs/adr/ADR-049-an-alert-says-what-the-addresses-are-called.md)), and the Suricata samples
   that the rule kept, each with up to five matching Zeek records ([sensor evidence](../docs/sensor-evidence.md)).
 - **`SafeMarkdown`** ([ADR-027](../docs/adr/ADR-027-markdown-is-parsed-into-elements-never-into-html.md)):

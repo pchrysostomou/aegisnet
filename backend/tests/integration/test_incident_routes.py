@@ -275,6 +275,33 @@ def test_an_illegal_transition_is_409_and_is_audited_as_denied(
     )
 
 
+async def test_a_move_from_an_old_page_is_409_and_leaves_the_closure_alone(
+    client: TestClient, wiring: FakeWiring, analyst_headers: dict[str, str], case: UUID
+) -> None:
+    await wiring.add_user("maria@example.test", UserRole.analyst)
+    marias, path = await wiring.login_headers("maria@example.test"), f"{INCIDENTS}/{case}"
+    closing = {"status": "closed_benign", "from_status": "new", "closure_reason": "a backup"}
+    assert client.post(f"{path}/status", json=closing, headers=marias).status_code == 200
+
+    late = {"status": "investigating", "from_status": "new"}
+    refused = client.post(f"{path}/status", json=late, headers=analyst_headers)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "status_changed_concurrently"
+    assert "look at it again" in refused.json()["error"]["message"]
+    [denied] = [
+        e for e in wiring.audit_store.entries if e.action == "incident.status_change_refused"
+    ]
+    assert denied.detail == {
+        "from": "closed_benign",
+        "to": "investigating",
+        "reason": "status_changed_concurrently",
+    }
+    now = client.get(path, headers=analyst_headers).json()
+    assert (now["status"], now["closure_reason"]) == ("closed_benign", "a backup")
+    late["from_status"] = now["status"]
+    assert client.post(f"{path}/status", json=late, headers=analyst_headers).status_code == 200
+
+
 async def test_a_closure_of_a_case_that_has_grown_is_409_and_is_audited_as_denied(
     client: TestClient, wiring: FakeWiring, analyst_headers: dict[str, str], case: UUID
 ) -> None:

@@ -14,19 +14,32 @@ import { useCaseForm } from "./use-case-form";
  * that will one day disagree with the server about what a case may do (ADR-024). */
 export function StatusControl({
   id,
+  status,
   revision,
   allowed,
   services,
 }: {
   id: string;
+  status: IncidentStatus;
   revision: number;
   allowed: readonly IncidentStatus[];
   services: readonly CaseService[];
 }) {
   const { state, pending, form } = useCaseForm(moveStatus);
-  const [target, setTarget] = useState<IncidentStatus | "">("");
+  const [chosen, setChosen] = useState<IncidentStatus | "">("");
   // Kept here, because its box comes and goes with the status that is chosen.
   const [reason, setReason] = useState("");
+  // Only a move that worked empties the form. When somebody else was faster, the page shows the
+  // case as it is now, and what was typed here stays with the sentence that says so.
+  const [answered, setAnswered] = useState(state);
+  if (state !== answered) {
+    setAnswered(state);
+    if (state.ok) {
+      setChosen("");
+      setReason("");
+    }
+  }
+  const target = chosen !== "" && allowed.includes(chosen) ? chosen : "";
   const closing = target !== "" && isClosed(target);
 
   if (allowed.length === 0) {
@@ -44,6 +57,7 @@ export function StatusControl({
         </p>
       ) : null}
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="from_status" value={status} />
       <input type="hidden" name="revision" value={revision} />
       <div className="field">
         <label htmlFor="status">New status</label>
@@ -52,15 +66,15 @@ export function StatusControl({
           name="status"
           value={target}
           onChange={(event) => {
-            setTarget(event.target.value as IncidentStatus | "");
+            setChosen(event.target.value as IncidentStatus | "");
           }}
           aria-describedby={target === "" ? undefined : "status-means"}
           required
         >
           <option value="">Choose…</option>
-          {allowed.map((status) => (
-            <option key={status} value={status}>
-              {STATUS_WORDS[status]}
+          {allowed.map((move) => (
+            <option key={move} value={move}>
+              {STATUS_WORDS[move]}
             </option>
           ))}
         </select>

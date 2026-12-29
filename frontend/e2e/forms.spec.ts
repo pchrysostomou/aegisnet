@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import { expect, test } from "./fixtures";
 
 /**
@@ -110,6 +112,47 @@ test.describe("on a case", () => {
     await status.selectOption("investigating");
     await move.click();
     await expect(page.locator(".case-head .badge.status").first()).toHaveText("investigating");
+  });
+
+  test("a page that is out of date does not open again what somebody has closed", async ({
+    page,
+    context,
+  }) => {
+    const parts = (where: Page) => {
+      const form = where.getByRole("form", { name: "Move this case" });
+      return {
+        form,
+        status: form.getByLabel("New status"),
+        move: form.getByRole("button", { name: "Move" }),
+        now: where.locator(".case-head .badge.status").first(),
+      };
+    };
+    const old = parts(page);
+    if ((await old.now.innerText()) === "investigating") {
+      await old.status.selectOption("contained_recommended");
+      await old.move.click();
+      await expect(old.now).toHaveText("containment recommended");
+    }
+
+    const second = await context.newPage();
+    await second.goto(page.url());
+    const other = parts(second);
+    await other.status.selectOption("closed_benign");
+    await other.form.getByLabel(/Why/).fill("somebody else knew better");
+    await other.move.click();
+    await expect(other.now).toHaveText("closed (benign)");
+
+    await old.status.selectOption("investigating");
+    await old.move.click();
+    await expect(old.form.getByRole("alert")).toContainText("moved since you opened it");
+    await expect(old.now).toHaveText("closed (benign)");
+    await expect(page.getByText("Closed because: somebody else knew better")).toBeVisible();
+
+    // Whoever has read that may still open it again, and the choice is where it was.
+    await expect(old.status).toHaveValue("investigating");
+    await old.move.click();
+    await expect(old.now).toHaveText("investigating");
+    await expect(old.form.getByRole("alert")).toHaveCount(0);
   });
 });
 

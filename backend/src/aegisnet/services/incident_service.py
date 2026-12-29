@@ -50,7 +50,9 @@ from aegisnet.logging import get_logger
 logger = get_logger(__name__)
 
 CASE_HAS_GROWN: Final = "case_has_grown"
-"""The one refusal that is over when the case has been read again."""
+CASE_HAS_MOVED: Final = "status_changed_concurrently"
+READ_AGAIN: Final = frozenset({CASE_HAS_GROWN, CASE_HAS_MOVED})
+"""The refusals that are over when the case has been read again."""
 
 
 class IncidentNotFoundError(LookupError):
@@ -131,6 +133,7 @@ class IncidentService:
         *,
         closure_reason: str | None = None,
         remember_services: bool = False,
+        seen: IncidentStatus | None = None,
         revision: int | None = None,
         actor_user_id: UUID | None = None,
     ) -> StatusChange:
@@ -139,11 +142,20 @@ class IncidentService:
         The refusal is a ``StatusRefusedError`` in all four cases: a move the table does not
         allow, a closure of a case that holds more than the ``revision`` that was looked at,
         services to remember in a case that is about none, and a move whose starting point
-        somebody else changed first. They are told apart by ``reason``, because "you cannot do
-        that" and "you are looking at a stale case" need different things from the analyst.
+        somebody else changed first, be it since the case was looked at (``seen``) or in this
+        very moment. They are told apart by ``reason``, because "you cannot do that" and "you are
+        looking at a stale case" need different things from the analyst.
         """
         detail = await self._detail(incident_id)
         current = detail.incident
+        if seen is not None and seen is not current.status:
+            raise StatusRefusedError(
+                current=current.status,
+                target=target,
+                reason=CASE_HAS_MOVED,
+                message="this case has been moved since you opened it: look at it again before "
+                "you move it",
+            )
         try:
             check_transition(current.status, target)
         except IllegalTransitionError as error:
@@ -200,8 +212,8 @@ class IncidentService:
             raise StatusRefusedError(
                 current=current.status,
                 target=target,
-                reason="status_changed_concurrently",
-                message="the case moved on before this change could be applied",
+                reason=CASE_HAS_MOVED,
+                message="the case changed at the same moment: look at it again before you move it",
             )
         logger.info(
             "incident_status_changed",
@@ -253,7 +265,7 @@ class IncidentService:
 
 
 __all__ = [
-    "CASE_HAS_GROWN",
+    "READ_AGAIN",
     "IncidentNotFoundError",
     "IncidentService",
     "StatusChange",

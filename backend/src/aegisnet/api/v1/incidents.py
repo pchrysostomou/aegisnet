@@ -151,6 +151,7 @@ async def change_status(
             body.status,
             closure_reason=body.closure_reason,
             remember_services=body.remember_services,
+            seen=body.from_status,
             revision=body.revision,
             actor_user_id=_actor(principal),
         )

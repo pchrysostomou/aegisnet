@@ -1039,6 +1039,8 @@ class BriefOut(BaseModel):
 
 class StatusChangeRequest(Inbound):
     status: IncidentStatus
+    from_status: IncidentStatus | None = None
+    """The status that was looked at. With it a move that somebody else overtook is refused."""
     closure_reason: str | None = Field(default=None, max_length=MAX_CLOSURE_REASON_CHARS)
     remember_services: bool = False
     """Open no case again for the regular connections that this one is about (ADR-048)."""

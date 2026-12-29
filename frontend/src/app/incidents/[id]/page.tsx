@@ -131,10 +131,9 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
       </nav>
 
       {mayWrite ? (
-        // The key starts the form afresh when the case has moved, with its new list of moves.
         <StatusControl
-          key={incident.status}
           id={incident.id}
+          status={incident.status}
           revision={incident.revision}
           allowed={incident.allowed_transitions}
           services={incident.services}

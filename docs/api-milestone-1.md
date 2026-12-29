@@ -67,10 +67,10 @@ be reached (ADR-042).
 
 | Endpoint group | Limit |
 |---|---|
-| `POST /auth/login` | 5 / 15 min per client address **and** per account. 5 consecutive failures lock the account for 15 minutes, and each further one doubles the lock up to 60; a lock that nobody touches for 24 h is forgotten (ADR-036) |
+| `POST /auth/login` | 50 / 15 min per client address and 20 per account, right passwords included. 5 consecutive failures lock the account for 15 minutes, and each further one doubles the lock up to 60; a lock that nobody touches for 24 h is forgotten (ADR-036) |
 | `POST /auth/login/mfa` | The same two limits, counted apart from the password step. The account's is only touched once the challenge has been checked |
-| `POST /account/mfa/*`, `POST /account/password` | 5 / 15 min per user, one budget for each route |
-| `POST /account/password/reset` | 5 / 15 min per client address |
+| `POST /account/mfa/*`, `POST /account/password` | 20 / 15 min per user, one budget for each route |
+| `POST /account/password/reset` | 50 / 15 min per client address |
 | `POST /ingest/eve`, `POST /ingest/zeek/*` | 30 requests/min and 200 MiB/hour, per token or user |
 | Read endpoints | 120 requests/min per user or token |
 | Everything else, `POST /ingest/import` among it | 60 requests/min per user; `POST /auth/refresh` per client address |

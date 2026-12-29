@@ -108,13 +108,12 @@ The third is an account nobody uses: the suite sets its password, with a fresh c
 `make create-service-token NAME=e2e-sensor`, the suite also sends a sensor's report to the API at
 `AEGISNET_API_URL` and looks for it above the queue; without one it skips that test.
 
-It signs in **once per role** and reuses the session: the API allows five logins per account
-per fifteen minutes and fails closed there, so a suite that signed in per test would be
-measuring the rate limiter. Two of the viewer's tests sign in again, one straight at the API to send a
-request the page would never offer, and one for a session it can use up. The account test signs in four
-times as its own user. Every sign-in through the page comes from the web container's one address, so set
-`RATE_LIMIT_LOGIN_IP_PER_15MIN=50` in `.env` on a stack you run this against, as CI does. The suite also turns
-pages faster than a person does: `RATE_LIMIT_READ_PER_MIN=600`.
+It signs in **once per role** and reuses the session: the API allows 20 sign-ins per account and 50 per
+address in fifteen minutes and fails closed there, and every sign-in through the page comes from the web
+container's one address, so a suite that signed in per test would be measuring the rate limiter. Two of the
+viewer's tests sign in again, one straight at the API to send a request the page would never offer, and one for
+a session it can use up. The account test signs in four times as its own user. The suite turns pages faster than
+a person does, so set `RATE_LIMIT_READ_PER_MIN=600` in `.env` on a stack you run this against, as CI does.
 
 `AEGISNET_API_URL` defaults to `http://localhost:8000`; Compose sets it to `http://api:8000`.
 It is a **server** variable on purpose — see ADR-026.

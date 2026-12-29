@@ -174,10 +174,7 @@ async def test_the_address_budget_and_the_account_budget_are_separate_numbers(
 ) -> None:
     """One setting fed both until Chunk 28, which meant a deployment behind a NAT could only
     buy itself room by also widening how many guesses an attacker gets at a single account
-    (T-2.1, R-9). They are independent now, and this proves it by moving one.
-
-    The shipped defaults are unchanged and equal; what changed is that they *can* differ.
-    """
+    (T-2.1, R-9). They are independent now, and this proves it by moving one."""
     settings = make_settings(
         cookie_secure=False,
         spool_dir=tmp_path / "spool",
@@ -201,8 +198,41 @@ async def test_the_address_budget_and_the_account_budget_are_separate_numbers(
         assert other.status_code == 401, "the account budget was charged to the address"
 
 
-def test_the_shipped_login_budgets_are_equal_so_nothing_loosened(tmp_path: Path) -> None:
-    """Splitting the setting must not have quietly widened anything. The defaults are the same
-    number they always were; only the ability to move them apart is new."""
+async def test_who_was_locked_out_gets_in_as_soon_as_the_lock_is_lifted(
+    client: TestClient, wiring: FakeWiring, ana: UserRecord
+) -> None:
+    """With the shipped numbers. The budget of an account used to be as small as the number of wrong
+    passwords that locks it, so it was spent as well by then: `unlock-user` said that the lock was
+    gone, `/reset` said that the password was changed, and signing in was still refused."""
+    for _ in range(wiring.settings.login_max_failures):
+        assert _login(client, password="not the password").status_code == 401
+    assert _login(client).status_code == 401, "five wrong passwords lock it"
+    assert await wiring.auth.unlock_user(EMAIL) is not None
+    assert _login(client).status_code == 200
+
+    for _ in range(wiring.settings.login_max_failures):
+        assert _login(client, password="not the password").status_code == 401
+    issued = await wiring.account.issue_reset(EMAIL)
+    assert issued is not None
+    body = {"code": issued.code, "new_password": "a different long password"}
+    assert client.post("/api/v1/account/password/reset", json=body).status_code == 204
+    assert _login(client, password=body["new_password"]).status_code == 200
+
+
+async def test_a_whole_team_signs_in_at_the_start_of_a_shift(
+    client: TestClient, wiring: FakeWiring
+) -> None:
+    """The dashboard signs everybody in from one address (R-9), and a right password counts too."""
+    people = [f"analyst-{number}@example.test" for number in range(30)]
+    for email in people:
+        await wiring.add_user(email, UserRole.analyst)
+    assert [_login(client, email).status_code for email in people] == [200] * len(people)
+
+
+def test_the_lock_and_not_the_budget_bounds_the_guesses_at_one_account(tmp_path: Path) -> None:
     shipped = make_settings(secret_key=TEST_SECRET_KEY, spool_dir=tmp_path / "spool")
-    assert shipped.rate_limit_login_ip_per_15min == shipped.rate_limit_login_per_15min == 5
+    assert shipped.login_max_failures == 5
+    # Room for the wrong passwords that lock it, for as many again after an operator has helped,
+    # and for the ones that somebody tries while it is locked.
+    assert shipped.rate_limit_login_per_15min >= 4 * shipped.login_max_failures
+    assert shipped.rate_limit_login_ip_per_15min > shipped.rate_limit_login_per_15min

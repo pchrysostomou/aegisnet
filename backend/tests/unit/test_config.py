@@ -141,6 +141,13 @@ def test_a_network_that_cannot_be_meant_is_refused_by_name(
     assert make_settings(**{setting: "198.0.0.0/8,2001::/16"})
 
 
+def test_a_model_of_perplexity_may_be_named_as_it_was_before() -> None:
+    """Every .env that was made before 2.2.0 says ``sonar``, which the API of today refuses."""
+    assert make_settings().perplexity_model == "perplexity/sonar"
+    assert make_settings(perplexity_model="sonar").perplexity_model == "perplexity/sonar"
+    assert make_settings(perplexity_model="other/model").perplexity_model == "other/model"
+
+
 def test_the_sites_a_brief_may_link_to_are_a_short_list_of_curated_ones() -> None:
     sites = make_settings().brief_sources
     assert "attack.mitre.org" in sites

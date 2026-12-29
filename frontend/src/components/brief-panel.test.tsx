@@ -13,7 +13,7 @@ const base: Brief = {
   source: "perplexity",
   packet_hash: "a".repeat(64),
   packet_truncated: false,
-  model: "sonar",
+  model: "perplexity/sonar",
   summary: "asset-A did four things. The order is what makes them odd.",
   summary_evidence: "asset-A did four things.",
   summary_reading: "The order is what makes them odd.",
@@ -158,6 +158,16 @@ describe("what the panel is obliged to say", () => {
       brief({ status: "failed", summary: null, failure_reason: "safety_rejected" }),
     ]);
     expect(html).toContain("said something a brief may not say");
+  });
+
+  it.each([
+    ["answer_incomplete", "The answer ended before it was whole."],
+    ["answer_failed", "The API began an answer and did not finish it."],
+    ["budget_unavailable", "so nothing was asked"],
+  ])("says in a sentence what %s means", (reason, sentence) => {
+    const html = render([brief({ status: "failed", summary: null, failure_reason: reason })]);
+    expect(html).toContain(sentence);
+    expect(html).not.toContain(reason);
   });
 
   it("counts the earlier versions it is not showing", () => {

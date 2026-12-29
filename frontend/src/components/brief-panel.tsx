@@ -51,10 +51,14 @@ const FAILURE_WORDS: Record<string, string> = {
   disabled: "Brief generation is turned off for this deployment.",
   unconfigured: "No API key is configured, so nothing could be asked.",
   budget_exhausted: "The daily budget for briefs is spent.",
+  budget_unavailable: "The daily budget could not be counted, so nothing was asked.",
   response_too_large: "The answer was too large to read safely.",
   malformed_json: "The API's answer was not readable.",
   malformed_brief: "The model did not answer in the required shape.",
   no_content: "The API answered with nothing in it.",
+  answer_incomplete:
+    "The answer ended before it was whole. PERPLEXITY_MAX_TOKENS says how long one may be.",
+  answer_failed: "The API began an answer and did not finish it.",
   schema_rejected: "The answer did not match the shape a brief must have.",
   safety_rejected: "The answer said something a brief may not say, so it was refused.",
 };

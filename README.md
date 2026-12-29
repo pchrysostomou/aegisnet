@@ -2,14 +2,14 @@
 
 [![ci](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml)
 [![security](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml)
-[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-28)
+[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-29)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-**A network threat-detection lab that runs on one machine.** AegisNet reads the logs of a Suricata or Zeek
-sensor, looks for six signs of trouble, groups what it finds into cases, and gives an analyst a dashboard to
-work them. Its rules are deterministic, and every alert can show the numbers it was raised on. Nothing in it
-scans, blocks or contacts the network it watches.
+**A network threat-detection lab that runs on one machine.** AegisNet reads the logs of a Suricata sensor, with
+Zeek's as further evidence, looks for six signs of trouble, groups what it finds into cases, and gives an
+analyst a dashboard to work them. Its rules are deterministic, and each alert shows the numbers it was raised
+on. Nothing in it scans, blocks or contacts the network it watches.
 
 <p align="center">
   <a href="docs/screenshots/incident-queue.png"><img src="docs/screenshots/incident-queue.png" width="880" alt="The incident queue with three cases. One is critical, because four rules agree about one machine. The other two are port scans."></a>
@@ -19,7 +19,7 @@ scans, blocks or contacts the network it watches.
 See also <a href="docs/screenshots/incident-case.png">the critical case, opened</a>, and
 <a href="docs/screenshots/incident-queue-mobile.png">the queue on a phone</a>.</sub></p>
 
-> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-28) is the last one, and the project is no longer
+> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-29) is the last one, and the project is no longer
 > maintained. Its dependencies are frozen, so a new advisory against a pinned version is expected and not a
 > regression.
 
@@ -188,7 +188,7 @@ flowchart LR
   sweep raises no second alert. An import that was cut off can simply run again.
 - **Least privilege is in the database's own grants.** The services' role cannot change the schema, an audit
   entry or a stored brief. Another role can delete what is too old and can write nothing.
-- **Decisions are written down.** [Forty-three records](docs/adr/README.md) say what was decided and why, and
+- **Decisions are written down.** [Forty-four records](docs/adr/README.md) say what was decided and why, and
   several say what turned out to be wrong.
 
 It is Python 3.12 with FastAPI, SQLAlchemy and Dramatiq, PostgreSQL 16, Redis 7, and Next.js 16 with React 19
@@ -205,14 +205,14 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | 49 cases written for the rules, 26 of which have to stay quiet | All judged as they were labelled |
 | A made-up attack in four steps, with two unrelated scans around it | Three cases, as intended |
 | Real Suricata output from the project's own lab | Four rules fire on it. D-005 needs a day of history first, and no malware runs there for D-006 |
-| Recordings of 54 infected computers that no rule was designed with, read by the sensor of the guide | At least one rule names 34 of them, eight by nothing but a signature of that malware. The other 20 go unnoticed |
-| Recordings of 18 clean computers, likewise | Three are named by mistake |
-| Eight days of a house full of devices with nothing wrong | 11 to 15 alerts a day about services that the devices themselves call, and on one day six about a machine that opened 1,774 SSH sessions with two of them. Whoever ticks off each service once has 15 of the first kind to look at on the first day, and twelve in the seven days after it |
-| A rehearsal of a live network: for seven hours a sensor listened while recordings of that house and of an infected device were played back at their own pace, and other machines guessed passwords and scanned | The cases opened by themselves, for the infected device within four minutes of its first call and for the others within three. No record was lost while parts of the system were stopped |
-| Two computers with ransomware, played back on the wire of a sensor that was set up from nothing | Each was a case by itself within two minutes: one of its first call to its server, the other of its first attempt to spread |
+| Recordings of 54 infected computers that no rule was designed with, read by a sensor set up as in [the guide](docs/live-sensor.md) | The rules find 34 of them, eight of those only because a signature knows that malware. The other 20 go unnoticed |
+| Recordings of 18 clean computers, read in the same way | Three are accused by mistake |
+| Eight days of a house full of devices, with nothing wrong | 11 to 15 alerts a day about devices that contact an online service at steady intervals. Whoever marks each service as expected when it first turns up has 15 to look at on the first day, and twelve more over the next seven. One day had six others, about a machine of the university that made the recordings, which opened 1,774 SSH sessions with two of the devices, probably to look for weak spots |
+| A rehearsal of a live network. For seven hours a sensor listened to recordings of that house and of an infected device, played back at their own pace, while other machines guessed passwords and scanned | The cases opened by themselves: within four minutes of the infected device's first call, and within three for the others. No record was lost, although parts of the system were stopped meanwhile |
+| Recordings of two computers with ransomware, played back to a sensor that had just been set up from nothing | A case opened for each of them within two minutes, counted from the malware's first call to its server for one and from its first attempt to spread for the other |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
-More than 2,800 tests need nothing but Python, 189 run against a real PostgreSQL, and a browser suite uses the
+More than 2,900 tests need nothing but Python, 189 run against a real PostgreSQL, and a browser suite uses the
 dashboard as an analyst would. On every change CI also starts the whole stack, uploads a port scan over HTTP and
 waits for the case that has to open by itself.
 
@@ -303,7 +303,7 @@ docs/        the documents below
   five rules, the lab, cases, the dashboard, briefs and the report.
 - **v2.1.0** and **v2.1.1** (2026-11-29): Zeek evidence, a measurement on recorded benign traffic, and a
   dashboard that works on a phone.
-- **v2.2.0** (2026-12-28): the rules judged on malware they had never seen and corrected, a sixth one for malware
+- **v2.2.0** (2026-12-29): the rules judged on malware they had never seen and corrected, a sixth one for malware
   that is already known, a guide for a network of your own, cases that open by themselves and say what happened,
   two-step sign-in, briefs that are read before anybody sees them, and every document checked against the code.
 

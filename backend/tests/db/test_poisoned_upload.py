@@ -98,7 +98,8 @@ async def test_nothing_an_upload_says_is_in_the_request_that_would_leave(
 
     def keep(request: httpx.Request) -> httpx.Response:
         sent.append(request)
-        answer = {"choices": [{"message": {"content": json.dumps(ANSWER)}}]}
+        said = {"type": "output_text", "text": json.dumps(ANSWER)}
+        answer = {"status": "completed", "output": [{"type": "message", "content": [said]}]}
         return httpx.Response(200, json=answer)
 
     briefs = BriefService(
@@ -119,8 +120,7 @@ async def test_nothing_an_upload_says_is_in_the_request_that_would_leave(
     packets = []
     for request in sent:
         body = json.loads(request.content)
-        _system, user = body["messages"]
-        opening, packet, closing = user["content"].split("\n")
+        opening, packet, closing = body["input"].split("\n")
         assert (opening, closing) == ("<evidence-packet>", "</evidence-packet>")
         packets.append(json.loads(packet))
         assert foreign(packets[-1]) == []

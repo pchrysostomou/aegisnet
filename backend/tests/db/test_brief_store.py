@@ -74,7 +74,7 @@ def complete(incident_id, **overrides) -> NewBrief:  # type: ignore[no-untyped-d
         "source": BriefSource.perplexity,
         "packet_hash": "a" * 64,
         "packet_truncated": False,
-        "model": "sonar",
+        "model": "perplexity/sonar",
         "summary": "asset-A did four things.",
         "limitations": "No process context.",
         "claims": [{"text": "c", "kind": "observed", "citations": [], "verified": True}],

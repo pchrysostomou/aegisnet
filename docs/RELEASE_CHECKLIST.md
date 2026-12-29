@@ -2,13 +2,13 @@
 
 ## Version 2.2.0
 
-Finished on 2026-12-28, and the last one.
+Finished on 2026-12-29, and the last one.
 
 | Check | Result |
 |---|---|
-| `make check` | Ruff, both import contracts, mypy and 2,886 hermetic tests passed. |
+| `make check` | Ruff, both import contracts, mypy and 2,981 hermetic tests passed. |
 | PostgreSQL 16 | `make test-db`: 189 database tests passed. |
-| Dashboard | TypeScript, ESLint, 319 unit tests and the production build passed. |
+| Dashboard | TypeScript, ESLint, 322 unit tests and the production build passed. |
 | Browser suite | 31 Playwright checks passed against the stack below, as an analyst and as a viewer. |
 | Load | `make load-test`: seven tests passed. |
 | A fresh clone | The five commands of the README's quickstart, with an empty build cache: the stack was up after 50 seconds and showed the three cases. Every command that the README names was then run once. |
@@ -16,7 +16,7 @@ Finished on 2026-12-28, and the last one.
 | Backup | Restored over the same database, into an empty stack with other passwords, and from the schema before this one. A file cut in the middle and a file that is no backup were refused with the database untouched. |
 | Outages | Each of the six services was stopped in turn. [What happened](../ARCHITECTURE.md#7-when-a-part-fails) |
 | Detector evaluation | All 49 labelled cases as labelled. Of the computers on recordings that no rule was designed with, the rules name 34 of 54 infected ones and 3 of 18 clean ones. [Methods and results](evaluation.md#the-rules-with-the-guides-sensor-and-its-signatures-2026-12-28) |
-| The guide | Every command of [`live-sensor.md`](live-sensor.md) run from top to bottom on an Ubuntu 24.04 that had nothing on it. Two recordings of ransomware, played to that sensor, were each a case within two minutes of the first thing that the malware did. [What happened](evaluation.md#ransomware-on-the-wire-2026-12-28) |
+| The guide | Every command of [`live-sensor.md`](live-sensor.md) run from top to bottom on an Ubuntu 24.04 that had nothing on it. Two recordings of ransomware, played to that sensor, were each a case within two minutes, counted from the malware's first call to its server for one and from its first attempt to spread for the other. [What happened](evaluation.md#ransomware-on-the-wire-2026-12-28) |
 | A sensor that listens | Seven hours of recorded traffic, played back at its own pace, with each part of the system stopped at least once. No record was lost. It is a rehearsal: nobody has run this version on a network of their own. [What happened](evaluation.md#a-rehearsal-of-a-live-network-2026-12-27) |
 | Documents | Every statement read against the code, and every link and anchor followed. |
 

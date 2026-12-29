@@ -26,14 +26,21 @@ allowed to be used rather than of the type itself.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from aegisnet.domain.briefs.safety import Censor, Recommendation, SafetyRejectedError, names_in
-from aegisnet.domain.briefs.sources import listed
+from aegisnet.domain.briefs.sources import listed, page_of
 from aegisnet.domain.briefs.wording import MARK, NAMED_OUTSIDE, Voice, read
 from aegisnet.domain.text import plain
 
@@ -42,14 +49,35 @@ MAX_CLAIM = 600
 MAX_DETAIL = 400
 MAX_CLAIMS = 20
 MAX_CITATIONS = 20
+MAX_CITATION_ID = 999
+"""The search numbers what it finds, and a model may keep that number."""
 MAX_RECOMMENDATIONS = 8
+
+MAX_TITLE = 200
+MAX_URL = 500
 
 # https only, and no credentials in the URL. A citation is something a reader will click.
 _HTTPS_URL: Final = re.compile(r"^https://[^\s/@]+(?:/[^\s]*)?$")
+_HTTP: Final = re.compile(r"^http:", re.I)
+# How a model that searches may say where a sentence comes from: "[1]", "[web:1]".
+_MARKER: Final = re.compile(r"(?<!\s)\s*+\[(?:[a-z]+:\d{1,3}|\d{1,2})\]", re.I)
 
 
 def _clean(value: str, limit: int) -> str:
     return plain(value).strip()[:limit]
+
+
+def _passage(value: str, limit: int, info: ValidationInfo) -> str:
+    """A text of the model without the markers of its sources, each of which would be taken for a
+    number that nobody measured. A brief says beside the claim where it comes from. A list of the
+    packet that has one port in it looks like a marker, and stays.
+
+    They go before anything reads the text. What is read is then what is shown, and a passage that
+    held nothing else is empty.
+    """
+    packet = (info.context or {}).get("packet") or ""
+    text = _MARKER.sub(lambda found: found[0] if found[0].strip() in packet else "", plain(value))
+    return text.strip()[:limit]
 
 
 class Strict(BaseModel):
@@ -60,9 +88,9 @@ class Strict(BaseModel):
 
 
 class Citation(Strict):
-    id: Annotated[int, Field(ge=1, le=MAX_CITATIONS)]
-    url: Annotated[str, Field(max_length=500)]
-    title: Annotated[str, Field(max_length=200)]
+    id: Annotated[int, Field(ge=1, le=MAX_CITATION_ID)]
+    url: Annotated[str, Field(max_length=MAX_URL)]
+    title: Annotated[str, Field(max_length=MAX_TITLE)]
 
     @field_validator("url")
     @classmethod
@@ -75,7 +103,7 @@ class Citation(Strict):
     @field_validator("title")
     @classmethod
     def _clean_title(cls, value: str) -> str:
-        return _clean(value, 200)
+        return _clean(value, MAX_TITLE)
 
 
 class Claim(Strict):
@@ -88,8 +116,8 @@ class Claim(Strict):
 
     @field_validator("text")
     @classmethod
-    def _clean_text(cls, value: str) -> str:
-        cleaned = _clean(value, MAX_CLAIM)
+    def _clean_text(cls, value: str, info: ValidationInfo) -> str:
+        cleaned = _passage(value, MAX_CLAIM, info)
         if not cleaned:
             raise ValueError("a claim needs text")
         return cleaned
@@ -111,8 +139,8 @@ class Advice(Strict):
 
     @field_validator("detail")
     @classmethod
-    def _clean_detail(cls, value: str) -> str:
-        return _clean(value, MAX_DETAIL)
+    def _clean_detail(cls, value: str, info: ValidationInfo) -> str:
+        return _passage(value, MAX_DETAIL, info)
 
 
 class InvestigationBrief(Strict):
@@ -126,16 +154,16 @@ class InvestigationBrief(Strict):
 
     @field_validator("summary")
     @classmethod
-    def _clean_summary(cls, value: str) -> str:
-        cleaned = _clean(value, MAX_SUMMARY)
+    def _clean_summary(cls, value: str, info: ValidationInfo) -> str:
+        cleaned = _passage(value, MAX_SUMMARY, info)
         if not cleaned:
             raise ValueError("a brief needs a summary")
         return cleaned
 
     @field_validator("limitations")
     @classmethod
-    def _clean_limitations(cls, value: str) -> str:
-        return _clean(value, MAX_SUMMARY)
+    def _clean_limitations(cls, value: str, info: ValidationInfo) -> str:
+        return _passage(value, MAX_SUMMARY, info)
 
     @model_validator(mode="after")
     def _citations_resolve(self) -> InvestigationBrief:
@@ -218,15 +246,31 @@ def _note(count: int) -> str:
     )
 
 
-def _from_listed_sources(brief: InvestigationBrief, sources: Collection[str]) -> InvestigationBrief:
-    """The brief with only the citations a reader may be sent to. The page's title is its
-    publisher's text, so one that breaks a rule gives way to the name of the site."""
+def _from_listed_sources(
+    brief: InvestigationBrief, sources: Collection[str], found: Mapping[str, str] | None
+) -> InvestigationBrief:
+    """The brief with only the citations a reader may be sent to.
+
+    The model says which page it means. Where that page is and what it is called are the search's
+    words, so nothing in a link is the model's own. A title is still a stranger's text, and one that
+    breaks a rule gives way to the name of the site.
+    """
+    given = {c.url: c.title for c in brief.citations} if found is None else found
+    pages = {}
+    for address, title in given.items():
+        url = listed(_HTTP.sub("https:", address), sources)
+        if url is not None and len(url) <= MAX_URL:
+            pages[page_of(url)] = (url, title)
     kept = {}
     for citation in brief.citations:
-        url = listed(citation.url, sources)
-        if url is not None:
-            title = read(citation.title, Voice.title)
-            shown = title.shown if not title.left_out else ""
+        page = pages.get(page_of(citation.url))
+        if page is not None:
+            url, title = page
+            # Two that differ only in what follows the "?" are one page here, with two titles.
+            title = given.get(citation.url, title)
+            # The search's texts have no longest length, so this one is cut before it is read.
+            reading = read(_clean(title[:MAX_TITLE], MAX_TITLE), Voice.title)
+            shown = reading.shown if not reading.left_out else ""
             kept[citation.id] = citation.model_copy(
                 update={"url": url, "title": shown or url.split("/")[2]}
             )
@@ -238,25 +282,56 @@ def _from_listed_sources(brief: InvestigationBrief, sources: Collection[str]) ->
 
 
 def admit(
-    document: object, *, packet: str | None = None, sources: Collection[str] | None = None
+    document: object,
+    *,
+    packet: str | None = None,
+    sources: Collection[str] | None = None,
+    found: Mapping[str, str] | None = None,
 ) -> Admitted:
     """Validate the shape, then apply the policy. Raises `ValidationError` for the first and
     `SafetyRejectedError` for the second, because the caller records them differently.
 
-    ``packet`` is what the model was sent and ``sources`` is where it may send a reader. The
-    sample committed to this repository has neither: nothing was sent, and we wrote its links.
+    ``packet`` is what the model was sent, ``sources`` is where it may send a reader, and
+    ``found`` is every address that its search returned, with the title of the page. The sample
+    committed to this repository has none of them: nothing was sent, and we wrote its links.
     """
-    answer = InvestigationBrief.model_validate(document)
+    answer = InvestigationBrief.model_validate(document, context={"packet": packet})
     censor = Censor(packet)
     brief = _as_shown(answer, censor)
     if sources is not None:
-        brief = _from_listed_sources(brief, sources)
+        brief = _from_listed_sources(brief, sources, found)
     return Admitted(
         brief=brief,
         left_out=tuple(censor.left_out),
         doubted=tuple(censor.doubted),
         sources_dropped=len(answer.citations) - len(brief.citations),
     )
+
+
+def answer_format() -> dict[str, Any]:
+    """The shape of a brief as JSON Schema, in the few words that any API which takes one knows.
+
+    Every field is required, because one that is not may come back as ``null``. The longest lengths
+    are not in it. The model is told them in words, and ``admit`` holds it to them.
+    """
+    whole = InvestigationBrief.model_json_schema()
+    named = whole["$defs"]
+
+    def plain_words(part: dict[str, Any]) -> dict[str, Any]:
+        part = named[part["$ref"].rpartition("/")[2]] if "$ref" in part else part
+        if part["type"] == "object":
+            fields = {name: plain_words(field) for name, field in part["properties"].items()}
+            return {
+                "type": "object",
+                "properties": fields,
+                "required": list(fields),
+                "additionalProperties": False,
+            }
+        if part["type"] == "array":
+            return {"type": "array", "items": plain_words(part["items"])}
+        return {word: part[word] for word in ("type", "enum") if word in part}
+
+    return plain_words(whole)
 
 
 __all__ = [
@@ -267,4 +342,5 @@ __all__ = [
     "InvestigationBrief",
     "Recommendation",
     "admit",
+    "answer_format",
 ]

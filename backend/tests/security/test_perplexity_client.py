@@ -8,8 +8,10 @@ been sent.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import re
 import threading
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -29,7 +31,15 @@ from aegisnet.adapters.perplexity import (
 )
 from aegisnet.adapters.perplexity import client as client_module
 from aegisnet.config import Settings
-from aegisnet.domain.briefs import admit
+from aegisnet.domain.briefs import admit, answer_format
+from aegisnet.domain.briefs.schema import (
+    MAX_CITATIONS,
+    MAX_CLAIM,
+    MAX_CLAIMS,
+    MAX_DETAIL,
+    MAX_RECOMMENDATIONS,
+    MAX_SUMMARY,
+)
 from aegisnet.logging import SecretScrubber
 from tests.conftest import make_settings
 
@@ -84,6 +94,11 @@ def ok(document: dict[str, Any]) -> httpx.Response:
     return httpx.Response(200, json=document)
 
 
+def words(answer: dict[str, Any]) -> dict[str, Any]:
+    """The part of an answer that holds what the model wrote."""
+    return answer["output"][1]["content"][0]
+
+
 def client(
     *responses: httpx.Response, record: list[httpx.Request] | None = None, **overrides: object
 ):  # type: ignore[no-untyped-def]
@@ -131,16 +146,32 @@ async def test_only_the_packet_is_sent_and_it_is_announced_as_data() -> None:
     (request,) = sent
     body = json.loads(request.content)
 
-    assert str(request.url) == "https://api.perplexity.ai/chat/completions"
+    assert str(request.url) == "https://api.perplexity.ai/v1/agent"
     assert request.url.scheme == "https"
-    # Exactly two messages: our system prompt, and the packet wrapped in a delimiter that says
-    # what it is. Nothing else about the case travels.
-    assert [m["role"] for m in body["messages"]] == ["system", "user"]
+    # Our prompt, and the packet wrapped in a delimiter that says what it is. The rest says how to
+    # answer, and is the same for every case.
     sites = settings().brief_sources
-    assert body["messages"][0]["content"] == SYSTEM_PROMPT.replace("<sources>", ", ".join(sites))
-    assert body["messages"][1]["content"] == f"<evidence-packet>\n{PACKET}\n</evidence-packet>"
-    assert body["max_tokens"] == settings().perplexity_max_tokens
-    assert body["temperature"] == 0.0
+    assert body.pop("instructions") == SYSTEM_PROMPT.replace("<sources>", ", ".join(sites))
+    assert body.pop("input") == f"<evidence-packet>\n{PACKET}\n</evidence-packet>"
+    assert body == {
+        "model": "perplexity/sonar",
+        "tools": [
+            {
+                "type": "web_search",
+                "filters": {"search_domain_filter": list(sites)},
+                "max_tokens": 6000,
+                "max_tokens_per_page": 1200,
+            }
+        ],
+        "max_steps": 1,
+        "max_output_tokens": settings().perplexity_max_tokens,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "investigation_brief", "schema": answer_format()},
+        },
+        "temperature": 0.0,
+        "store": False,
+    }
 
 
 async def test_the_model_may_search_only_the_sites_a_brief_may_link_to() -> None:
@@ -150,8 +181,9 @@ async def test_the_model_may_search_only_the_sites_a_brief_may_link_to() -> None
     sites = "attack.mitre.org, docs.zeek.org"
     await client(ok(fixture("good")), record=sent, brief_source_domains=sites).brief(PACKET)
     body = json.loads(sent[0].content)
-    assert body["search_domain_filter"] == ["attack.mitre.org", "docs.zeek.org"]
-    assert f"on one of these sites: {sites}." in body["messages"][0]["content"]
+    (search,) = body["tools"]
+    assert search["filters"] == {"search_domain_filter": ["attack.mitre.org", "docs.zeek.org"]}
+    assert f"on one of these sites: {sites}." in body["instructions"]
 
 
 def test_the_model_is_told_what_the_filter_will_refuse() -> None:
@@ -159,6 +191,13 @@ def test_the_model_is_told_what_the_filter_will_refuse() -> None:
     for told in (
         "every page you read",
         "Write in English.",
+        "Every citation is a page that your search returned",
+        "with https:// where it has http://.",
+        "Never put a marker such as [1] or [web:1] in the text.",
+        f"with at most {MAX_CLAIMS} claims, {MAX_CITATIONS} citations",
+        f"and {MAX_RECOMMENDATIONS} recommendations.",
+        f'At most {MAX_SUMMARY} characters for "summary" and for "limitations"',
+        f'{MAX_CLAIM} for a claim, {MAX_DETAIL} for a "detail" and 200 for a title.',
         "Never put a link, an address, an e-mail, a telephone number or a command",
         "Name only the tokens, rules and case number that are in the packet.",
         "cannot show who owns an address",
@@ -340,6 +379,18 @@ async def test_the_shared_budget_is_one_cap_for_every_process_that_spends_it() -
 # ---------------------------------------------------------------- failure modes
 
 
+def test_the_last_attempt_ends_before_the_dashboard_stops_waiting() -> None:
+    """Otherwise the page says that it failed, and a brief that was paid for is stored unseen."""
+    source = Path(__file__).resolve().parents[3] / "frontend/src/lib/api/incidents.ts"
+    waits = re.search(r"BRIEF_TIMEOUT_MS = ([\d_]+);", source.read_text(encoding="utf-8"))
+    assert waits
+    ours = make_settings()
+    pauses = (client_module.LONGEST_PAUSE + 0.5 * 2**n * 1.5 for n in (0, 1))
+    assert ours.perplexity_max_retries == 2
+    attempts = (ours.perplexity_max_retries + 1) * ours.perplexity_timeout_seconds
+    assert attempts + sum(pauses) < int(waits[1].replace("_", "")) / 1000
+
+
 @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
 async def test_a_retryable_status_is_retried_then_gives_up_gracefully(status: int) -> None:
     sent: list[httpx.Request] = []
@@ -348,6 +399,34 @@ async def test_a_retryable_status_is_retried_then_gives_up_gracefully(status: in
         await flaky.brief(PACKET)
     assert refused.value.reason == f"http_{status}"
     assert len(sent) == settings().perplexity_max_retries + 1
+
+
+@pytest.mark.parametrize(
+    ("asked", "seconds"),
+    [(None, 0), ("1", 1), ("5", 5), ("Tue, 29 Dec 2026 12:00:00 GMT", 0), ("-1", 0), ("", 0)],
+)
+async def test_the_pause_that_the_api_asks_for_is_kept(asked: str | None, seconds: int) -> None:
+    pauses: list[float] = []
+
+    async def note(pause: float) -> None:
+        pauses.append(pause)
+
+    busy = httpx.Response(429, headers={} if asked is None else {"Retry-After": asked})
+    transport = transport_returning(busy, ok(fixture("good")))
+    await PerplexityClient(settings(), transport=transport, sleep=note).brief(PACKET)
+    (pause,) = pauses
+    assert seconds + 0.25 <= pause < seconds + 0.75
+
+
+@pytest.mark.parametrize("asked", ["6", "3600", "9" * 5000])
+async def test_an_api_that_asks_for_a_longer_pause_is_left_alone(asked: str) -> None:
+    """An analyst is waiting for the answer, and the API would refuse whoever comes back early."""
+    sent: list[httpx.Request] = []
+    busy = client(httpx.Response(429, headers={"Retry-After": asked}), record=sent)
+    with pytest.raises(BriefUnavailableError) as refused:
+        await busy.brief(PACKET)
+    assert refused.value.reason == "http_429"
+    assert len(sent) == 1
 
 
 async def test_a_retry_succeeds_when_the_second_attempt_answers() -> None:
@@ -425,7 +504,7 @@ async def test_an_answer_of_exactly_the_cap_is_read() -> None:
 async def test_an_answer_that_breaks_off_is_asked_for_again() -> None:
     class Broken(httpx.AsyncByteStream):
         async def __aiter__(self) -> AsyncIterator[bytes]:
-            yield b'{"choices":'
+            yield b'{"output":'
             raise httpx.ReadError("gone")
 
     sent: list[httpx.Request] = []
@@ -435,18 +514,96 @@ async def test_an_answer_that_breaks_off_is_asked_for_again() -> None:
     assert result.brief.summary and len(sent) == 2
 
 
+async def test_an_answer_that_drips_in_is_given_up_when_its_time_is_over() -> None:
+    """Each piece arrives in good time, and the answer never does."""
+
+    class Dripping(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            while True:
+                await asyncio.sleep(0.01)
+                yield b" "
+
+    attempts = settings().perplexity_max_retries + 1
+    answers = [httpx.Response(200, stream=Dripping()) for _ in range(attempts)]
+    sent: list[httpx.Request] = []
+    slow = client(*answers, record=sent, perplexity_timeout_seconds=0.05)
+    async with asyncio.timeout(5):
+        with pytest.raises(BriefUnavailableError) as refused:
+            await slow.brief(PACKET)
+    assert refused.value.reason == "TimeoutError"
+    assert len(sent) == attempts
+    assert all(answer.is_closed for answer in answers)
+
+
 async def test_a_model_that_answers_in_prose_is_refused() -> None:
     with pytest.raises(BriefUnavailableError) as refused:
         await client(ok(fixture("not-json"))).brief(PACKET)
     assert refused.value.reason == "malformed_brief"
 
 
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        ("incomplete", "answer_incomplete"),
+        ("failed", "answer_failed"),
+        ("cancelled", "answer_failed"),
+        ("in_progress", "answer_failed"),
+        (None, "answer_failed"),
+    ],
+)
+async def test_an_answer_the_api_did_not_finish_is_not_read(
+    status: str | None, reason: str
+) -> None:
+    """Such an answer comes with a 200, and what is in it can look whole."""
+    sent: list[httpx.Request] = []
+    unfinished = client(ok({**fixture("good"), "status": status}), record=sent)
+    with pytest.raises(BriefUnavailableError) as refused:
+        await unfinished.brief(PACKET)
+    assert refused.value.reason == reason
+    assert len(sent) == 1, "it was paid for, and asking again is for a person to decide"
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        None,
+        {"type": "message"},
+        [],
+        ["message"],
+        [{"type": "search_results", "content": [{"type": "output_text", "text": "{}"}]}],
+        [{"type": "message"}],
+        [{"type": "message", "content": "{}"}],
+        [{"type": "message", "content": [{"type": "output_text"}]}],
+        [{"type": "message", "content": [{"type": "output_text", "text": 7}]}],
+        [{"type": "message", "content": [{"type": "refusal", "text": "{}"}]}],
+    ],
+)
+async def test_an_answer_without_words_is_a_failed_brief_and_not_a_crash(output: object) -> None:
+    wordless = client(ok({**fixture("good"), "output": output}))
+    with pytest.raises(BriefUnavailableError) as refused:
+        await wordless.brief(PACKET)
+    assert refused.value.reason == "no_content"
+
+
+async def test_what_the_model_wrote_last_is_the_answer() -> None:
+    """It may say first what it is about to look up, and one message may come in several parts."""
+    answer = fixture("good")
+    search, message = answer["output"]
+    whole = words(answer)
+    aloud = {**message, "content": [{**whole, "text": "I will look that up."}]}
+    parts = [{**whole, "text": half} for half in (whole["text"][:100], whole["text"][100:])]
+    answer["output"] = [aloud, search, {**message, "content": parts}]
+    result = await client(ok(answer)).brief(PACKET)
+    assert result.brief.summary.startswith("Host asset-A scanned")
+
+
 async def test_an_answer_nested_without_end_is_a_failed_brief_and_not_a_crash() -> None:
     """Python gives up on such JSON with an error that is not about JSON."""
     nested = "[" * 100_000
     body = httpx.Response(200, text=nested)
-    content = ok({"choices": [{"message": {"content": nested}}]})
-    for response, reason in ((body, "malformed_json"), (content, "malformed_brief")):
+    deep = fixture("good")
+    words(deep)["text"] = nested
+    for response, reason in ((body, "malformed_json"), (ok(deep), "malformed_brief")):
         with pytest.raises(BriefUnavailableError) as refused:
             await client(response).brief(PACKET)
         assert refused.value.reason == reason
@@ -455,7 +612,7 @@ async def test_an_answer_nested_without_end_is_a_failed_brief_and_not_a_crash() 
 @pytest.mark.parametrize("count", [-1, 2**31, True, 12.5, "12", None])
 async def test_a_token_count_that_is_no_count_costs_nobody_the_brief(count: object) -> None:
     good = fixture("good")
-    good["usage"] = {"prompt_tokens": count, "completion_tokens": 7}
+    good["usage"] = {"input_tokens": count, "output_tokens": 7}
     result = await client(ok(good)).brief(PACKET)
     assert result.prompt_tokens is None
     assert result.completion_tokens == 7
@@ -503,9 +660,8 @@ async def test_what_is_changed_in_an_answer_is_counted_and_not_repeated(
     """The log says that it happened, how often and by which rule. The address and the sentence
     stay out of it: that is text a stranger chose."""
     answer = fixture("good")
-    message = answer["choices"][0]["message"]
-    content = message["content"].replace("attack.mitre.org", "evil.example")
-    message["content"] = content.replace(
+    text = words(answer)["text"].replace("attack.mitre.org", "evil.example")
+    words(answer)["text"] = text.replace(
         "The packet carries", "Finance approved it. See evil.example for more. The packet carries"
     )
     with caplog.at_level(logging.WARNING):
@@ -527,6 +683,66 @@ async def test_an_answer_that_nothing_is_wrong_with_is_not_reported(
     with caplog.at_level(logging.WARNING):
         await client(ok(fixture("good"))).brief(PACKET)
     assert [r for r in caplog.records if r.getMessage() == "brief_amended"] == []
+
+
+@pytest.mark.parametrize(
+    ("found", "stands"),
+    [
+        (["https://attack.mitre.org/techniques/T1071/"], True),
+        (["https://docs.zeek.org/", "https://attack.mitre.org/techniques/T1071"], True),
+        (["http://Attack.mitre.org/techniques/T1071/?tab=1#top"], True),
+        (["https://www.attack.mitre.org/techniques/T1071/"], True),
+        (["https://attack.mitre.org/techniques/T1095/"], False),
+        (["https://attack.mitre.org/"], False),
+        (["https://docs.zeek.org/techniques/T1071/"], False),
+        (["https://[broken", 7, None], False),
+        ([], False),
+    ],
+)
+async def test_a_source_is_a_page_that_the_search_returned(
+    found: list[object], stands: bool
+) -> None:
+    """The model writes an address as it writes anything else. This one is on a listed site, looks
+    right and may lead nowhere, and only the list of the API says whether anybody saw it (T-4.2)."""
+    answer = fixture("good")
+    answer["output"][0]["results"] = [{"id": 1, "url": url} for url in found]
+    brief = (await client(ok(answer)).brief(PACKET)).brief
+    (claim,) = [claim for claim in brief.claims if claim.kind == "external"]
+    assert claim.verified is stands
+    assert len(brief.citations) == len(claim.citations) == int(stands)
+
+
+async def test_the_title_of_a_source_is_the_one_that_the_search_gives() -> None:
+    answer = fixture("good")
+    answer["output"][0]["results"][0]["title"] = "Application Layer Protocol, Technique T1071"
+    (source,) = (await client(ok(answer)).brief(PACKET)).brief.citations
+    assert source.title == "Application Layer Protocol, Technique T1071"
+
+
+async def test_every_search_of_a_run_counts() -> None:
+    answer = fixture("good")
+    search, message = answer["output"]
+    answer["output"] = [search, {**search, "results": []}, message]
+    assert (await client(ok(answer)).brief(PACKET)).brief.has_unverified is False
+
+
+@pytest.mark.parametrize(
+    "instead",
+    [
+        [],
+        [{"type": "search_results"}],
+        [{"type": "search_results", "results": None}],
+        [{"type": "search_results", "results": ["https://attack.mitre.org/techniques/T1071/"]}],
+        [{"type": "message", "results": [{"url": "https://attack.mitre.org/techniques/T1071/"}]}],
+    ],
+)
+async def test_a_model_that_did_not_search_has_no_sources(instead: list[object]) -> None:
+    """What it wrote is still shown. It is a claim that nobody looked up, and says so."""
+    answer = fixture("good")
+    answer["output"] = [*instead, answer["output"][1]]
+    brief = (await client(ok(answer)).brief(PACKET)).brief
+    assert brief.citations == []
+    assert [claim.verified for claim in brief.claims] == [True, True, False]
 
 
 async def test_a_number_that_is_not_in_the_packet_is_marked() -> None:
@@ -571,6 +787,6 @@ async def test_nobody_waits_while_an_answer_is_read(monkeypatch: pytest.MonkeyPa
 async def test_a_good_brief_comes_back_whole_with_its_usage() -> None:
     result = await client(ok(fixture("good"))).brief(PACKET)
     assert result.brief.has_unverified is False
-    assert result.model == "sonar"
+    assert result.model == "perplexity/sonar"
     assert (result.prompt_tokens, result.completion_tokens) == (812, 340)
     assert result.cached is False

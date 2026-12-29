@@ -125,7 +125,7 @@ def brief(version: int = 1, **overrides: object) -> BriefRecord:
         "source": BriefSource.perplexity,
         "packet_hash": "a" * 64,
         "packet_truncated": False,
-        "model": "sonar",
+        "model": "perplexity/sonar",
         "summary": "asset-A did four things that are hard to explain together.",
         "limitations": "The packet carries no process context.",
         "claims": [
@@ -309,13 +309,14 @@ def test_the_offline_sample_is_never_presented_as_something_a_model_said() -> No
     )
     assert "the offline sample committed to this repository, not a model" in document
     assert "The same sample is shown for every case" in document
-    assert "model `sonar`" not in document
+    assert "perplexity/sonar" not in document
     assert "Written by a language model" not in document
 
 
 def test_a_brief_says_what_it_was_written_from() -> None:
     document = render_report(incident=incident(), briefs=[brief()])
     assert "Written by a language model from a redacted summary" in document
+    assert "model `perplexity/sonar`" in document
     assert "It has spoken to nobody" in document
     assert "The same sample" not in document
 

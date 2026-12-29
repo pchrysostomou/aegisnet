@@ -464,9 +464,12 @@ def read(
     refused: list[str] = []
     left_out: list[str] = []
     doubted: list[str] = []
-    sentences = [part for part in SENTENCE.split(text) if part.strip()]
+    sentences = SENTENCE.split(text)
     foreign = _is_unreadable(" ".join(part for part in sentences if not _known(part)))
     for sentence in sentences:
+        if not sentence.strip():
+            shown.append(sentence)
+            continue
         asked, wrong = _broken(sentence, voice, foreign=foreign)
         # A page that says what administrators should block is a page about administrators.
         if voice in {Voice.advice, Voice.account}:

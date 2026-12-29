@@ -4,7 +4,7 @@ All notable changes to AegisNet are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.2.0] — 2026-12-28
+## [2.2.0] — 2026-12-29
 
 The last release. The rules were judged on malware and on clean computers that nobody here had seen before, and
 corrected where that showed them wrong, and a sixth one opens a case for malware that is already known. A guide
@@ -127,6 +127,15 @@ read before anybody sees it, and every document was checked against the code. To
   with `Retry-After` instead of `500`. The command line prints one line about it instead of a traceback.
 - The log line of an unexpected error names the lines of this package that it came through. It still
   leaves out the error's own text.
+- Briefs are asked of Perplexity's Agent API (ADR-052), because support for the old one ended on 2026-09-27. A
+  source counts only when the model's own search returned that page, and its address and title are the search's. A
+  model can make up a link that looks right, and until now such a link was shown. An answer that was cut short is not
+  read: the brief fails and says so. The model is told how long an answer may be. An API that is busy is asked again
+  after the pause that it names, if that is five seconds at most. The request was checked against the description that
+  Perplexity publishes, but there is no key here to ask with.
+- One attempt at a brief may take 45 seconds from beginning to end. An `.env` from before still works, with its
+  `PERPLEXITY_MODEL=sonar` too. If it says `PERPLEXITY_TIMEOUT_SECONDS=30.0`, write `45` there: thirty seconds can be
+  too short for a model that searches first.
 - A claim that a brief calls `observed` is shown as a `reading` when it says more than an evidence
   packet can. Until now the model's word for it was enough. In the API, `kind` has this third value.
 - A brief has to be in English, which is the one language its rules can read.

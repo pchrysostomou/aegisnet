@@ -1,3 +1,4 @@
+import { NetworkText } from "@/components/network-text";
 import type { AddressName, Alert, FirstContact, SignatureName } from "@/lib/api/schemas";
 import { evidenceOf } from "@/lib/evidence";
 import { firstContactText } from "@/lib/service-text";
@@ -29,7 +30,9 @@ export function AlertEvidence({ alert, names, firstContact }: Readonly<Props>) {
             {measurements.map(({ what, value, needed, mono }) => (
               <tr key={what}>
                 <th scope="row">{what}</th>
-                <td className={mono ? "mono" : "numeric"}>{value}</td>
+                <td className={mono ? "mono address" : "numeric"}>
+                  {mono ? <NetworkText text={value} /> : value}
+                </td>
                 <td className="numeric">{needed ?? ""}</td>
               </tr>
             ))}
@@ -96,7 +99,7 @@ export function AddressNames({ names }: Readonly<{ names: readonly AddressName[]
             {names.map(({ address, name, source }) => (
               <tr key={`${address}/${source}/${name}`}>
                 <td className="mono address">{address}</td>
-                <td className="mono">{visible(name)}</td>
+                <td className="mono host"><NetworkText text={name} /></td>
                 <td>{sources[source]}</td>
               </tr>
             ))}

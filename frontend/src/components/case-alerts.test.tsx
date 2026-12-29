@@ -63,7 +63,7 @@ describe("case alert rows", () => {
     });
     const single = observation("single", { rule_id: "D-005" });
     const html = shown([later, single, early]);
-    const summary = html.match(/<summary>(.*?)<\/summary>/s)?.[1] ?? "";
+    const summary = html.match(/<summary>(.*?)<\/summary>/s)?.[1].replace(/<[^>]*>/g, "") ?? "";
     expect(summary).toContain("D-004 · 2 alerts");
     expect(summary).toContain("5 critical");
     expect(summary).toContain("2026-09-05 12:00:00Z");

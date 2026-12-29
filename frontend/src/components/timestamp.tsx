@@ -9,10 +9,13 @@ export function formatUtc(iso: string): string {
   return `${moment.toISOString().slice(0, 19).replace("T", " ")}Z`;
 }
 
+/** In a narrow column the hour goes below the day, and neither is cut. */
 export function Timestamp({ value }: { value: string }) {
+  const [day, hour] = formatUtc(value).split(" ");
   return (
     <time dateTime={value} className="mono">
-      {formatUtc(value)}
+      <span className="whole">{day}</span>
+      {hour ? <> <span className="whole">{hour}</span></> : null}
     </time>
   );
 }

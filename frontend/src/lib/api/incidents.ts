@@ -29,7 +29,7 @@ import {
 
 export const PAGE_SIZE = 25;
 
-/** Asking for a brief can legitimately take minutes: the API allows a 30-second call and two
+/** Asking for a brief can legitimately take minutes: the API allows a 45-second call and two
  * retries, so the default 10-second budget would abort a request the API then completes — the
  * analyst would be told it failed while a brief was quietly stored, and would press the button
  * again. The wait belongs to whichever is longer, and it is the API's. */

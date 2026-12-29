@@ -12,6 +12,7 @@ from aegisnet.domain.briefs.schema import (
     Claim,
     InvestigationBrief,
     admit,
+    answer_format,
 )
 
 __all__ = [
@@ -23,6 +24,7 @@ __all__ = [
     "Recommendation",
     "SafetyRejectedError",
     "admit",
+    "answer_format",
     "told_apart",
     "told_as",
 ]

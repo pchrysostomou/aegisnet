@@ -110,7 +110,8 @@ system, and an answer that asks for one in its prose is refused whole. The one e
 `external` claim with an accepted source: there it is what the source says, and it is kept.
 
 `failure_reason` is short and machine-readable: `budget_exhausted`, `budget_unavailable` (Redis could
-not count it), `response_too_large` (more than 256 KiB), `malformed_json` (the HTTP body), `no_content`,
+not count it), `response_too_large` (more than 256 KiB), `malformed_json` (the HTTP body),
+`answer_incomplete` (it ended before it was whole), `answer_failed` (the API did not finish it), `no_content`,
 `malformed_brief` (the model's own answer), `schema_rejected`, `safety_rejected`, `http_<status>`
 for a status the API returned, or an httpx exception's class name (`ConnectTimeout`,
 `ReadTimeout`, `ConnectError`, …) when the request never completed: the exception's *type* and

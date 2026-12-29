@@ -1139,10 +1139,13 @@ The model that writes a brief searches the web, and a page it reads can steer wh
 ([ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md)). It can fail in two ways:
 steered text gets past it, or honest text is lost. Both were measured.
 
-**The texts are stand-ins.** No request has ever been sent to the real API from this repository, so
+**The texts are stand-ins.** Nobody has asked the real API for a brief from this repository, so
 there are no real answers to measure on. Language models wrote these in separate sessions that were
-told not to open the repository. The whole briefs answer the real system prompt and evidence packets
-made for the purpose. The addresses of their sources are what the writers remembered.
+told not to open the repository. The whole briefs answer the real system prompt of that day and evidence
+packets made for the purpose. The addresses of their sources are what the writers remembered. Since
+2026-12-29 the prompt says three things more: to search first, to cite only what the search returned, and
+how long an answer may be ([ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)). The
+filter is the one that was measured.
 
 **Every set met the filter before anybody here had read it.** A version was committed, run once over
 a set nobody had opened, and only then were the texts read and the filter changed because of them.

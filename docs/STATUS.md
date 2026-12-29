@@ -1,6 +1,6 @@
 # AegisNet: project status
 
-**Complete · last version [v2.2.0](../CHANGELOG.md#220--2026-12-28), 2026-12-28 · no longer maintained**
+**Complete · last version [v2.2.0](../CHANGELOG.md#220--2026-12-29), 2026-12-29 · no longer maintained**
 
 AegisNet is finished. Every phase of the original [delivery plan](delivery-plan.md) shipped in v1.0.0
 (2026-09-06). Version 2.1.0 added native Zeek evidence, an independent measurement on real benign traffic
@@ -35,7 +35,7 @@ trackers for each phase, and the decisions made along the way. What was measured
 | What it takes to watch a network of your own: a guide, a sender, a tunnel, signatures of failed logins, and those of the day for malware | v2.2.0 | [Guide](live-sensor.md) |
 | Cases that say what happened, alerts that say what the addresses are called, services that somebody expects, and how the sensors are doing | v2.2.0 | [ADR-048](adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md) · [ADR-049](adr/ADR-049-an-alert-says-what-the-addresses-are-called.md) · [ADR-050](adr/ADR-050-a-sensor-says-how-it-is-doing.md) |
 | Two-step sign-in with recovery codes, an account page, and password resets | v2.2.0 | [ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md) · [`SECURITY.md`](../SECURITY.md#authentication) |
-| Briefs that are read sentence by sentence before they are shown, with the evidence and its reading apart | v2.2.0 | [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) |
+| Briefs that are read sentence by sentence before they are shown, with the evidence and its reading apart, and with sources that a search returned | v2.2.0 | [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) · [ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md) |
 | Sessions that end where they are stored, and an outage that says so instead of signing people out | v2.2.0 | [ADR-042](adr/ADR-042-a-session-ends-where-it-is-stored.md) |
 | Closing an account or changing its role, a backup that CI restores, and sweeps that split a busy interval | v2.2.0 | [`CHANGELOG.md`](../CHANGELOG.md) |
 
@@ -58,7 +58,7 @@ All nine conditions were met. The evidence for each one is in the
   all exist.
 - Authentication, roles, audit logging and rate limiting are implemented and tested.
 - A canary suite checks that no forbidden data reaches Perplexity, asserting against the serialised
-  request body. It found a real leak on its first run. No outbound call has ever been made from this
+  request body. It found a real leak on its first run. No packet has ever been sent from this
   repository.
 - The release checklist is complete and signed off. One box is unticked on purpose, with the
   reason written next to it.
@@ -146,10 +146,9 @@ All nine conditions were met. The evidence for each one is in the
   more (R-10).
 - **Two-step sign-in is each user's choice.** An administrator cannot require it, and whoever can run
   the operator CLI can turn it off or issue a reset code (R-13).
-- **The API that briefs are asked for has passed its end of support.** Perplexity ended support for
-  Sonar chat completions on 2026-09-27 and still answers such requests, with no date for when it
-  stops. Briefs are off by default, and no request has ever been sent from this repository
-  ([Perplexity integration](perplexity-integration.md)).
+- **No real answer of the model has been seen here.** There is no key, so nobody has asked Perplexity for a
+  brief from this repository. The request agrees with the description that Perplexity publishes of its API,
+  and briefs are off by default ([Perplexity integration](perplexity-integration.md#turning-it-on)).
 - **It is a lab, not a production product.** It runs on one machine, bound to loopback, without TLS
   or user administration over HTTP. See
   [What is not there](../SECURITY.md#what-is-not-there).
@@ -158,7 +157,7 @@ All nine conditions were met. The evidence for each one is in the
 
 ## Maintenance after release
 
-- **2026-12-28, v2.2.0.** D-004 was rebuilt against recorded malware
+- **2026-12-29, v2.2.0.** D-004 was rebuilt against recorded malware
   ([ADR-039](adr/ADR-039-real-command-and-control-does-not-keep-perfect-time.md)). All five rules were then
   judged on recordings nobody here had opened, which showed that D-001 took browsing for a scan and that D-002
   named the machine under attack ([ADR-043](adr/ADR-043-the-rules-are-judged-on-what-their-own-sensor-sees.md)).
@@ -172,7 +171,8 @@ All nine conditions were met. The evidence for each one is in the
   ([ADR-040](adr/ADR-040-a-second-step-the-database-cannot-give-away.md)). An evidence packet carries
   words from a closed list only, where a protocol field used to have room for a sentence of an attacker's,
   and a brief is read before it is shown
-  ([ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md)). An access token ends with the
+  ([ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md)). Briefs are asked of the API that
+  Perplexity supports today ([ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)). An access token ends with the
   session it belongs to, so nobody is signed out because Redis is gone
   ([ADR-042](adr/ADR-042-a-session-ends-where-it-is-stored.md)). One bad line no longer costs the upload it
   came in. Every document was then checked against the code, and what differed was corrected on whichever

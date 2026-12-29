@@ -285,7 +285,7 @@ flowchart TB
     on -->|no| own{"a case of the<br/>sample data?"}
     own -->|no| r409["409, nothing is stored"]
     own -->|yes| sample["<b>Sample</b><br/>a brief from the repository"]
-    on -->|yes| model["<b>Perplexity</b><br/>30 seconds, two more tries, 256 KiB, a daily budget"]
+    on -->|yes| model["<b>Perplexity</b><br/>45 seconds, two more tries, 256 KiB, a daily budget"]
     sample --> reader["<b>Reading</b><br/>the shape, the sources and every sentence:<br/>show it, mark it, or leave it out"]
     model --> reader
     model -->|no answer| failed
@@ -297,8 +297,10 @@ This happens inside the API request, because an analyst is waiting for it. An an
 status or a severity, and may only recommend from a fixed list of things a person does. It is not shown as
 it came: one that asks for something no brief may ask for is turned away, sentences that have no place in a
 brief are left out, and what nobody measured is marked `[UNVERIFIED]`. A failed attempt is stored like any
-other version. No request has ever been sent to Perplexity from this repository, so how the real service
-fails has only been simulated ([integration](docs/perplexity-integration.md)).
+other version. A source counts only when the search that the model made for this very answer returned that
+page ([ADR-052](docs/adr/ADR-052-a-source-is-a-page-that-the-search-returned.md)). Nobody has asked Perplexity
+for a brief from this repository, so how the real service fails has only been simulated
+([integration](docs/perplexity-integration.md)).
 
 ### A case as a document
 
@@ -318,7 +320,7 @@ mitigation up.
 | **TB-1** Log files → the ingest API | Text that an attacker can influence | Caps on size, depth, count and time, and one schema per format. The text is stored as data: it is never executed, pasted into a query or rendered as HTML |
 | **TB-2** Browser → dashboard → API | What an analyst does | Sign-in with an optional second step, a permission checked on every request, cookies no script can read, a workflow the server enforces |
 | **TB-3** AegisNet → Perplexity | One packet about one case | An allow-list, tokens in place of names and addresses, a size cap, daily limits; off by default |
-| **TB-4** Perplexity → AegisNet | Text a model wrote, with sources | A strict schema, a reading of every sentence, a list of sites that may be cited; rendered as text |
+| **TB-4** Perplexity → AegisNet | Text a model wrote, with sources | A strict schema, a reading of every sentence, sources only from listed sites and only what a search returned; rendered as text |
 | **TB-5** API and scheduler → worker | Jobs | Ids, times, a label or a number of days, never event data; the worker reads everything else from the database itself |
 | **TB-6** The operator → the machine | Commands and settings | Trusted: whoever runs the stack owns it |
 
@@ -362,7 +364,7 @@ what was given up:
 | Cases | [023](docs/adr/ADR-023-correlation-and-incidents.md) what makes two alerts one case · [024](docs/adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md) the workflow · [025](docs/adr/ADR-025-the-scenario-is-data-and-correlation-is-scored-pairwise.md) how the grouping is scored · [032](docs/adr/ADR-032-the-report-changes-nothing-and-escapes-everything.md) the export · [048](docs/adr/ADR-048-whoever-closes-a-case-can-say-that-a-service-is-expected.md) services that are expected · [049](docs/adr/ADR-049-an-alert-says-what-the-addresses-are-called.md) what an address is called |
 | Sign-in and permissions | [016](docs/adr/ADR-016-authentication-rbac-audit-and-rate-limits.md) roles, audit and limits · [026](docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md) the dashboard holds the session · [040](docs/adr/ADR-040-a-second-step-the-database-cannot-give-away.md) the second step · [042](docs/adr/ADR-042-a-session-ends-where-it-is-stored.md) where a session ends |
 | The dashboard | [027](docs/adr/ADR-027-markdown-is-parsed-into-elements-never-into-html.md) Markdown without HTML · [028](docs/adr/ADR-028-a-browser-suite-for-what-the-other-tests-cannot-see.md) the browser suite |
-| Briefs | [029](docs/adr/ADR-029-nothing-leaves-that-was-not-named.md) what may leave · [030](docs/adr/ADR-030-the-model-is-a-witness-not-an-authority.md) what a model may say · [031](docs/adr/ADR-031-a-brief-is-append-only-and-a-failure-is-a-brief.md) how it is stored · [041](docs/adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) how it is read · [047](docs/adr/ADR-047-the-sample-brief-stands-on-sample-data-only.md) where the sample stands |
+| Briefs | [029](docs/adr/ADR-029-nothing-leaves-that-was-not-named.md) what may leave · [030](docs/adr/ADR-030-the-model-is-a-witness-not-an-authority.md) what a model may say · [031](docs/adr/ADR-031-a-brief-is-append-only-and-a-failure-is-a-brief.md) how it is stored · [041](docs/adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) how it is read · [052](docs/adr/ADR-052-a-source-is-a-page-that-the-search-returned.md) which API is asked, and what counts as a source · [047](docs/adr/ADR-047-the-sample-brief-stands-on-sample-data-only.md) where the sample stands |
 | Running it | [009](docs/adr/ADR-009-defer-suricata-lab.md) and [021](docs/adr/ADR-021-isolated-suricata-lab.md) the lab · [010](docs/adr/ADR-010-defer-scheduler.md) the scheduler · [011](docs/adr/ADR-011-bootstrap-env-secrets.md) secrets · [012](docs/adr/ADR-012-migrations-in-package-and-role-grants.md) migrations · [033](docs/adr/ADR-033-deletion-is-a-different-principal.md) deletion · [037](docs/adr/ADR-037-the-last-three-rows-are-about-the-deployment.md) read-only containers · [050](docs/adr/ADR-050-a-sensor-says-how-it-is-doing.md) how a sensor is doing |
 | Keeping the claims true | [034](docs/adr/ADR-034-the-threat-model-is-checked-by-the-suite.md) the threat model is checked by the suite · [035](docs/adr/ADR-035-three-limits-the-model-claimed-and-the-code-did-not-have.md) and [036](docs/adr/ADR-036-two-bounds-that-live-inside-the-application.md) what that found · [038](docs/adr/ADR-038-the-security-tab-said-two-things-and-both-were-wrong.md) reading the scanners |
 

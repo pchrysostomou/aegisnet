@@ -4,6 +4,9 @@ A citation is a link somebody clicks because this product showed it, and whoever
 chooses it. That it is https says nothing about who is at the other end. So the places are a list
 the operator keeps, and a source that is not on it is not shown: the claim it stood under stays,
 marked as one that nothing backs.
+
+The same happens to a page that the model's own search did not return. A model writes an address as
+it writes anything else, and one that looks right may lead nowhere.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from typing import Final
 from urllib.parse import urlsplit
 
 MAX_SOURCES: Final = 20
-"""What the search filter of the API takes."""
+"""A list somebody can still read through. The API's own search filter takes ten times that."""
 
 _NAME: Final = re.compile(
     r"(?=.{4,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\Z", re.ASCII
@@ -51,4 +54,13 @@ def listed(url: str, sources: Collection[str]) -> str | None:
     return f"https://{host}{parts.path}"
 
 
-__all__ = ["MAX_SOURCES", "is_host_name", "listed"]
+def page_of(url: str) -> str | None:
+    """Which page an address leads to: what two spellings of one address have in common."""
+    try:
+        parts = urlsplit(url)
+        return f"{parts.hostname}{parts.path.rstrip('/')}" if parts.hostname else None
+    except ValueError:
+        return None
+
+
+__all__ = ["MAX_SOURCES", "is_host_name", "listed", "page_of"]

@@ -187,10 +187,13 @@ class Settings(BaseSettings):
     brief_enabled: bool = False
     perplexity_api_key: SecretStr | None = None
     perplexity_base_url: str = "https://api.perplexity.ai"
-    perplexity_model: Annotated[str, Field(min_length=1, max_length=64)] = "sonar"
-    perplexity_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 30.0
+    perplexity_model: Annotated[str, Field(min_length=1, max_length=64)] = "perplexity/sonar"
+    # The first request of a new shape takes the API up to 30 seconds more, by its own account.
+    # Three attempts of this length end before the dashboard stops waiting.
+    perplexity_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 45.0
     perplexity_max_retries: Annotated[int, Field(ge=0, le=5)] = 2
-    perplexity_max_tokens: Annotated[int, Field(ge=64, le=4096)] = 1200
+    # For everything the model writes in one run: what it searches for, and the brief.
+    perplexity_max_tokens: Annotated[int, Field(ge=64, le=4096)] = 2000
     # An answer larger than this is given up at this size (T-4.5).
     perplexity_max_response_bytes: Annotated[int, Field(ge=1024)] = 256 * 1024
     # A hard stop on spend and on exposure: past this many calls in a day, the answer is no.
@@ -221,6 +224,13 @@ class Settings(BaseSettings):
         if cleaned not in allowed:
             raise ValueError(f"perplexity_base_url must be one of {sorted(allowed)}")
         return cleaned
+
+    @field_validator("perplexity_model")
+    @classmethod
+    def _model_with_its_provider(cls, value: str) -> str:
+        """The API knows a model as ``provider/model``. An ``.env`` from before 2.2.0 says
+        ``sonar``, and nobody should have to edit it for a feature that is switched off."""
+        return value if "/" in value else f"perplexity/{value}"
 
     @field_validator("sweep_cadence_minutes")
     @classmethod

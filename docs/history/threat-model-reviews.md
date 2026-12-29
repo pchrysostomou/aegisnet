@@ -177,7 +177,7 @@ review and nowhere else. The current answer is §6 of the threat model, which th
 - Findings from external analysis were folded in during the first API work ([evidence log](status-log.md#evidence)): an upload's
   bytes no longer influence any file name, and the bootstrap script creates `.env` with mode 0600 in one call.
 
-## 2026-12-26 to 2026-12-28, for v2.2.0
+## 2026-12-26 to 2026-12-29, for v2.2.0
 
 - **2026-12-26, two-step sign-in and password resets** (ADR-040). Six routes under `/api/v1/account` and
   the second step of the login. Five of the seven need the caller's own session; the two that cannot
@@ -243,3 +243,9 @@ review and nowhere else. The current answer is §6 of the threat model, which th
   written down (R-6). A case that had grown since its page was opened could be closed with what nobody had read, and the
   closure is held to the page now (T-2.3). The daily job on the sensor may write to one directory more, the one with
   Suricata's configuration, because the sensor did not listen to the network's own public addresses (T-1.12).
+- **2026-12-29, which API is asked** (ADR-052). Perplexity ended support for the old one. The request goes to the same
+  host with the same packet, and what is new in it is the same for every case: the shape that an answer must have, and
+  one tool, a search that is limited to the listed sites. What comes back says which pages that search found, so a link
+  that the model made up is no longer shown (T-4.2). **R-7** used to say that nobody checks whether a page exists. It is
+  only about what the page says now. An answer that was cut short is not read (T-4.5). By Perplexity's own account
+  `store: false` hides an answer and does not delete it, so TB-3 goes on assuming that whatever is sent is kept.

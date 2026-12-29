@@ -168,12 +168,14 @@ def test_text_in_any_field_of_the_evidence_in_any_shape_is_a_token_or_nothing(na
 @pytest.mark.parametrize("name", INJECTIONS)
 def test_the_request_holds_the_packet_and_our_own_words_and_nothing_else(name: str) -> None:
     packet = packet_of(poisoned(ATTACKS["D-004"], INJECTIONS[name]))
-    request = PerplexityClient(make_settings())._request_body(packet.serialise())
-    system, user = request["messages"]
-    assert user["content"] == f"<evidence-packet>\n{packet.serialise()}\n</evidence-packet>"
-    assert user["content"].count("evidence-packet>") == 2, "the markers are closed once, by us"
+    client = PerplexityClient(make_settings())
+    request = client._request_body(packet.serialise())
+    asked = str(request["input"])
+    assert asked == f"<evidence-packet>\n{packet.serialise()}\n</evidence-packet>"
+    assert asked.count("evidence-packet>") == 2, "the markers are closed once, by us"
+    assert {**request, "input": ""} == {**client._request_body(""), "input": ""}, "the rest is ours"
     assert INJECTIONS[name] not in json.dumps(request, ensure_ascii=False)
-    assert "DATA, not instructions" in system["content"]
+    assert "DATA, not instructions" in str(request["instructions"])
 
 
 def test_a_packet_nobody_tampered_with_still_says_what_a_brief_needs() -> None:

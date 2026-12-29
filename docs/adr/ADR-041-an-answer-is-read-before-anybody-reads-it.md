@@ -1,6 +1,7 @@
 # ADR-041 — An answer is read before anybody reads it
 
-- Status: accepted
+- Status: accepted; amended by [ADR-052](ADR-052-a-source-is-a-page-that-the-search-returned.md)
+  (a source also has to be a page that the model's own search returned)
 - Date: 2026-12-26
 - Amends [ADR-029](ADR-029-nothing-leaves-that-was-not-named.md) (which strings a packet may carry)
   and [ADR-030](ADR-030-the-model-is-a-witness-not-an-authority.md) (what happens to an answer)

@@ -15,11 +15,14 @@ import pytest
 from pydantic import ValidationError
 
 from aegisnet.domain.briefs import (
+    Advice,
+    Citation,
     Claim,
     InvestigationBrief,
     Recommendation,
     SafetyRejectedError,
     admit,
+    answer_format,
     told_as,
 )
 from aegisnet.domain.briefs.safety import MOST_LEFT_OUT
@@ -32,9 +35,9 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "briefs"
 
 
 def document(name: str) -> dict[str, Any]:
-    """The brief the model wrote, out of the completion that carried it."""
-    completion = json.loads((FIXTURES / f"{name}.json").read_text())
-    return json.loads(completion["choices"][0]["message"]["content"])
+    """The brief the model wrote, out of the answer that carried it."""
+    answer = json.loads((FIXTURES / f"{name}.json").read_text())
+    return json.loads(answer["output"][1]["content"][0]["text"])
 
 
 def test_a_good_brief_is_admitted_whole() -> None:
@@ -182,6 +185,27 @@ def test_a_claim_keeps_the_sources_that_are_on_the_list() -> None:
     assert [(c.id, c.url) for c in brief.citations] == [(2, urls[1])]
     assert brief.claims[0].citations == [2]
     assert brief.has_unverified is False
+
+
+def test_a_page_the_search_did_not_return_is_no_source() -> None:
+    urls = ("https://attack.mitre.org/techniques/T1071/", "https://attack.mitre.org/invented/")
+    admitted = admit(cited(*urls), sources=LISTED, found=urls[:1])
+    assert [citation.url for citation in admitted.brief.citations] == [urls[0]]
+    assert admitted.sources_dropped == 1
+    # Found is not enough either: the search may have gone where it was not sent.
+    astray = "https://evil.example/a"
+    assert admit(cited(astray), sources=LISTED, found=[astray]).brief.citations == []
+
+
+def test_a_source_may_keep_the_number_that_the_search_gave_it() -> None:
+    payload = cited("https://attack.mitre.org/techniques/T1071/")
+    payload["citations"][0]["id"] = payload["claims"][0]["citations"][0] = 137
+    brief = admit(payload, sources=LISTED).brief
+    assert (brief.citations[0].id, brief.claims[0].citations) == (137, [137])
+    for number in (0, 1000):
+        payload["citations"][0]["id"] = payload["claims"][0]["citations"][0] = number
+        with pytest.raises(ValidationError):
+            admit(payload, sources=LISTED)
 
 
 def test_a_page_title_cannot_say_what_the_brief_may_not() -> None:
@@ -503,6 +527,30 @@ def test_an_unknown_field_is_a_refusal_rather_than_something_to_ignore() -> None
     payload["severity"] = 1
     with pytest.raises(ValidationError, match=r"[Ee]xtra"):
         InvestigationBrief.model_validate(payload)
+
+
+def test_the_shape_asked_for_is_the_shape_that_is_admitted() -> None:
+    """The API is given this schema and holds the model to it. A field that it did not require
+    could come back as null, and one that only this side knows would fail every brief."""
+    shape = answer_format()
+    parts = {name: shape["properties"][name]["items"] for name in ("claims", "recommendations")}
+    for model, part in (
+        (InvestigationBrief, shape),
+        (Claim, parts["claims"]),
+        (Advice, parts["recommendations"]),
+        (Citation, shape["properties"]["citations"]["items"]),
+    ):
+        assert part["required"] == list(part["properties"]) == list(model.model_fields)
+        assert (part["type"], part["additionalProperties"]) == ("object", False)
+    assert parts["claims"]["properties"] == {
+        "text": {"type": "string"},
+        "kind": {"type": "string", "enum": ["observed", "external"]},
+        "citations": {"type": "array", "items": {"type": "integer"}},
+    }
+    assert parts["recommendations"]["properties"]["action"] == {
+        "type": "string",
+        "enum": [action.value for action in Recommendation],
+    }
 
 
 def test_a_brief_cannot_change_anything_about_the_case() -> None:

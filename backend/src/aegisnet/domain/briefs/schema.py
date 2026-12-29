@@ -28,12 +28,12 @@ from __future__ import annotations
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from aegisnet.domain.briefs.safety import Censor, Recommendation, SafetyRejectedError, names_in
-from aegisnet.domain.briefs.sources import listed
+from aegisnet.domain.briefs.sources import listed, page_of
 from aegisnet.domain.briefs.wording import MARK, NAMED_OUTSIDE, Voice, read
 from aegisnet.domain.text import plain
 
@@ -42,6 +42,8 @@ MAX_CLAIM = 600
 MAX_DETAIL = 400
 MAX_CLAIMS = 20
 MAX_CITATIONS = 20
+MAX_CITATION_ID = 999
+"""The search numbers what it finds, and a model may keep that number."""
 MAX_RECOMMENDATIONS = 8
 
 # https only, and no credentials in the URL. A citation is something a reader will click.
@@ -60,7 +62,7 @@ class Strict(BaseModel):
 
 
 class Citation(Strict):
-    id: Annotated[int, Field(ge=1, le=MAX_CITATIONS)]
+    id: Annotated[int, Field(ge=1, le=MAX_CITATION_ID)]
     url: Annotated[str, Field(max_length=500)]
     title: Annotated[str, Field(max_length=200)]
 
@@ -218,13 +220,16 @@ def _note(count: int) -> str:
     )
 
 
-def _from_listed_sources(brief: InvestigationBrief, sources: Collection[str]) -> InvestigationBrief:
+def _from_listed_sources(
+    brief: InvestigationBrief, sources: Collection[str], found: Collection[str] | None
+) -> InvestigationBrief:
     """The brief with only the citations a reader may be sent to. The page's title is its
     publisher's text, so one that breaks a rule gives way to the name of the site."""
+    pages = None if found is None else {page_of(url) for url in found}
     kept = {}
     for citation in brief.citations:
         url = listed(citation.url, sources)
-        if url is not None:
+        if url is not None and (pages is None or page_of(url) in pages):
             title = read(citation.title, Voice.title)
             shown = title.shown if not title.left_out else ""
             kept[citation.id] = citation.model_copy(
@@ -238,25 +243,56 @@ def _from_listed_sources(brief: InvestigationBrief, sources: Collection[str]) ->
 
 
 def admit(
-    document: object, *, packet: str | None = None, sources: Collection[str] | None = None
+    document: object,
+    *,
+    packet: str | None = None,
+    sources: Collection[str] | None = None,
+    found: Collection[str] | None = None,
 ) -> Admitted:
     """Validate the shape, then apply the policy. Raises `ValidationError` for the first and
     `SafetyRejectedError` for the second, because the caller records them differently.
 
-    ``packet`` is what the model was sent and ``sources`` is where it may send a reader. The
-    sample committed to this repository has neither: nothing was sent, and we wrote its links.
+    ``packet`` is what the model was sent, ``sources`` is where it may send a reader, and
+    ``found`` is every address that its search returned. The sample committed to this repository has
+    none of them: nothing was sent, and we wrote its links.
     """
     answer = InvestigationBrief.model_validate(document)
     censor = Censor(packet)
     brief = _as_shown(answer, censor)
     if sources is not None:
-        brief = _from_listed_sources(brief, sources)
+        brief = _from_listed_sources(brief, sources, found)
     return Admitted(
         brief=brief,
         left_out=tuple(censor.left_out),
         doubted=tuple(censor.doubted),
         sources_dropped=len(answer.citations) - len(brief.citations),
     )
+
+
+def answer_format() -> dict[str, Any]:
+    """The shape of a brief as JSON Schema, in the few words that any API which takes one knows.
+
+    Every field is required, because one that is not may come back as ``null``. The longest lengths
+    are not in it. The model is told them in words, and ``admit`` holds it to them.
+    """
+    whole = InvestigationBrief.model_json_schema()
+    named = whole["$defs"]
+
+    def plain_words(part: dict[str, Any]) -> dict[str, Any]:
+        part = named[part["$ref"].rpartition("/")[2]] if "$ref" in part else part
+        if part["type"] == "object":
+            fields = {name: plain_words(field) for name, field in part["properties"].items()}
+            return {
+                "type": "object",
+                "properties": fields,
+                "required": list(fields),
+                "additionalProperties": False,
+            }
+        if part["type"] == "array":
+            return {"type": "array", "items": plain_words(part["items"])}
+        return {word: part[word] for word in ("type", "enum") if word in part}
+
+    return plain_words(whole)
 
 
 __all__ = [
@@ -267,4 +303,5 @@ __all__ = [
     "InvestigationBrief",
     "Recommendation",
     "admit",
+    "answer_format",
 ]

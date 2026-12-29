@@ -1,10 +1,42 @@
 {
-  "choices": [
+  "id": "resp_fixture",
+  "object": "response",
+  "created_at": 1788700000,
+  "model": "perplexity/sonar",
+  "status": "completed",
+  "output": [
     {
-      "message": {
-        "role": "assistant",
-        "content": "Sure! Here is the brief: the host looks bad."
-      }
+      "type": "search_results",
+      "queries": [
+        "regular callbacks command and control pattern"
+      ],
+      "results": [
+        {
+          "id": 1,
+          "url": "https://attack.mitre.org/techniques/T1071/",
+          "title": "Application Layer Protocol",
+          "snippet": "Placeholder: what the page says is not what these tests are about.",
+          "source": "web"
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "id": "msg_fixture",
+      "role": "assistant",
+      "status": "completed",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Sure! Here is the brief: the host looks bad.",
+          "annotations": []
+        }
+      ]
     }
-  ]
+  ],
+  "usage": {
+    "input_tokens": 812,
+    "output_tokens": 340,
+    "total_tokens": 1152
+  }
 }

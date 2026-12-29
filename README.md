@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml)
 [![security](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml)
-[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-28)
+[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-blue)](CHANGELOG.md#220--2026-12-29)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -19,7 +19,7 @@ scans, blocks or contacts the network it watches.
 See also <a href="docs/screenshots/incident-case.png">the critical case, opened</a>, and
 <a href="docs/screenshots/incident-queue-mobile.png">the queue on a phone</a>.</sub></p>
 
-> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-28) is the last one, and the project is no longer
+> **Finished.** [Version 2.2.0](CHANGELOG.md#220--2026-12-29) is the last one, and the project is no longer
 > maintained. Its dependencies are frozen, so a new advisory against a pinned version is expected and not a
 > regression.
 
@@ -188,7 +188,7 @@ flowchart LR
   sweep raises no second alert. An import that was cut off can simply run again.
 - **Least privilege is in the database's own grants.** The services' role cannot change the schema, an audit
   entry or a stored brief. Another role can delete what is too old and can write nothing.
-- **Decisions are written down.** [Forty-three records](docs/adr/README.md) say what was decided and why, and
+- **Decisions are written down.** [Forty-four records](docs/adr/README.md) say what was decided and why, and
   several say what turned out to be wrong.
 
 It is Python 3.12 with FastAPI, SQLAlchemy and Dramatiq, PostgreSQL 16, Redis 7, and Next.js 16 with React 19
@@ -212,7 +212,7 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | Two computers with ransomware, played back on the wire of a sensor that was set up from nothing | Each was a case by itself within two minutes: one of its first call to its server, the other of its first attempt to spread |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
-More than 2,800 tests need nothing but Python, 189 run against a real PostgreSQL, and a browser suite uses the
+More than 2,900 tests need nothing but Python, 189 run against a real PostgreSQL, and a browser suite uses the
 dashboard as an analyst would. On every change CI also starts the whole stack, uploads a port scan over HTTP and
 waits for the case that has to open by itself.
 
@@ -303,7 +303,7 @@ docs/        the documents below
   five rules, the lab, cases, the dashboard, briefs and the report.
 - **v2.1.0** and **v2.1.1** (2026-11-29): Zeek evidence, a measurement on recorded benign traffic, and a
   dashboard that works on a phone.
-- **v2.2.0** (2026-12-28): the rules judged on malware they had never seen and corrected, a sixth one for malware
+- **v2.2.0** (2026-12-29): the rules judged on malware they had never seen and corrected, a sixth one for malware
   that is already known, a guide for a network of your own, cases that open by themselves and say what happened,
   two-step sign-in, briefs that are read before anybody sees them, and every document checked against the code.
 

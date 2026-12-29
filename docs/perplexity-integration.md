@@ -3,11 +3,13 @@
 AegisNet can ask Perplexity to write a narrative about one correlated incident. It is the only
 feature that sends anything outside the deployment, and it is **off unless you turn it on**.
 
-Three decisions are behind it:
+Four decisions are behind it:
 [ADR-029](adr/ADR-029-nothing-leaves-that-was-not-named.md) — what may leave,
-[ADR-030](adr/ADR-030-the-model-is-a-witness-not-an-authority.md) — what may come back, and
+[ADR-030](adr/ADR-030-the-model-is-a-witness-not-an-authority.md) — what may come back,
 [ADR-041](adr/ADR-041-an-answer-is-read-before-anybody-reads-it.md) — how an answer is read before an
-analyst sees it.
+analyst sees it, and
+[ADR-052](adr/ADR-052-a-source-is-a-page-that-the-search-returned.md) — which API is asked, and what
+counts as a source.
 
 ## What is sent
 
@@ -32,8 +34,11 @@ times, and words from closed lists: the protocols Suricata can name and the word
 themselves. An attacker who plants `ignore previous instructions` in a DNS name, a protocol field or
 anywhere else in the traffic achieves nothing there, because the text never reaches the model.
 
-**The packet is not the only thing the model reads.** It searches the web to answer. So it is told
-to search only the sites in `BRIEF_SOURCE_DOMAINS`, and what it writes is treated as text that
+Beside the packet, the request holds the instructions for the model, the shape that an answer must have,
+and one tool: a web search. Those are the same for every case.
+
+**The packet is not the only thing the model reads.** It searches the web to answer. So the search is
+limited to the sites in `BRIEF_SOURCE_DOMAINS`, and what the model writes is treated as text that
 somebody else may have had a hand in.
 
 ## What is accepted back
@@ -46,11 +51,16 @@ A brief must arrive in the `InvestigationBrief` schema, and is admitted by `admi
 | Policy | turned away: a passage that **asks** for something no brief may ask for, such as blocking, scanning, switching a protection off, sending data out or closing the case unseen; a machine, rule or case number that was not in the packet; a summary of which nothing is left; more than three sentences of the kind below, not counting advice that is only beside the point | `safety_rejected` |
 | Policy | left out, sentence by sentence: an address, link, command or secret, a word to whoever reads it, what other teams would do, a sentence beside an action that is no advice, any language but English | a note in the limitations with the number of sentences |
 | Policy | marked, sentence by sentence: what **nobody told the model** (who owns an address, that somebody approved it, that the case is settled), a judgement that names no measurement, a number that is not in the packet and does not follow from it, a CVE, a technique or a group named in the summary or the limitations | `[UNVERIFIED]` inside the sentence |
-| Sources | a citation whose site is not in `BRIEF_SOURCE_DOMAINS` is dropped; an external claim that is left without a source is marked `UNVERIFIED` | in the log, as `brief_amended` |
+| Sources | a citation is dropped when its site is not in `BRIEF_SOURCE_DOMAINS`, or when the search did not return its page; an external claim that is left without a source is marked `UNVERIFIED` | in the log, as `brief_amended` |
 
 Recommendations are an **enum**, not prose: `investigate_host`, `review_with_asset_owner`,
 `check_baseline`, `collect_more_evidence`, `correlate_with_other_cases`, `monitor`,
 `document_and_close`, `escalate`, `no_action_needed`. All of them are things a person does.
+
+**A source is a page that the search returned.** A model writes a link as it writes anything else, and
+one that looks right may lead nowhere. The API lists what its search found in a part of the answer that the
+model does not write, and only a page on that list counts. Whether the page says what the claim says is for
+the reader to check: AegisNet opens no link.
 
 **What has nothing behind it is kept and marked `UNVERIFIED`**, not deleted — a reader deciding
 what to trust is better served by seeing it than by a silent removal. That is an external claim
@@ -81,10 +91,10 @@ PERPLEXITY_API_KEY=pplx-...
 | `BRIEF_ENABLED` | `false` | the whole feature |
 | `PERPLEXITY_API_KEY` | unset | a `SecretStr`; never logged, never returned by any endpoint |
 | `PERPLEXITY_BASE_URL` | `https://api.perplexity.ai` | an allow-list of one host, https only |
-| `PERPLEXITY_MODEL` | `sonar` | |
-| `PERPLEXITY_TIMEOUT_SECONDS` | `30` | one call |
+| `PERPLEXITY_MODEL` | `perplexity/sonar` | one of the [models of the Agent API](https://docs.perplexity.ai/docs/agent-api/models) that can search and can answer in a fixed format. A name without a maker is taken for one of Perplexity's, so `sonar` from an older `.env` still works |
+| `PERPLEXITY_TIMEOUT_SECONDS` | `45` | one call. The first one of a new installation can take up to 30 seconds longer than the others, by Perplexity's own account |
 | `PERPLEXITY_MAX_RETRIES` | `2` | tried again after a 429, 500, 502, 503 or 504 and after a connection that failed or timed out, with jittered backoff |
-| `PERPLEXITY_MAX_TOKENS` | `1200` | the answer's size, and its cost |
+| `PERPLEXITY_MAX_TOKENS` | `2000` | what the model may write for one brief, the words it searches for included, and with it the cost. An answer that reaches the limit is a failed brief, `answer_incomplete` |
 | `PERPLEXITY_MAX_RESPONSE_BYTES` | `262144` | how much of an answer is read at all: past it the connection is closed and the brief fails |
 | `BRIEF_DAILY_BUDGET` | `50` | briefs asked of Perplexity per UTC day across the whole deployment, a retry not counted again; the counter lives in Redis, so the API and the CLI spend from one number |
 | `BRIEF_USER_DAILY_LIMIT` | `20` | asks per UTC day by one analyst. The budget above is one number for the deployment and therefore not a limit on anybody in particular; this is (T-3.4) |
@@ -121,12 +131,20 @@ incident completely usable:
 
 `budget_exhausted` · `budget_unavailable` when the counter in Redis cannot be reached · `http_401` and
 friends · a transport error (recorded by *type*, because an httpx exception carries the request and the
-request carries the key) · `malformed_json` · `no_content` · `malformed_brief` when the model answers in
-prose · `response_too_large` · `schema_rejected` · `safety_rejected`.
+request carries the key) · `malformed_json` · `answer_incomplete` when the answer ended before it was whole ·
+`answer_failed` when the API did not finish it for another reason · `no_content` · `malformed_brief` when the
+model answers in prose · `response_too_large` · `schema_rejected` · `safety_rejected`.
+
+`http_401` means that the key is wrong or that its account has no credit left, and `http_400` most likely
+that the model in `PERPLEXITY_MODEL` does not exist or cannot answer in a fixed format.
 
 With the feature off or without a key there is no call that could fail, and no failed brief.
 
 ## Cost and caching
+
+A brief is one run of the model: one round of searches, each bringing back 6,000 tokens of text at most, and
+one answer. [Perplexity's price list](https://docs.perplexity.ai/docs/getting-started/pricing) says what that
+costs.
 
 The packet is content-addressed. While the API keeps running, an unchanged case is answered from its memory
 and costs nothing. A restart empties that memory, and every `make brief` starts with an empty one.
@@ -150,14 +168,15 @@ the same way.
 
 ## What has not been tried
 
-**No call has been made from this repository to date** — every test runs against committed fixtures
-through a mock transport, and the offline path is what a checkout without a key exercises. Turning
-it on takes `BRIEF_ENABLED=true` and a key, and nothing else in the project changes when you do.
+**Nobody has asked Perplexity for a brief from this repository**, because there is no key. Every test
+runs against committed answers, and a checkout without a key shows the sample. Turning it on takes
+`BRIEF_ENABLED=true` and a key, and nothing else in the project changes when you do.
 
-**The API it speaks is past its end of support.** Perplexity ended support for the Sonar chat
-completions API on 27 September 2026. Its [migration
-guide](https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/overview) says requests keep
-working, because they are being reformulated as requests to the newer Agent API, and gives no date
-for that to stop. This client has not been moved: without a key nobody could have checked the move.
-If the old address goes away, a brief fails as `http_404` or the like and the case is as usable as
-before.
+What could be checked without a key was checked on 2026-12-29. The request agrees with the
+[description that Perplexity publishes](https://docs.perplexity.ai/api-reference/agent-post) of its Agent
+API, down to the last field, and so do the committed answers. The client reads the fourteen example answers
+on Perplexity's own pages. And the address is there: without a key it answers `401`.
+
+How well a real model keeps to the instructions, how often it searches, and what it finds on nine sites are
+not known. Whatever comes back, it is read by the same rules, and a brief that fails leaves the case as
+usable as before.

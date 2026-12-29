@@ -326,9 +326,9 @@ its log and talks to AegisNet, and one fetches signatures:
   read it; keep it, and the `.env` beside it, somewhere safe.
 - **Image digest pinning.** Base images are pinned by tag on purpose, with the image scan as the
   compensating control; `THREAT_MODEL.md` R-10 gives the reasoning and what the scan does not cover.
-- **A brief from the real Perplexity API.** The integration is built and off by default, and no request
-  has ever been sent to the real API from this repository ([`docs/evaluation.md`](docs/evaluation.md)
-  §11).
+- **A brief from the real Perplexity API.** The integration is built and off by default, and nobody has
+  asked the real API for a brief from this repository
+  ([what was checked without a key](docs/perplexity-integration.md#turning-it-on)).
 
 ## Verification
 

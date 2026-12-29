@@ -179,7 +179,7 @@ EXIT_USAGE = 2
 
 ASSETS_DIR = "assets"
 
-_CASE_REFERENCE_HELP = "AEG-2026-0001 or a uuid"
+_CASE_REFERENCE_HELP = "AEG-YYYY-0001 or a uuid"
 
 
 class _NoDenylist:

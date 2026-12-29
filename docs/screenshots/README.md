@@ -1,6 +1,6 @@
 # Screenshots
 
-Generated, not taken: on a running stack, `make demo-scenario` and `make brief REF=AEG-2026-0001`, then
+Generated, not taken: on a running stack, `make demo-scenario` and `make brief REF=AEG-$(date -u +%Y)-0001`, then
 `cd frontend && pnpm e2e:shots` with an analyst's credentials in the environment
 ([how](../../frontend/README.md#commands)). The data is the committed multi-stage scenario (ADR-025), so
 what they show is something a reviewer can reproduce rather than a moment from somebody's laptop.

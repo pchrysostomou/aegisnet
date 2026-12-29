@@ -47,6 +47,8 @@ What to point at in the output, in order:
 docker compose run --rm api python -m aegisnet.cli incidents
 ```
 
+A number begins with the year in which the case was opened. The rest is the same on every fresh stack:
+
 | Case | Entity | Rules | Severity |
 |---|---|---|---|
 | `AEG-2026-0001` | `10.10.0.42` | D-001, D-002, D-004, D-005 | **5 — escalated** |
@@ -88,12 +90,12 @@ Open <http://127.0.0.1:3000> and sign in.
 ## 2:20 — The case as a document
 
 ```bash
-make export REF=AEG-2026-0001 > case.md
+make export REF=AEG-$(date -u +%Y)-0001 > case.md
 ```
 
 **Under three seconds.** Show the top of the file, then the appendix. Three things worth saying:
 
-- **It is byte-identical across runs.** `make export REF=AEG-2026-0001 | diff - case.md` is empty.
+- **It is byte-identical across runs.** `make export REF=AEG-$(date -u +%Y)-0001 | diff - case.md` is empty.
   No clock reaches the document; every collection is sorted to a unique key.
 - **Every untrusted value is escaped or fenced**, so a rule id or an analyst's note cannot become
   markup in whatever viewer opens it — and characters that change reading order are written out as

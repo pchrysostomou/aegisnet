@@ -256,9 +256,11 @@ class SqlEventReadStore(EventReadStore):
         return _row(row, row.payload if include_payload else None)
 
     async def stats(self, query: EventQuery) -> EventStats:
-        """One question, and it always names the types. With them PostgreSQL reads the window from
-        `ix_events_event_type_event_time` and nothing else. Without them it fetched every event of
-        the window from the table, which for a month of a busy house takes longer than it may."""
+        """One question, and it always names the types. With them PostgreSQL can answer from
+        `ix_events_event_type_event_time` alone, except for the newest events, which it has not
+        gone over yet: about 50,000 at most (revision 0012). Without the types it fetched every
+        event of the window from the table, which for a month of a busy house takes longer than it
+        may."""
         hour = func.date_trunc("hour", Event.event_time)
         statement = _apply_filters(
             select(Event.event_type, hour, func.count()).group_by(Event.event_type, hour),

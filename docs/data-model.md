@@ -1,6 +1,6 @@
 # The database
 
-PostgreSQL 16: 25 tables, built by eleven Alembic migrations. The head is `0011_alert_events_event_id`.
+PostgreSQL 16: 25 tables, built by twelve Alembic migrations. The head is `0012_events_autovacuum`.
 
 | Migration | What it adds |
 |---|---|
@@ -15,6 +15,7 @@ PostgreSQL 16: 25 tables, built by eleven Alembic migrations. The head is `0011_
 | `0009_known_services` | `known_services`, and the reason why an alert opened no case |
 | `0010_sensor_reports` | `sensor_reports` |
 | `0011_alert_events_event_id` | the index with which an event can be deleted quickly |
+| `0012_events_autovacuum` | a setting of `events`: PostgreSQL goes over the new ones every 50,000 of them, which keeps the statistics quick |
 
 **Conventions.** Primary keys are `uuid` (`gen_random_uuid()`, built into PostgreSQL), except in the two
 link tables of an alert, the link table of a case, and `audit_log`. Every time is a `timestamptz` in UTC.

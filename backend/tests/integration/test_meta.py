@@ -59,7 +59,7 @@ def test_version_reports_build_metadata(
         "git_sha": "abc1234",
         "schema_revision": schema_revision(),
     }
-    assert body["schema_revision"] == "0011_alert_events_event_id"
+    assert body["schema_revision"] == "0012_events_autovacuum"
 
 
 async def test_git_sha_is_withheld_in_production(

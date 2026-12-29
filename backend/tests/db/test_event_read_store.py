@@ -184,6 +184,22 @@ async def test_the_statistics_are_one_question_that_an_index_answers(
     assert [name for name, _ in everything.by_type] == [kind.value for kind in EventType]
 
 
+async def test_postgresql_goes_over_new_events_long_before_a_fifth_of_the_table_is_new(
+    app_engine: AsyncEngine,
+) -> None:
+    """Of an event over which it has not gone, the index alone cannot say whether it may be counted.
+    PostgreSQL waits for a fifth of the table by itself, which in a house with twenty devices is six
+    days. The statistics read those from the table, and right after a reboot that took longer than
+    a question may."""
+    question = text("SELECT reloptions FROM pg_class WHERE oid = 'events'::regclass")
+    async with app_engine.connect() as connection:
+        options = (await connection.execute(question)).scalar_one()
+    assert dict(option.split("=") for option in options or ()) == {
+        "autovacuum_vacuum_insert_scale_factor": "0",
+        "autovacuum_vacuum_insert_threshold": "50000",
+    }
+
+
 async def test_batches_and_rejects_are_listed_with_cursors(
     loaded: tuple[IngestService, list[str]],
 ) -> None:

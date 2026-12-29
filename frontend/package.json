@@ -20,7 +20,7 @@
     "e2e:shots": "playwright test --project=shots"
   },
   "dependencies": {
-    "next": "16.4.6",
+    "next": "16.5.3",
     "qr": "0.7.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",

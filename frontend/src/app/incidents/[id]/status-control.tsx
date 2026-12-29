@@ -34,13 +34,13 @@ export function StatusControl({
   const [chosen, setChosen] = useState<{ seen: string; to: IncidentStatus | "" }>({ seen, to: "" });
   // Kept here, because its box comes and goes with the status that is chosen.
   const [reason, setReason] = useState("");
-  // Only a move that worked empties the form.
+  // Only a move that worked empties the form, and only a closure takes the reason with it.
   const [answered, setAnswered] = useState(state);
   if (state !== answered) {
     setAnswered(state);
     if (state.ok) {
+      if (chosen.to !== "" && isClosed(chosen.to)) setReason("");
       setChosen({ seen, to: "" });
-      setReason("");
     }
   }
   const target = chosen.seen === seen ? chosen.to : "";

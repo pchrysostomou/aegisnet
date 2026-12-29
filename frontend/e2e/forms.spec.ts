@@ -178,14 +178,18 @@ test.describe("on a case", () => {
       await openItAgain();
     });
 
-    await test.step("when both of them close it, and the reason is still there", async () => {
+    await test.step("when both of them close it, and the reason stays until it is sent", async () => {
       await old.status.selectOption("closed_false_positive");
       await old.why.fill("a rule that was wrong");
       await closeItThere();
       await old.move.click();
       await expect(old.form.getByRole("alert")).toContainText("moved since you opened it");
-      await expect(old.why).toHaveValue("a rule that was wrong");
       await openItAgain();
+      await expect(old.why).toHaveValue("a rule that was wrong");
+      await moveIt("closed_false_positive", "closed (false positive)");
+      await expect(page.getByText("Closed because: a rule that was wrong")).toBeVisible();
+      await expect(old.why).toHaveCount(0);
+      await moveIt("investigating");
     });
   });
 });

@@ -189,4 +189,5 @@ every script written before has.
 A choice counts for the case that was on the page when it was made. "Investigating" is the next step of an open case, and
 the same word opens a closed one. The first version of this change left the choice standing beside the new status, and one
 more click on "Move" opened the case again. So the status is chosen again when the case has moved or something has joined
-it, also when it was a note of one's own that brought the page up to date. A reason that was typed stays in its box.
+it, also when it was a note of one's own that brought the page up to date. A reason that was typed stays in its box until
+a closure has taken it along.

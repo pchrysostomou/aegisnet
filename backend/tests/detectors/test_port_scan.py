@@ -206,6 +206,28 @@ def test_min_flows_and_non_flow_events_are_respected() -> None:
     assert detector.run(_window(alerts)) == []
 
 
+def test_a_source_that_is_no_scanner_does_not_hide_the_next_one() -> None:
+    """They are judged one after another, in the order of their addresses."""
+    one_target = _rows([("10.10.0.20", 22)] * 30, src="10.10.0.11")
+    too_few = _rows([("10.10.0.20", p) for p in range(1, 20)], src="10.10.0.12")
+    too_narrow = _rows(
+        [(f"10.10.0.{host}", port) for host in range(20, 28) for port in (22, 80, 443)],
+        src="10.10.0.13",
+    )
+    scan = _rows([("10.10.0.20", p) for p in range(1, 41)])
+    detector = PortScanDetector(PortScanParams(distinct_ports=20, distinct_hosts=15, min_flows=20))
+    [hit] = detector.run(_window(one_target + too_few + too_narrow + scan))
+    assert hit.entity.value == SCANNER
+
+
+def test_a_connection_without_a_port_is_no_target() -> None:
+    pings = [
+        replace(row, src_port=None, dest_port=None, proto="ICMP")
+        for row in _rows([(f"10.10.0.{host}", 0) for host in range(101, 141)])
+    ]
+    assert PortScanDetector().run(_window(pings)) == []
+
+
 def test_signal_confidence_samples_and_evidence_shape() -> None:
     detector = PortScanDetector(PortScanParams(distinct_ports=10, distinct_hosts=10, min_flows=10))
     unanswered = _rows([("10.10.0.20", p) for p in range(1, 31)])  # 3x the threshold

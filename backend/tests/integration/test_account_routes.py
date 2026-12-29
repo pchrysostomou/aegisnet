@@ -234,6 +234,22 @@ def test_changing_the_password(client: TestClient, wiring: FakeWiring, ana: User
     assert "user.password_changed" in wiring.audit_actions()
 
 
+def test_guesses_at_a_password_are_counted_after_signing_in_as_well(
+    client: TestClient, wiring: FakeWiring, ana: UserRecord
+) -> None:
+    headers = bearer(login(client))
+    too_short = {"current_password": PASSWORD, "new_password": "short"}
+    for _ in range(wiring.settings.rate_limit_login_per_15min):
+        assert client.post(CHANGE, json=too_short, headers=headers).status_code == 422
+    assert error(client.post(CHANGE, json=too_short, headers=headers)) == (429, "rate_limited")
+
+    wiring.clock.advance(timedelta(minutes=16))
+    headers = bearer(login(client))
+    wiring.limiter.broken = True
+    body = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
+    assert error(client.post(CHANGE, json=body, headers=headers)) == (429, "rate_limited")
+
+
 async def test_a_signed_in_person_is_told_that_the_account_is_locked(
     client: TestClient, wiring: FakeWiring, ana: UserRecord
 ) -> None:

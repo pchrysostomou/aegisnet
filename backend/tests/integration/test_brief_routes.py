@@ -334,7 +334,8 @@ def test_a_failure_is_stored_as_a_brief_and_leaves_the_case_usable(
     assert body["summary_evidence"] == body["summary_reading"] == ""
     assert body["packet_hash"], "we still record which question we tried to ask"
 
-    assert client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).status_code == 200
+    story = client.get(f"{INCIDENTS}/{case}", headers=analyst_headers).json()["timeline"]
+    assert story[-1]["summary"] == "Investigation brief v1 could not be generated"
     (entry,) = (e for e in wiring.audit_store.entries if e.action == "brief.generated")
     assert entry.result is AuditResult.error
     assert entry.detail["reason"] == "http_503"

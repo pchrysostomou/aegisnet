@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import os
+import shutil
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,8 +15,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from aegisnet.adapters.files.registry import load_registry
 from aegisnet.config import Settings
-from aegisnet.domain.enums import IngestMethod
+from aegisnet.domain.enums import IngestMethod, UserRole
+from aegisnet.domain.ports import BatchProvenance
 from aegisnet.main import create_app
 from tests.conftest import REPO_ROOT, TEST_SECRET_KEY, make_settings
 from tests.fakes import FakeWiring
@@ -80,6 +83,9 @@ def test_sync_ingest_stores_the_lines_cleans_the_spool_and_audits(
     assert entry.detail["mode"] == "sync" and entry.detail["stored"] == 3
     assert entry.detail["method"] == IngestMethod.api_ndjson.value
     assert entry.detail["sweeps_queued"] == 1
+    provenance = wiring.ingest_store.batches[UUID(body["batch_id"])]["provenance"]
+    assert isinstance(provenance, BatchProvenance)
+    assert (provenance.actor_token_id, provenance.actor_user_id) == (entry.actor_token_id, None)
 
 
 def test_a_file_that_is_sent_again_is_swept_over_every_hour_of_its_lines(
@@ -334,7 +340,11 @@ def test_import_enqueues_a_registered_dataset_only(
     batch_id = UUID(response.json()["batch_id"])
     assert response.json()["bytes_received"] > 0
     assert wiring.enqueued == [("import_dataset", batch_id, DATASET, "lab")]
-    assert wiring.audit_store.entries[-1].action == "ingest.import_requested"
+    asked = wiring.audit_store.entries[-1]
+    assert asked.action == "ingest.import_requested" and asked.actor_user_id is not None
+    provenance = wiring.ingest_store.batches[batch_id]["provenance"]
+    assert isinstance(provenance, BatchProvenance)
+    assert (provenance.actor_token_id, provenance.actor_user_id) == (None, asked.actor_user_id)
     unknown = client.post(
         IMPORT, json={"dataset_id": "nope", "source_label": "lab"}, headers=admin_headers
     )
@@ -360,6 +370,29 @@ def test_import_enqueues_a_registered_dataset_only(
     )
     assert forbidden.status_code == 403
     assert len(wiring.enqueued) == 1
+
+
+async def test_a_dataset_that_is_not_what_it_was_is_refused_with_the_reason(tmp_path: Path) -> None:
+    """Its checksum stands in the registry, so that nothing else is imported under its name."""
+    samples = tmp_path / "samples"
+    shutil.copytree(REPO_ROOT / "samples", samples)
+    with (samples / load_registry(samples).get(DATASET).path).open("ab") as changed:
+        changed.write(b"\n")
+    settings = make_settings(
+        cookie_secure=False,
+        spool_dir=tmp_path / "spool",
+        secret_key=TEST_SECRET_KEY,
+        samples_dir=samples,
+    )
+    wiring = FakeWiring(settings, settings.spool_dir)
+    await wiring.add_user("admin@example.test", UserRole.admin)
+    headers = await wiring.login_headers("admin@example.test")
+    with TestClient(create_app(settings, services_factory=wiring.factory())) as client:  # type: ignore[arg-type]
+        body = {"dataset_id": DATASET, "source_label": "lab"}
+        response = client.post(IMPORT, json=body, headers=headers)
+    assert response.status_code == 409 and wiring.enqueued == []
+    assert response.json()["error"]["code"] == "dataset_unavailable"
+    assert "checksum" in response.json()["error"]["message"]
 
 
 def test_batches_and_rejects_are_readable_by_analysts(

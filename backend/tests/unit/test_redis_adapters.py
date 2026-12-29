@@ -38,16 +38,17 @@ async def redis() -> AsyncIterator[fakeredis.FakeAsyncRedis]:
 async def test_hits_count_down_to_the_limit_then_refuse_until_the_window_ends(
     redis: fakeredis.FakeAsyncRedis,
 ) -> None:
-    ticker = Ticker()
+    ticker = Ticker()  # twenty seconds before the end of a minute
     limiter = RedisRateLimiter(redis, clock=ticker)
-    decisions = [
-        await limiter.hit("login_ip", "10.0.0.1", limit=3, window_seconds=60) for _ in range(4)
+    key = f"{PREFIX}:rl:login_ip:10.0.0.1:{int(ticker.now // 60)}"
+    decisions = [await limiter.hit("login_ip", "10.0.0.1", limit=3, window_seconds=60)]
+    assert 60 <= await redis.ttl(key) <= 61, "it goes by itself, also when nobody comes again"
+    decisions += [
+        await limiter.hit("login_ip", "10.0.0.1", limit=3, window_seconds=60) for _ in range(3)
     ]
     assert [d.allowed for d in decisions] == [True, True, True, False]
     assert [d.remaining for d in decisions] == [2, 1, 0, 0]
-    assert decisions[0].retry_after == 0 and 1 <= decisions[3].retry_after <= 61
-    key = f"{PREFIX}:rl:login_ip:10.0.0.1:{int(ticker.now // 60)}"
-    assert 0 < await redis.ttl(key) <= 61
+    assert [d.retry_after for d in decisions] == [0, 0, 0, 21]
     ticker.now += 60
     assert (await limiter.hit("login_ip", "10.0.0.1", limit=3, window_seconds=60)).allowed
 

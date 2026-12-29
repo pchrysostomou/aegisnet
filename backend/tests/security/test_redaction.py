@@ -335,6 +335,11 @@ def test_every_evidence_key_a_real_detector_emits_survives_as_the_type_it_emitte
                     )
                     continue
                 seen += 1
+                if not isinstance(value, (list, tuple)):
+                    told = f"{case.labels['rule_id']}.{key}: "
+                    assert not any(line.startswith(told) for line in dropped), (
+                        f"{key} is sent, and is said to be withheld as well: {dropped}"
+                    )
                 if isinstance(value, bool) or not isinstance(value, (int, float)):
                     continue
                 assert isinstance(out[key], (int, float)) and not isinstance(out[key], bool), (

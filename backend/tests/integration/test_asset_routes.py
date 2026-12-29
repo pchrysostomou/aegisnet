@@ -89,7 +89,10 @@ def test_conflicts_are_409_with_a_specific_code(
 
 
 def test_bulk_creation_is_admin_only(
-    client: TestClient, analyst_headers: dict[str, str], admin_headers: dict[str, str]
+    client: TestClient,
+    wiring: FakeWiring,
+    analyst_headers: dict[str, str],
+    admin_headers: dict[str, str],
 ) -> None:
     body = {
         "assets": [
@@ -102,6 +105,9 @@ def test_bulk_creation_is_admin_only(
     assert created.status_code == 201, created.text
     hostnames = [a["hostname"] for a in created.json()["created"]]
     assert hostnames == ["a.lab.example.test", "b.lab.example.test"]
+    entry = wiring.audit_store.entries[-1]
+    assert entry.action == "asset.bulk_created" and entry.actor_user_id is not None
+    assert entry.detail == {"count": 2, "hostnames": hostnames}
     clash = {"assets": [_spec("c.lab.example.test", "10.20.0.0/25")]}
     assert client.post(f"{ASSETS}/bulk", json=clash, headers=admin_headers).status_code == 409
     assert len(client.get(ASSETS, headers=admin_headers).json()["items"]) == 2
@@ -122,6 +128,21 @@ def test_bodies_are_validated_before_the_service(
     for body in bad:
         response = client.post(ASSETS, json=body, headers=analyst_headers)
         assert response.status_code == 422, body
+        assert response.json()["error"]["code"] == "validation_failed"
+
+
+def test_a_change_is_validated_like_a_new_asset(
+    client: TestClient, analyst_headers: dict[str, str]
+) -> None:
+    spec = _spec("h.lab.example.test", "10.0.0.0/24")
+    created = client.post(ASSETS, json=spec, headers=analyst_headers).json()
+    twice = [{"cidr": "10.0.1.0/24"}, {"cidr": "10.0.1.0/24"}]
+    two_primary = [{"cidr": f"10.0.{n}.0/24", "is_primary": True} for n in (1, 2)]
+    for networks in (twice, two_primary):
+        response = client.patch(
+            f"{ASSETS}/{created['id']}", json={"networks": networks}, headers=analyst_headers
+        )
+        assert response.status_code == 422, networks
         assert response.json()["error"]["code"] == "validation_failed"
 
 

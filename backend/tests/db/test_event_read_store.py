@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address, ip_network
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.asset_store import SqlAssetStore
@@ -159,6 +160,28 @@ async def test_stats_count_by_type_and_hour(loaded: object, events: EventReadSer
     assert [moment.hour for moment, _ in stats.by_hour] == [9, 10]
     assert [count for _, count in stats.by_hour] == [1, 12]
     assert (await events.stats(_query(event_types=(EventType.ssh,)))).total == 1
+
+
+async def test_the_statistics_are_one_question_that_an_index_answers(
+    loaded: object, events: EventReadService, app_engine: AsyncEngine
+) -> None:
+    """The index begins with the type, so the question has to name the types, and it holds only
+    the type and the time. A month of a house with twenty devices is 4.5 million events: read from
+    the table they took longer than a question may, and the answer was always a 503."""
+    asked: list[str] = []
+
+    def note(*call: object) -> None:
+        asked.append(str(call[2]))
+
+    event.listen(app_engine.sync_engine, "before_cursor_execute", note)
+    try:
+        everything = await events.stats(_query())
+    finally:
+        event.remove(app_engine.sync_engine, "before_cursor_execute", note)
+    (question,) = asked
+    assert set(re.findall(r"events\.(\w+)", question)) == {"event_type", "event_time"}
+    assert "events.event_type IN" in question
+    assert [name for name, _ in everything.by_type] == [kind.value for kind in EventType]
 
 
 async def test_batches_and_rejects_are_listed_with_cursors(

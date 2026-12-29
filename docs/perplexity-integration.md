@@ -109,9 +109,14 @@ There is no setting that disables certificate verification, and there will not b
 
 ## Asking for one
 
+From the command line, with a case number that `make incidents` lists:
+
 ```bash
-make brief REF=AEG-2026-0001            # from the command line
+make brief REF=…
 ```
+
+Over HTTP:
+
 ```
 POST /api/v1/incidents/{id}/briefs      # analyst; 201 with the brief, or with the failure
 GET  /api/v1/incidents/{id}/briefs      # viewer; every version, newest first
@@ -125,8 +130,8 @@ and versioned: asking again writes v2 rather than replacing v1 (ADR-031).
 nothing. On a case of the demonstration, or of any other registered dataset, it answers `201` with the
 committed sample in [`samples/briefs/`](../samples/briefs), stored under `source: offline_fixture`. Nothing
 leaves the machine, and nothing in the answer pretends a model wrote it. The sample tells of the
-demonstration's attack in four steps, `AEG-2026-0001`. It is read like a real answer, so on another case its
-figures come out marked. It never stands on a case of your own network (ADR-047), and never in the place of a
+demonstration's attack in four steps, the first of its three cases. It is read like a real answer, so on
+another case its figures come out marked. It never stands on a case of your own network (ADR-047), and never in the place of a
 *real* failure: `http_503` is recorded as `http_503`.
 
 ## When it fails

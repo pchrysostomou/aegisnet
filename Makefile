@@ -413,12 +413,12 @@ correlate: require-env ## Group uncorrelated alerts into incidents (FROM=... TO=
 incidents: require-env ## List incidents, newest first (OPEN=1 hides closed cases)
 	$(COMPOSE) run --rm api python -m aegisnet.cli incidents $(if $(OPEN),--open,)
 
-brief: require-env ## Ask for an investigation brief on one case (REF=AEG-2026-0001)
+brief: require-env ## Ask for an investigation brief on one case (REF=AEG-YYYY-0001)
 	@# Off unless BRIEF_ENABLED and a key are set. Without them a case of the demonstration gets
 	@# the committed sample, clearly labelled, and a case of your own network gets nothing.
 	$(COMPOSE) run --rm api python -m aegisnet.cli brief $(REF)
 
-incident: require-env ## Show one incident by case number or id (REF=AEG-2026-0001)
+incident: require-env ## Show one incident by case number or id (REF=AEG-YYYY-0001)
 	$(COMPOSE) run --rm api python -m aegisnet.cli incident $(REF)
 
 load-test: require-env ## Drive the running stack's rate limits under concurrency
@@ -445,7 +445,7 @@ retention: require-env ## Show what the retention policy would remove (APPLY=1 r
 	@# this is the one command here that destroys something (ADR-033).
 	$(COMPOSE) run --rm api python -m aegisnet.cli retention $(if $(APPLY),--apply,)
 
-export: require-env ## Write one case out as Markdown (REF=AEG-2026-0001, > case.md)
+export: require-env ## Write one case out as Markdown (REF=AEG-YYYY-0001, > case.md)
 	@# Deterministic: the same records give the same bytes, so two exports can be diffed.
 	@# `@`-prefixed because the docs teach `make export REF=… > case.md`, and make echoes an
 	@# unprefixed recipe line to *stdout*, which would put the docker command in the Markdown.

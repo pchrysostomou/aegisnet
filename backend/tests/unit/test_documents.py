@@ -76,3 +76,18 @@ def test_no_command_has_a_comment_behind_it() -> None:
         for line in _commands(text)
         if re.search(r"(^|\s)#(\s|$)", line)
     ] == []
+
+
+def test_the_steps_of_an_update_fetch_the_patches_of_every_image() -> None:
+    """The images are pinned by tag so that security patches arrive (R-10). `make up` takes what is
+    there, so whoever followed the steps kept the PostgreSQL and the Redis of the first day."""
+    texts = _read("README.md", "Makefile", "docs/live-sensor.md")
+    build = re.search(r"^build:.*\n((?:\t.*\n)+)", texts.pop("Makefile"), re.MULTILINE)
+    assert build is not None
+    assert "$(COMPOSE) pull --ignore-buildable\n" in build[1], "PostgreSQL and Redis"
+    assert "$(COMPOSE) build --pull\n" in build[1], "what our own images are built on"
+
+    for name, text in texts.items():
+        steps = re.search(r"`git pull`[^.]*`make up`", text)
+        assert steps is not None, f"{name} says how to update"
+        assert "`make build`" in steps[0], name

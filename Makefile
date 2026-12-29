@@ -105,8 +105,11 @@ compose-config: require-env ## Validate every Compose manifest without starting 
 	$(COMPOSE) -f $(LAB_COMPOSE) --profile lab config --quiet
 	@echo "compose-config OK"
 
-build: require-env ## Build the images of the api, worker, scheduler and web services
-	$(COMPOSE) build
+# `make up` takes the base images that are there, so that it also works without a connection.
+# This is what fetches their newest patches, and those of PostgreSQL and Redis.
+build: require-env ## Fetch the newest patches of every image, and build on them
+	$(COMPOSE) pull --ignore-buildable
+	$(COMPOSE) build --pull
 
 # The fresh-clone gate from ADR-011: `make bootstrap && make up`. Every service has a
 # healthcheck, so --wait returns only once all six report healthy (or fails after the

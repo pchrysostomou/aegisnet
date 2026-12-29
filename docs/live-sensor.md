@@ -200,10 +200,11 @@ it down at once, or a minute after a short connection is over.
 - **"In what it answered somebody outside"** is about a machine that strangers can reach, a web server for instance. A
   back door answers whoever calls it, and so does a page that shows what somebody has searched for. The server's own log
   says what the caller had asked for.
-- **New signatures come every day,** and Suricata goes on listening while it reads them. `journalctl -u
-  aegisnet-signatures` says why they did not come. Until they do, the last ones stay in force. The same job writes
-  `HOME_NET` anew, because a provider may change the IPv6 prefix of a house. `HOME_NETWORKS` you would have to change
-  yourself.
+- **New signatures come every day,** and Suricata goes on listening while it reads them. If they stop coming, the last
+  ones stay in force and the dashboard goes on counting them, so it cannot tell you. Look once a month: `systemctl
+  --failed` on the sensor should not name `aegisnet-signatures`. If it does, `journalctl -u aegisnet-signatures` says
+  why. The same job writes `HOME_NET` anew, because a provider may change the IPv6 prefix of a house. `HOME_NETWORKS`
+  you would have to change yourself.
 - **A newer version for the sensor** leaves two files alone that are yours, `/etc/suricata/disable.conf` and the one with
   the token. The commands of sections 2 and 3 would write both anew, so use these, in the folder of the clone:
 

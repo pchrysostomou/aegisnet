@@ -51,6 +51,17 @@ def test_no_command_asks_for_a_case_of_a_certain_year() -> None:
     ] == []
 
 
+def test_the_guide_says_how_to_see_that_a_job_of_the_sensor_fails() -> None:
+    """A job that a timer starts fails where nobody looks. Signatures that had stopped coming for a
+    year looked like today's: as many as before, and nothing on the dashboard."""
+    guide = " ".join(_read(FOR_A_SENSOR)[FOR_A_SENSOR].split())
+    jobs = [path.stem for path in (REPO_ROOT / "infra/sensor").glob("*.timer")]
+    assert jobs
+    for job in jobs:
+        assert f"`systemctl --failed` on the sensor should not name `{job}`" in guide, job
+        assert f"`journalctl -u {job}` says why" in guide, job
+
+
 def _commands(text: str) -> Iterator[str]:
     """The lines that somebody may paste into a terminal."""
     language = None

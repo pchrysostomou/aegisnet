@@ -57,3 +57,4 @@ as E-27. The key at the top of the [status log](../history/status-log.md) explai
 | [ADR-051](ADR-051-a-flood-of-alerts-neither-buries-the-queue-nor-stops-it.md) | A flood of alerts neither buries the queue nor stops it |
 | [ADR-052](ADR-052-a-source-is-a-page-that-the-search-returned.md) | A source is a page that the search returned |
 | [ADR-053](ADR-053-a-case-says-who-worked-on-it.md) | A case says who worked on it |
+| [ADR-054](ADR-054-a-page-runs-only-what-was-sent-with-it.md) | A page runs only what was sent with it |

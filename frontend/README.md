@@ -72,7 +72,7 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 | `src/lib/` (the rest) | `session-ended.ts` (back to `/login` when the API has ended the session), `safe-path.ts` (where a sign-in may land), `visible.ts` (writes out characters that do not show), `form.ts`, `qr.ts`, `evidence.ts` (one reader per rule: what it measured, in a sentence and a table), `names.ts`, `service-text.ts`, `beacon-evidence.ts` |
 | `src/app/assets/`, `src/app/audit/` | The inventory, and the audit trail an admin reads |
 | `src/app/api/health/` | What Compose's healthcheck calls |
-| `src/proxy.ts` | Renews an expired session before the render, redirects signed-out users to `/login`, and answers `503` with a page that tries again when the API cannot be reached |
+| `src/proxy.ts` | Renews an expired session before the render, redirects signed-out users to `/login`, and answers `503` with a page that tries again when the API cannot be reached. It also puts the content policy on every answer: a script, a font or a picture from somewhere else has to be named there (ADR-054) |
 | `e2e/` | The browser suite; `playwright/.auth/` holds live sessions and is gitignored |
 
 ## Commands

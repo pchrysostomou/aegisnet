@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
 /**
  * Signing in for real, through the form, against the running API.
@@ -49,5 +49,23 @@ export function statePath(role: "analyst" | "viewer"): string {
   return path.join(process.cwd(), "playwright", ".auth", `${role}.json`);
 }
 
-export const test = base;
-export { expect } from "@playwright/test";
+/**
+ * What the browser refused because of the content policy, while one test ran.
+ *
+ * Every test of the suite has it, and a test that leaves something in it fails: whatever a page
+ * needs is allowed by name, and nothing else is there (T-4.4, ADR-054).
+ */
+export const test = base.extend<{ refused: string[] }>({
+  refused: [
+    async ({ context }, use) => {
+      const refused: string[] = [];
+      context.on("console", (message) => {
+        if (message.text().includes("Content Security Policy")) refused.push(message.text());
+      });
+      await use(refused);
+      expect(refused, "the content policy refused something that a page asked for").toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+export { expect };

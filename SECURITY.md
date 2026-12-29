@@ -73,6 +73,9 @@ AegisNet is finished and no longer maintained. This is its last release, and no 
   in the page can read them, and the browser never learns the API's address. The browser drops them
   after twelve hours without use, long before the refresh token itself would run out
   ([ADR-026](docs/adr/ADR-026-the-dashboard-holds-the-session-and-the-browser-holds-nothing.md)).
+  Every page also says what it may run: the scripts that were sent with it, and nothing that somebody
+  got into a name, a note or a brief. It loads nothing from another machine
+  ([ADR-054](docs/adr/ADR-054-a-page-runs-only-what-was-sent-with-it.md)).
 - **Service tokens** are the only credential ingest sensors hold. They carry the `ingest_service` role
   and can do nothing but ingest, report on their own sensor and read the version route. They are
   minted, renewed and revoked from the operator CLI (`make create-service-token`,

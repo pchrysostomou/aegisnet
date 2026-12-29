@@ -67,16 +67,38 @@ function renewedCookieHeader(request: NextRequest, renewed: readonly SessionCook
 
 const RETRY_SECONDS = 10;
 
+/** What a page may load and run, sent with every one of them (T-4.4, ADR-054).
+ *
+ * Text from a log is drawn as text, and this is for the day somebody gets that wrong. A script runs
+ * when it carries the word of this one answer, or when such a script loaded it. Text that became
+ * markup knows no such word, and it reaches no other machine either. */
+function contentPolicy(nonce: string): string {
+  // `pnpm dev` alone: React rebuilds stack traces with `eval`, and Next's error overlay brings its
+  // own styles.
+  const developing = process.env.NODE_ENV === "development";
+  return [
+    "default-src 'none'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${developing ? " 'unsafe-eval'" : ""}`,
+    `style-src 'self' ${developing ? "'unsafe-inline'" : `'nonce-${nonce}'`}`,
+    "img-src 'self'",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
 /** Written out here and not a page of the app: a rewrite loses its status, and a page would ask
  * the API who is reading it. Nothing of the request is in it. */
-const UNAVAILABLE_PAGE = `<!doctype html>
+const unavailablePage = (nonce: string) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="${RETRY_SECONDS}">
 <title>Not available — AegisNet</title>
-<style>
+<style nonce="${nonce}">
 :root { color-scheme: light dark; }
 body { max-width: 34rem; margin: 18vh auto 0; padding: 0 1.25rem; font: 1rem/1.6 system-ui, sans-serif; }
 </style>
@@ -91,8 +113,8 @@ body { max-width: 34rem; margin: 18vh auto 0; padding: 0 1.25rem; font: 1rem/1.6
 </html>
 `;
 
-function unavailable(): NextResponse {
-  return new NextResponse(UNAVAILABLE_PAGE, {
+function unavailable(nonce: string): NextResponse {
+  return new NextResponse(unavailablePage(nonce), {
     status: 503,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
@@ -103,16 +125,29 @@ function unavailable(): NextResponse {
 }
 
 export async function proxy(request: NextRequest) {
+  const nonce = crypto.randomUUID();
+  const policy = contentPolicy(nonce);
+  // Next reads the policy from the request it renders, and gives its own scripts the nonce.
+  const headers = new Headers(request.headers);
+  headers.set("content-security-policy", policy);
+  const response = await answer(request, headers, nonce);
+  response.headers.set("Content-Security-Policy", policy);
+  return response;
+}
+
+/** The answer to a request, or the request handed on to its page with these `headers`. */
+async function answer(request: NextRequest, headers: Headers, nonce: string) {
+  const onward = () => NextResponse.next({ request: { headers } });
   const pathname = request.nextUrl.pathname;
   if (PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
-    return NextResponse.next();
+    return onward();
   }
 
-  if (request.cookies.has(ACCESS_COOKIE)) return NextResponse.next();
+  if (request.cookies.has(ACCESS_COOKIE)) return onward();
 
   const session = request.cookies.get(SESSION_COOKIE)?.value;
   if (!session) {
-    if (isForm(request)) return NextResponse.next();
+    if (isForm(request)) return onward();
     return NextResponse.redirect(loginUrl(request, pathname, false));
   }
 
@@ -120,11 +155,11 @@ export async function proxy(request: NextRequest) {
   try {
     renewed = await renew(session);
   } catch (error) {
-    if (!(error instanceof ApiError && error.isUnauthenticated)) return unavailable();
+    if (!(error instanceof ApiError && error.isUnauthenticated)) return unavailable(nonce);
     // A refresh token the API will not honour is a session that is over — including the case
     // where it was replayed and the API revoked the whole chain on purpose. The cookies stay until
     // the next page is asked for, because taking them away here would draw this one again.
-    if (isForm(request)) return NextResponse.next();
+    if (isForm(request)) return onward();
     const response = NextResponse.redirect(loginUrl(request, pathname, true));
     response.cookies.delete(ACCESS_COOKIE);
     response.cookies.delete(SESSION_COOKIE);
@@ -133,9 +168,8 @@ export async function proxy(request: NextRequest) {
 
   // The new cookies go on both the onward request and the response: the former so this render
   // sees them, the latter so the browser keeps them.
-  const headers = new Headers(request.headers);
   headers.set("cookie", renewedCookieHeader(request, renewed));
-  const response = NextResponse.next({ request: { headers } });
+  const response = onward();
   const address = addressOf(request.headers);
   for (const cookie of renewed) {
     response.cookies.set(cookie.name, cookie.value, cookieOptions(cookie.maxAge, address));

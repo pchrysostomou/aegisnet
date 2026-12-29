@@ -188,7 +188,7 @@ flowchart LR
   sweep raises no second alert. An import that was cut off can simply run again.
 - **Least privilege is in the database's own grants.** The services' role cannot change the schema, an audit
   entry or a stored brief. Another role can delete what is too old and can write nothing.
-- **Decisions are written down.** [Forty-four records](docs/adr/README.md) say what was decided and why, and
+- **Decisions are written down.** [Forty-six records](docs/adr/README.md) say what was decided and why, and
   several say what turned out to be wrong.
 
 It is Python 3.12 with FastAPI, SQLAlchemy and Dramatiq, PostgreSQL 16, Redis 7, and Next.js 16 with React 19

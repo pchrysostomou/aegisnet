@@ -224,7 +224,7 @@ What is normal for an asset, used by D-005. A nightly job writes it, never a det
 
 `id`, `asset_id` → `assets`, `metric` enum(`outbound_bytes_per_hour`,`distinct_dest_per_hour`,`dns_queries_per_hour`),
 `window_days` int, `mean` double, `stddev` double, `p95` double, `sample_count` int, `computed_at`. Unique on
-`(asset_id, metric, window_days)`.
+`(asset_id, metric, window_days)`. Of several rows for one asset, D-005 uses the one that was computed last.
 
 ---
 

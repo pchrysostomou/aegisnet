@@ -157,3 +157,47 @@ async def test_the_sweep_puts_the_asset_baseline_on_the_window_by_address() -> N
         clock=clock,
     )
     assert (await blind.sweep(WINDOW_START, WINDOW_START + timedelta(hours=1))).alerts_created == 0
+
+
+async def test_the_newest_baseline_counts_and_not_the_one_over_the_most_days() -> None:
+    """`make recompute-baselines WINDOW_DAYS=30` writes a row of its own, and the nightly job goes
+    on writing the one over seven days. The rule read the longer one for ever: a year later an
+    ordinary hour was compared with what the machine had done back then."""
+    clock = Clock(WINDOW_START + timedelta(days=8))
+    assets, events = FakeAssetStore(), FakeEventStore()
+    service = AssetService(assets, clock=clock)
+    network = {"hostname": "a.lab.example.test", "networks": [{"cidr": "10.10.0.0/24"}]}
+    asset = await service.create(AssetSpec.model_validate({**network, "environment": "lab"}))
+    for i in range(40):
+        events.rows[uuid4()] = _flow(WINDOW_START + timedelta(seconds=10 + i * 30), 10 * MIB)
+
+    async def alerts(*computed: tuple[int, timedelta, int]) -> int:
+        baselines = FakeBaselineStore()
+        for window_days, ago, usual in computed:
+            await baselines.upsert(
+                asset_id=asset.id,
+                metric=BaselineMetric.outbound_bytes_per_hour,
+                window_days=window_days,
+                mean=usual,
+                stddev=0,
+                p95=usual,
+                sample_count=168,
+                now=clock.now - ago,
+            )
+        detection = DetectionService(
+            FakeRuleStore(),
+            FakeDetectorRunStore(),
+            FakeAlertStore(),
+            events,
+            service,
+            baselines=baselines,
+            detectors=[VolumeAnomalyDetector()],
+            clock=clock,
+        )
+        end = WINDOW_START + timedelta(hours=1)
+        return (await detection.sweep(WINDOW_START, end)).alerts_created
+
+    year, night = timedelta(days=365), timedelta(hours=6)
+    assert await alerts((30, year, 30 * MIB)) == 1, "400 MiB, where 30 were usual"
+    assert await alerts((30, year, 30 * MIB), (7, night, 300 * MIB)) == 0, "300 are usual now"
+    assert await alerts((30, night, 300 * MIB), (7, year, 30 * MIB)) == 0

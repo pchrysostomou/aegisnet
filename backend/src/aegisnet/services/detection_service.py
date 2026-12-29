@@ -361,12 +361,15 @@ class DetectionService:
 
     async def _baselines_for(self, events: Sequence[EventRow]) -> dict[str, Baseline]:
         """Address → its asset's outbound baseline, for the addresses the window contains.
-        Precomputed rows only (ADR-019); an address whose asset has none gets no entry."""
+        Precomputed rows only (ADR-019); an address whose asset has none gets no entry. An asset
+        has one row for each length of time that was ever asked for, and the newest counts: only
+        the nightly one is kept up to date."""
         if self._baselines is None:
             return {}
         rows = await self._baselines.list(metric=BaselineMetric.outbound_bytes_per_hour)
         if not rows:
             return {}
+        newest_last = sorted(rows, key=lambda row: (row.computed_at, row.window_days))
         by_asset = {
             row.asset_id: Baseline(
                 metric=row.metric.value,
@@ -376,7 +379,7 @@ class DetectionService:
                 p95=row.p95,
                 sample_count=row.sample_count,
             )
-            for row in rows
+            for row in newest_last
         }
         senders = {event.src_ip for event in events if event.src_ip is not None}
         owners = await self._assets.resolve_many(senders)

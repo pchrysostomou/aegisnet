@@ -4,13 +4,12 @@ The short version, for somebody deciding whether the [README](../README.md) is w
 
 ## What it is
 
-A defensive network threat-detection lab that runs on one machine with `docker compose`. It
-reads Suricata EVE logs, with Zeek connection and DNS logs as further evidence, runs six deterministic
-detectors over bounded windows — port scan, authentication-failure burst, DNS anomaly, periodic
-beaconing, outbound volume against a per-asset baseline, and malware that the sensor's signatures
-know — groups the alerts about one host into an incident, and gives an analyst a dashboard to work the
-case in. The case exports as a Markdown document that is byte-identical for as long as the case and the
-records behind it stay the same.
+A defensive network threat-detection lab that runs on one machine with `docker compose`. It reads the logs
+of a Suricata sensor, with Zeek's as further evidence. Six deterministic rules look for port scans, bursts
+of failed logins, odd DNS, machines that call the same place at steady intervals, far more data going out
+than is normal for a machine, and malware that the sensor's signatures know. Alerts about one address
+become one case, and an analyst works it on a dashboard. A case exports as a Markdown document, the same
+bytes for as long as the case and the records behind it stay the same.
 
 It does not scan, probe, block or respond to anything, and it never will. Every published port
 binds to loopback.
@@ -36,9 +35,9 @@ timeline, the brief and the notes.</sub></p>
 - **The AI part is a witness, not an authority.** The optional investigation brief receives
   derived numbers and opaque tokens, never addresses or log text; what comes back can recommend
   only from a fixed list of things a person does, and has no field through which it could
-  change a severity or a status. It is off by default and **no call has ever been made from
-  this repository** — the brief in [the screenshot](screenshots/incident-case.png) is a committed
-  offline sample.
+  change a severity or a status. It is off by default, and **nobody has asked the real model for a
+  brief from this repository**: the one in [the screenshot](screenshots/incident-case.png) is a
+  committed offline sample.
 - **More than forty ADRs**, each written when the decision was made, several of them recording a
   decision that was later found to be wrong and what replaced it.
 

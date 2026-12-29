@@ -8,8 +8,8 @@
 
 **A network threat-detection lab that runs on one machine.** AegisNet reads the logs of a Suricata or Zeek
 sensor, looks for six signs of trouble, groups what it finds into cases, and gives an analyst a dashboard to
-work them. Its rules are deterministic, and every alert can show the numbers it was raised on. Nothing in it
-scans, blocks or contacts the network it watches.
+work them. The same traffic always gives the same alerts, and each one shows the numbers it was raised on.
+Nothing in it scans, blocks or contacts the network it watches.
 
 <p align="center">
   <a href="docs/screenshots/incident-queue.png"><img src="docs/screenshots/incident-queue.png" width="880" alt="The incident queue with three cases. One is critical, because four rules agree about one machine. The other two are port scans."></a>
@@ -205,11 +205,11 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | 49 cases written for the rules, 26 of which have to stay quiet | All judged as they were labelled |
 | A made-up attack in four steps, with two unrelated scans around it | Three cases, as intended |
 | Real Suricata output from the project's own lab | Four rules fire on it. D-005 needs a day of history first, and no malware runs there for D-006 |
-| Recordings of 54 infected computers that no rule was designed with, read by the sensor of the guide | At least one rule names 34 of them, eight by nothing but a signature of that malware. The other 20 go unnoticed |
-| Recordings of 18 clean computers, likewise | Three are named by mistake |
-| Eight days of a house full of devices with nothing wrong | 11 to 15 alerts a day about services that the devices themselves call, and on one day six about a machine that opened 1,774 SSH sessions with two of them. Whoever ticks off each service once has 15 of the first kind to look at on the first day, and twelve in the seven days after it |
-| A rehearsal of a live network: for seven hours a sensor listened while recordings of that house and of an infected device were played back at their own pace, and other machines guessed passwords and scanned | The cases opened by themselves, for the infected device within four minutes of its first call and for the others within three. No record was lost while parts of the system were stopped |
-| Two computers with ransomware, played back on the wire of a sensor that was set up from nothing | Each was a case by itself within two minutes: one of its first call to its server, the other of its first attempt to spread |
+| Recordings of 54 infected computers that no rule was designed with, read by the sensor of the guide | The rules find 34 of them, eight of those only because a signature knows that malware. The other 20 go unnoticed |
+| Recordings of 18 clean computers, read in the same way | Three are accused by mistake |
+| Eight days of a house full of devices, with nothing wrong | 11 to 15 alerts a day about devices that call a service of theirs at steady intervals. Whoever marks each service as expected when it first turns up has 15 to look at on the first day, and twelve in the next seven days together. One day had six more, about a scanner that opened 1,774 SSH sessions with two of the devices |
+| A rehearsal of a live network. For seven hours a sensor listened to recordings of that house and of an infected device, played back at their own pace, while other machines guessed passwords and scanned | The cases opened by themselves: within four minutes of the infected device's first call, and within three for the others. No record was lost, although parts of the system were stopped meanwhile |
+| Recordings of two computers with ransomware, played back to a sensor that had just been set up from nothing | For each of them a case opened within two minutes of the first thing that the malware did. One called its server, the other tried to spread |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
 More than 2,900 tests need nothing but Python, 189 run against a real PostgreSQL, and a browser suite uses the

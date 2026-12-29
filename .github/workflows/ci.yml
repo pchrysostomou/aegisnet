@@ -33,6 +33,7 @@ jobs:
   backend:
     name: backend · ruff, mypy, pytest
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: backend
@@ -85,6 +86,7 @@ jobs:
   frontend:
     name: frontend · tsc, eslint, vitest, next build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
@@ -118,6 +120,7 @@ jobs:
   manifests:
     name: manifests · compose config, hadolint, ignore rules
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -154,6 +157,7 @@ jobs:
     # on the runner.
     name: migrations · upgrade, grants, downgrade on PostgreSQL 16
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -177,6 +181,7 @@ jobs:
     # Every service has a healthcheck, so `--wait` only returns once all six report healthy.
     name: stack · compose up --build reaches healthy, migrate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [backend, frontend, manifests, migrations]
     steps:
       - uses: actions/checkout@v7
@@ -349,6 +354,7 @@ jobs:
     # built from this project's own runtime image, and Suricata is never pulled.
     name: lab · the isolation is asked of a running container
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -388,6 +394,7 @@ jobs:
     # control, and that the workflow reaches the API.
     name: e2e · playwright against the running stack
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [stack]
     steps:
       - uses: actions/checkout@v7

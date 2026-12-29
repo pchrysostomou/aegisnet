@@ -29,6 +29,7 @@ test("the queue says how the sensor is doing", async ({ page, playwright }) => {
   await expect(sensors.getByText(/heard 1 minute ago|all heard in the last/)).toBeVisible();
   await expect(sensors.getByText("hears no traffic at all")).toHaveCount(0);
   await sensors.locator("summary").click();
-  await expect(sensors.getByRole("cell", { name: "182,334 in 10 minutes" })).toBeVisible();
+  // `.first()`: a second run with another token leaves two sensors that said the same.
+  await expect(sensors.getByRole("cell", { name: "182,334 in 10 minutes" }).first()).toBeVisible();
   await sensor.dispose();
 });

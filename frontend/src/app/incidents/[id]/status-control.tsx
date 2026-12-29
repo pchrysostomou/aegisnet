@@ -3,7 +3,8 @@
 import { useState } from "react";
 
 import { STATUS_MEANS, STATUS_WORDS } from "@/components/badges";
-import { isClosed, type CaseService, type IncidentStatus } from "@/lib/api/schemas";
+import type { CaseService, IncidentStatus } from "@/lib/api/schemas";
+import { isClosed } from "@/lib/case-status";
 
 import { moveStatus } from "./actions";
 import { RememberServices } from "./remember-services";

@@ -59,6 +59,13 @@ export const test = base.extend<{ refused: string[] }>({
   refused: [
     async ({ context }, use) => {
       const refused: string[] = [];
+      // A script that tries `eval` and catches the refusal leaves nothing in the console, so the
+      // page itself says there what the browser refused.
+      await context.addInitScript(() => {
+        addEventListener("securitypolicyviolation", (event) => {
+          console.error(`Content Security Policy: ${event.effectiveDirective} ${event.blockedURI}`);
+        });
+      });
       context.on("console", (message) => {
         if (message.text().includes("Content Security Policy")) refused.push(message.text());
       });

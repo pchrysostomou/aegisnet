@@ -5,7 +5,8 @@ import { z } from "zod";
 
 import { ApiError } from "@/lib/api/client";
 import { addNote, changeStatus, generateBrief } from "@/lib/api/incidents";
-import { incidentStatus, isClosed } from "@/lib/api/schemas";
+import { incidentStatus } from "@/lib/api/schemas";
+import { isClosed } from "@/lib/case-status";
 import { text } from "@/lib/form";
 import { hasEnded } from "@/lib/session-ended";
 

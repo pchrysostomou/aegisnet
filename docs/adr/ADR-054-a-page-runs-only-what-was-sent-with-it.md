@@ -37,6 +37,9 @@ published version named this on 29 December 2026.
   nothing, because every page says who is signed in and was drawn that way already.
 - Whoever adds a script, a font or a picture from somewhere else has to name the place in `src/proxy.ts`. Until then a browser
   test fails and says what was refused.
+- What reads the API's answers stays on the server. The library that checks them tries `eval` as soon as a browser loads
+  it, goes on without it when that is refused, and is 116 kB that no page needs. So a component that runs in the browser
+  takes types from `src/lib/api/schemas.ts` and nothing else, or a browser test fails.
 - While somebody develops the dashboard, React needs `eval` and the error overlay of Next.js brings its own styles, so
   `pnpm dev` allows both. The built one allows neither.
 

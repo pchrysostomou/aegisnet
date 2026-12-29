@@ -15,7 +15,8 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
   minimum severity and open-only, paginated by the API's keyset cursor. Above it stands how the sensors
   are doing ([ADR-050](../docs/adr/ADR-050-a-sensor-says-how-it-is-doing.md)), and what to do when one is not.
 - **The boundary**: `src/lib/api/schemas.ts` restates the API's DTOs as zod schemas and every
-  response is parsed before a component sees it.
+  response is parsed before a component sees it. That happens on the server, so a component that runs in the
+  browser imports types from there and nothing else.
 - **The case view**: the linked alerts, the timeline, and the notes analysts wrote. Repeated D-004
   alerts about one destination share one row that opens.
   An analyst also gets a status control — offering exactly the moves the API listed in
@@ -69,7 +70,7 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 | `src/components/` | What the pages draw with: badges, timestamps, the alert table of a case, what a rule measured, what the sensor saw, how the sensors are doing, why a page has nothing to show, `SafeMarkdown`, the brief panel, the citation list, the new-password fields, the section links. All display only except `masthead`, which asks the API who is signed in |
 | `src/lib/api/` | The one module that talks to the API, and the schemas it parses with |
 | `src/lib/session.ts` | Cookie names, lifetimes, when a cookie needs https, and the role check the UI draws controls from |
-| `src/lib/` (the rest) | `session-ended.ts` (back to `/login` when the API has ended the session), `safe-path.ts` (where a sign-in may land), `visible.ts` (writes out characters that do not show), `form.ts`, `qr.ts`, `evidence.ts` (one reader per rule: what it measured, in a sentence and a table), `names.ts`, `service-text.ts`, `beacon-evidence.ts` |
+| `src/lib/` (the rest) | `session-ended.ts` (back to `/login` when the API has ended the session), `safe-path.ts` (where a sign-in may land), `visible.ts` (writes out characters that do not show), `case-status.ts` (which statuses close a case), `form.ts`, `qr.ts`, `evidence.ts` (one reader per rule: what it measured, in a sentence and a table), `names.ts`, `service-text.ts`, `beacon-evidence.ts` |
 | `src/app/assets/`, `src/app/audit/` | The inventory, and the audit trail an admin reads |
 | `src/app/api/health/` | What Compose's healthcheck calls |
 | `src/proxy.ts` | Renews an expired session before the render, redirects signed-out users to `/login`, and answers `503` with a page that tries again when the API cannot be reached. It also puts the content policy on every answer: a script, a font or a picture from somewhere else has to be named there (ADR-054) |

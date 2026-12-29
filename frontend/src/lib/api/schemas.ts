@@ -27,14 +27,6 @@ export const incidentStatuses = [
 export const incidentStatus = z.enum(incidentStatuses);
 export type IncidentStatus = z.infer<typeof incidentStatus>;
 
-export const closedStatuses: readonly IncidentStatus[] = [
-  "closed_true_positive",
-  "closed_false_positive",
-  "closed_benign",
-];
-
-export const isClosed = (status: IncidentStatus): boolean => closedStatuses.includes(status);
-
 export const timelineEntryType = z.enum([
   "alert_fired",
   "observation",

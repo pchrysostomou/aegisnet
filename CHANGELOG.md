@@ -32,6 +32,7 @@ in: put `RATE_LIMIT_LOGIN_PER_15MIN=20` and `RATE_LIMIT_LOGIN_IP_PER_15MIN=50` i
 - The moves of a case are offered in the order of the work. The first one for a new case used to close it.
 - An account can only be made for an address that a browser accepts in the sign-in form.
 - The audit section can be read on a phone, and an empty queue says that cases open by themselves.
+- The page of a case loads a fifth less script, because what checks the API's answers stays on the server.
 
 ### Fixed
 

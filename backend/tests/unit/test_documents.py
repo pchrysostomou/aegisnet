@@ -119,11 +119,16 @@ def test_the_steps_of_an_update_fetch_the_patches_of_every_image() -> None:
 
 
 def test_whoever_updates_is_told_how_to_have_the_space_back() -> None:
-    """Every update leaves the images of before behind, and no page said so."""
-    readme = _read("README.md")["README.md"]
+    """Every update leaves behind what it replaced. Nearly all of that is in the builder's cache,
+    and the README named only `docker image prune`, which does not look there."""
+    texts = _read("README.md", ".github/workflows/ci.yml")
+    readme, checks = texts["README.md"], texts[".github/workflows/ci.yml"]
     update = re.search(r"\*\*Updating an older version\?\*\*(.*?)\n>\n", readme, re.DOTALL)
     assert update is not None
-    assert "`docker image prune`" in update[1]
+    commands = re.findall(r"`(docker [a-z ]+)`", update[1])
+    assert commands == ["docker image prune", "docker builder prune"]
+    for command in commands:
+        assert f" {command} --force\n" in checks, "and there the data has to stay"
 
 
 def test_the_steps_of_an_update_run_on_a_real_docker() -> None:

@@ -1,6 +1,6 @@
 # AegisNet: project status
 
-**Complete · last version [v2.3.0](../CHANGELOG.md#230--2026-12-29), 2026-12-29 · no longer maintained**
+**Complete · last version [v2.3.1](../CHANGELOG.md#231--2026-12-30), 2026-12-30 · no longer maintained**
 
 AegisNet is finished. Every phase of the original [delivery plan](delivery-plan.md) shipped in v1.0.0
 (2026-09-06). Version 2.1.0 added native Zeek evidence, an independent measurement on real benign traffic
@@ -10,7 +10,7 @@ for malware that is already known, and can be connected to a network of your own
 by itself, says what their addresses are called and when a sensor has gone quiet, added two-step sign-in,
 reads a brief before anybody is shown it, and checked every document against the code. Version 2.3.0 is what
 two reviews of that release found: a case says who worked on it, and one analyst no longer undoes what another
-has decided without seeing it.
+has decided without seeing it. Version 2.3.1 corrects what the kinds of check found that had never been made.
 Dependencies are frozen, so a new advisory against a pinned version is expected rather than a regression.
 
 This page says what exists, what was verified and what was not. The working record up to 2026-12-25 is
@@ -41,6 +41,7 @@ trackers for each phase, and the decisions made along the way. What was measured
 | Sessions that end where they are stored, and an outage that says so instead of signing people out | v2.2.0 | [ADR-042](adr/ADR-042-a-session-ends-where-it-is-stored.md) |
 | Closing an account or changing its role, a backup that CI restores, and sweeps that split a busy interval | v2.2.0 | [`CHANGELOG.md`](../CHANGELOG.md) |
 | Cases that say who worked on them, a page that is out of date and moves nothing, and pages that run no script but their own | v2.3.0 | [ADR-053](adr/ADR-053-a-case-says-who-worked-on-it.md) · [ADR-024](adr/ADR-024-incident-api-workflow-enforcement-and-analyst-text.md) · [ADR-054](adr/ADR-054-a-page-runs-only-what-was-sent-with-it.md) |
+| No new part. Corrections of what other browsers, a screen reader, a year of data and mistakes made on purpose had shown | v2.3.1 | [`CHANGELOG.md`](../CHANGELOG.md) |
 
 ## Definition of done for v1.0.0
 
@@ -114,6 +115,10 @@ All nine conditions were met. The evidence for each one is in the
 - **Size.** Two logs of 150,060 lines each, over the same eight hours, were uploaded at the same moment to
   the stack on one machine. Both were stored after five minutes and swept in two halves, and the port scan
   hidden in each became a case. The six containers together used 1.3 GB of memory at most.
+- **A year of use.** A database was filled with what a house with twenty devices leaves in a year: the 13.7 million
+  events of the last 90 days, 8,030 alerts and 4,015 cases, 16 GB in all. Every page and every question about a day
+  or a week is answered within a second, and one about a month within three. Right after a restart, a month of one
+  computer can take a second attempt. The events that a day makes old are deleted in half a minute.
 - **Outages.** With Redis, PostgreSQL or the API stopped, nobody is signed out, what needs the missing
   part answers `503` or `429` and says when to try again, and everything works again within seconds of
   its return, without a restart ([ARCHITECTURE](../ARCHITECTURE.md#7-when-a-part-fails)).
@@ -160,6 +165,14 @@ All nine conditions were met. The evidence for each one is in the
 
 ## Maintenance after release
 
+- **2026-12-30, v2.3.1.** Every kind of check that the project had never had was made, and made again after the
+  corrections until a whole round found nothing that somebody who uses it would notice: Safari's engine and Firefox, a
+  screen reader, large letters, pages without scripts and pages older than an update; made-up requests and two attack
+  tools, services that hang, a year of data, memory over many jobs; the dates of 2027, 2028 and 2034; every command of
+  the documents typed at a terminal, on Docker 24, 26 and 29, also on Fedora with SELinux; the guide for a sensor
+  followed on a whole Ubuntu computer that is switched off, loses its power and falls asleep; and mistakes put into
+  the code to see which of them the tests notice. Five independent reviews read the corrections. What was wrong is in
+  the [changelog](../CHANGELOG.md#231--2026-12-30). No threshold of a rule has changed.
 - **2026-12-29, v2.3.0.** The published version 2.2.0 was set up from nothing and reviewed twice, by asking what a
   stranger would miss and by using it as two analysts would. A case did not say who had worked on it
   ([ADR-053](adr/ADR-053-a-case-says-who-worked-on-it.md)). A page left open undid a colleague's closure without a word

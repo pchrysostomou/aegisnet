@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/ci.yml)
 [![security](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml/badge.svg)](https://github.com/pchrysostomou/aegisnet/actions/workflows/security.yml)
-[![Version 2.3.0](https://img.shields.io/badge/version-2.3.0-blue)](CHANGELOG.md#230--2026-12-29)
+[![Version 2.3.1](https://img.shields.io/badge/version-2.3.1-blue)](CHANGELOG.md#231--2026-12-30)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -23,7 +23,7 @@ As still pictures: <a href="docs/screenshots/incident-queue.png">the queue</a>,
 <a href="docs/screenshots/incident-case.png">the critical case</a> and
 <a href="docs/screenshots/incident-queue-mobile.png">the queue on a phone</a>.</sub></p>
 
-> **Finished.** [Version 2.3.0](CHANGELOG.md#230--2026-12-29) is the last one, and the project is no longer
+> **Finished.** [Version 2.3.1](CHANGELOG.md#231--2026-12-30) is the last one, and the project is no longer
 > maintained. Its dependencies are frozen, so a new advisory against a pinned version is expected and not a
 > regression. The scan for them repeats every week, and the *security* badge can turn red without a change here.
 
@@ -66,7 +66,7 @@ As still pictures: <a href="docs/screenshots/incident-queue.png">the queue</a>,
 ## Quickstart
 
 You need Docker with a recent Compose, `make`, and Python 3.11 or newer. Ports 3000 and 8000 must be free. The
-images and their build take about 4 GB of disk. The running stack uses about 300 MB of memory, and up to 1.5 GB
+images and their build take about 4 GB of disk. The running stack uses about 500 MB of memory, and up to 1.5 GB
 while it works through the largest uploads.
 
 ```bash
@@ -227,7 +227,7 @@ AegisNet makes **no claim about accuracy on a live network**. This is what was t
 | Recordings of two computers with ransomware, played back to a sensor that had just been set up from nothing | A case opened for each of them within two minutes, counted from the malware's first call to its server for one and from its first attempt to spread for the other |
 | A live network of somebody's own | Not yet. [The guide](docs/live-sensor.md) is for whoever wants to be the first |
 
-More than 3,000 tests need nothing but Python, 193 run against a real PostgreSQL, and a browser suite uses the
+More than 3,000 tests need nothing but Python, 205 run against a real PostgreSQL, and a browser suite uses the
 dashboard as an analyst would. On every change CI also starts the whole stack, uploads a port scan over HTTP and
 waits for the case that has to open by itself.
 
@@ -328,6 +328,8 @@ docs/        the documents below
   two-step sign-in, briefs that are read before anybody sees them, and every document checked against the code.
 - **v2.3.0** (2026-12-29): a case that says who worked on it, two people on one case who cannot undo each other's
   decision unseen, and pages that run no script but their own.
+- **v2.3.1** (2026-12-30): corrections only, after every kind of check that the project had never had: other browsers,
+  a screen reader, the clock of 2027, a year of data, made-up requests, services that hang.
 
 The [changelog](CHANGELOG.md) lists every change.
 

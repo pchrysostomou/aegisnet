@@ -2,7 +2,7 @@
 
 AegisNet reads what a network sensor wrote down, looks for six patterns in it, groups what it finds into
 cases, and gives an analyst a place to work them. This page explains how it is built and why, as of
-v2.3.0. Everything in it was checked against the code.
+v2.3.1. Everything in it was checked against the code.
 
 1. [Style and layers](#1-style-and-layers)
 2. [The parts](#2-the-parts)
@@ -417,7 +417,7 @@ with a sensor that went on sending.
 |---|---|---|---|
 | Redis | Reading, moving cases, writing notes, renewing a session, signing out | Signing in, changing a password or the second step, uploading and asking for a brief: `429`, because nothing can count them. What needs the queue: `503`, after four to five seconds | Everything works again within seconds. Jobs that were waiting are lost, but not the uploads among them: their files are found within ten minutes. A lost sweep of older hours has to be asked for again |
 | PostgreSQL | `/healthz` and the sign-in page | Every other request: `503`, with `Retry-After` except from `/readyz`. The dashboard says that it could not load, and nobody is signed out | Everything works again in under a second. An upload that was being imported is finished within ten minutes. Any other job that was running has failed and is not tried again |
-| The API | The sign-in page, the worker, the scheduler and the command line | The dashboard says that it could not load, or that AegisNet is not available, and nobody is signed out. What somebody is typing on a case stays there | Everything works again as soon as the API is healthy |
+| The API | The sign-in page, signing out in this browser, the worker, the scheduler and the command line | The dashboard says that it could not load, or that AegisNet is not available, and nobody is signed out. What somebody is typing on a case stays there | Everything works again as soon as the API is healthy |
 | The dashboard | Everything else | There is no page to open. What is being typed on one that is open stays there | It answers again within a second, and nobody is signed out |
 | The worker | Everything else | Uploads are accepted and wait; no rule runs | It goes on with the queue at once. A job it was killed in the middle of starts again within two minutes |
 | The scheduler | Everything else | No sweep every ten minutes, no look for forgotten uploads, no baselines and no retention at night | It goes on with the next one that is due. What was missed is not made up for |

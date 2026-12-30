@@ -1,8 +1,36 @@
 # Release checklist
 
+## Version 2.3.1
+
+Finished on 2026-12-30, and the last one. It corrects what the kinds of check found that version 2.3.0 had never had,
+and it has nothing new.
+
+| Check | Result |
+|---|---|
+| `make check` | Ruff, both import contracts, mypy and 3,070 hermetic tests passed, in their own order, in two random ones, each file alone, and on 2027-01-01, 2028-02-29 and 2034-07-01. |
+| PostgreSQL 16 | `make test-db`: 205 database tests passed. |
+| Dashboard | TypeScript, ESLint, 376 unit tests and the production build passed. |
+| Browser suite | 51 Playwright checks passed, as an analyst and as a viewer. |
+| Other browsers, a screen reader | Chromium, Firefox and Safari's engine, wide and as a phone: signing in, every page, a note, a status, a closure and signing out, after which the Back button shows nothing. The forms of the account in all three. A case worked with the keyboard alone. axe finds nothing on any page. |
+| Lighthouse | Accessibility and best practices 100 on every page, speed 96 or more. |
+| A model that takes its time | A stand-in that answers after 14 to 20 seconds, in all three browsers: links, notes, signing out, and going away and coming back work meanwhile. The brief is stored also when the tab is closed. |
+| Made-up requests | Tens of thousands to every endpoint, as each role and as a sensor, without one internal error. wapiti and sqlmap found nothing that can be used. |
+| Services that hang | PostgreSQL, Redis and the API were frozen in turn instead of stopped. The dashboard answered within ten seconds, if only to say that it could not load, and everything went on when they came back. |
+| A year of data | [What it takes](STATUS.md#what-was-measured) |
+| Load | The seven tests passed. |
+| An update | Databases that versions 1.0.0, 2.1.1, 2.2.0 and 2.3.0 had filled and worked on: every case, note, brief and report was read before the update and after it, and nothing was missing. The `.env` of each of them still does. CI runs the steps of an update on a real Docker on every change. A page that stayed open says that it has to be loaded again, and keeps what was typed. |
+| The computer it runs on | The quickstart and the demonstration on Fedora 45 with SELinux, in a checkout that a umask of 077 had closed, in a folder with spaces and Greek letters in its name, and with Python 3.9, 3.10 and 3.11. With Docker 24, 26 and 29; the lab needs 26 or newer. The scheduler through three days on a computer that sleeps at night. |
+| Known advisories | None against any of the 332 pinned packages on the day of the release. |
+| The guide for a sensor | Every command of it typed on a whole Ubuntu 24.04 computer. More than 50,000 signatures were in force, and the trial and the name of a real malware each became a case within two minutes. Everything came back by itself after a restart, a power cut, two days off and a sleep. |
+| Backup, the rehearsal | As version 2.2.0 below: nothing that they are about has changed. CI restores a backup on every change. |
+| Detector evaluation | As version 2.2.0 below. D-005 compares with the newest baseline now, and the labelled cases have one each. |
+| Documents | Every changed statement read against the code, every command typed at a terminal, in bash and the quickstart in zsh as well, and every link and anchor followed. |
+
+The tag belongs on a commit of `main` whose checks are all green.
+
 ## Version 2.3.0
 
-Finished on 2026-12-29, and the last one. It has what two reviews of version 2.2.0 found and what a third one found in
+Released on 2026-12-29. It has what two reviews of version 2.2.0 found and what a third one found in
 the corrections, and no change to a rule.
 
 | Check | Result |

@@ -50,7 +50,9 @@ services:
       AEGISNET_RETENTION_PASSWORD: ${POSTGRES_RETENTION_PASSWORD}
     volumes:
       - db_data:/var/lib/postgresql/data
-      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      # Where SELinux is on, as on Fedora, a container may read a folder of the computer only with
+      # `z`. Without SELinux Docker ignores it. Every mount of the checkout has it.
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro,z
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -100,7 +102,7 @@ services:
       SPOOL_DIR: /app/spool
     volumes:
       # Registered datasets only; read-only, and resolution is confined to it (T-1.6).
-      - ./samples:/app/samples:ro
+      - ./samples:/app/samples:ro,z
       # Uploads wait here between the request and the worker (T-1.4); shared with the
       # worker and nothing else. Messages carry the spool name only (TB-5).
       - ingest_spool:/app/spool
@@ -140,7 +142,7 @@ services:
       SAMPLES_DIR: /app/samples
       SPOOL_DIR: /app/spool
     volumes:
-      - ./samples:/app/samples:ro
+      - ./samples:/app/samples:ro,z
       - ingest_spool:/app/spool
     depends_on:
       db: {condition: service_healthy}

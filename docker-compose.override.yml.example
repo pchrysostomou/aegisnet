@@ -18,6 +18,6 @@ services:
     command:
       ["uvicorn", "aegisnet.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     volumes:
-      - ./backend/src:/app/src:ro
+      - ./backend/src:/app/src:ro,z
     environment:
       LOG_LEVEL: DEBUG

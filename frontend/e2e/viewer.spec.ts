@@ -1,4 +1,4 @@
-import { VIEWER, expect, signIn, test } from "./fixtures";
+import { VIEWER, expect, openTheAttack, signIn, test } from "./fixtures";
 
 /** Run with the viewer's stored session (see playwright.config.ts). The Milestone 4 criterion:
  * a viewer sees no mutation control, and a forged request is refused by the API regardless of
@@ -77,13 +77,11 @@ test("a viewer is not offered the audit section", async ({ page }) => {
 });
 
 test("a viewer traces the volume alert back to both sensor records", async ({ page }) => {
-  await page.goto("/incidents");
-  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
-  await row.getByRole("link", { name: /AEG-/ }).click();
+  await openTheAttack(page);
   await page.getByRole("table", { name: "Case alerts" }).getByRole("link", { name: "D-005" }).click();
   await expect(page.getByRole("heading", { name: /D-005/ })).toBeVisible();
   await expect(page.getByText("Sampled baseline hours")).toBeVisible();
-  const observation = page.getByRole("row").filter({ hasText: "CdemoVolume1" });
+  const observation = page.getByRole("row").filter({ hasText: "demo-zeek" }).filter({ hasText: "CdemoVolume1" });
   await expect(observation).toContainText("Zeek conn.log");
   await expect(observation).toContainText("415,236,096 origin IP bytes");
   await expect(page.getByText("Suricata EVE").first()).toBeVisible();
@@ -94,9 +92,7 @@ test("a viewer traces the volume alert back to both sensor records", async ({ pa
 test("a viewer reads what the machine did, whom it called by name, and what the rule asks for", async ({
   page,
 }) => {
-  await page.goto("/incidents");
-  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
-  await row.getByRole("link", { name: /AEG-/ }).click();
+  await openTheAttack(page);
   const named = "203.0.113.55:8443 (status.cdn-edge.example.test)";
   const alert = page.getByRole("table", { name: "Case alerts" }).getByRole("row", { name: /D-004/ });
   await expect(alert).toContainText("Periodic beaconing");

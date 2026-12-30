@@ -143,6 +143,17 @@ def test_the_signatures_of_the_day_leave_the_project_s_own_in_place() -> None:
     ]
 
 
+def test_nobody_waits_until_suricata_has_read_the_signatures() -> None:
+    """On a small computer that takes minutes, and systemd gives a command 90 seconds. So the daily
+    job was called a failure every day, and ``suricata-update`` by hand said the same, although
+    Suricata read on and had the new signatures a little later."""
+    update = yaml.safe_load((SENSOR / "update.yaml").read_text(encoding="utf-8"))
+    asks = "systemctl --no-block try-reload-or-restart suricata"
+
+    assert update["reload-command"] == asks
+    assert f"ExecStopPost=/usr/bin/{asks}" in settings("aegisnet-signatures.service")
+
+
 def test_no_signature_of_somebody_else_makes_the_sensor_act() -> None:
     """``reject`` sends packets to both ends of a connection even when Suricata only listens.
     suricata-update gives every signature to ``re.sub`` with the two texts of such a line. On Ubuntu
@@ -243,7 +254,7 @@ def test_the_sensor_learns_every_day_which_addresses_are_the_network_s_own() -> 
     assert (SENSOR.parents[1] / "tools" / "home_networks.py").is_file()
     assert f"ExecStartPre=-{installed} {written}" in unit
     assert "--no-reload" in fetch.split(), "once a day is enough: it takes a minute of a core"
-    reload = "/usr/bin/systemctl try-reload-or-restart suricata"
+    reload = "/usr/bin/systemctl --no-block try-reload-or-restart suricata"
     assert f"ExecStopPost={reload}" in unit, "which runs on a day without a connection too"
 
 

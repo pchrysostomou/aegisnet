@@ -3,8 +3,7 @@
 import { Done } from "@/components/done";
 import type { BriefSource } from "@/lib/api/schemas";
 
-import { requestBrief } from "./actions";
-import { useCaseForm } from "./use-case-form";
+import { useBrief } from "./use-brief";
 
 /** What a press of the button does, said *before* it is pressed: with the feature configured it is
  * an outbound request, and afterwards is the wrong time to learn that. */
@@ -41,7 +40,7 @@ export function BriefForm({
   existing,
   offer,
 }: Readonly<{ id: string; existing: number; offer: BriefSource | null }>) {
-  const { state, pending, done, form } = useCaseForm(requestBrief);
+  const { state, pending, done, form } = useBrief(id);
   if (offer === null) {
     return (
       <p className="notice">
@@ -62,7 +61,6 @@ export function BriefForm({
           {state.error}
         </p>
       ) : null}
-      <input type="hidden" name="id" value={id} />
       {/* A <p>, not a <label>: a label attached to a button *becomes* its accessible name,
         which would leave a screen reader announcing this whole paragraph instead of "Generate
         brief" — and there is no field here to label. The browser suite caught it. */}

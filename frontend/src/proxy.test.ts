@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BY_SCRIPT } from "./lib/form";
 import { config, proxy } from "./proxy";
 
 const QUEUE = "http://localhost:3000/incidents";
@@ -17,10 +18,10 @@ function request(cookies: Record<string, string>, url = QUEUE): NextRequest {
 
 const idle = () => request({ aegisnet_session: `spent-${session}`, theme: "dark" });
 
-/** A form of a page being sent, as Next's own script sends it. */
-function form(cookies: Record<string, string>, method = "POST"): NextRequest {
+/** Something that a script of the page sends, known by its header. */
+function sent(header: string, cookies: Record<string, string>, method = "POST"): NextRequest {
   const { headers } = request(cookies);
-  headers.set("next-action", "0123456789abcdef");
+  headers.set(header, "0123456789abcdef");
   return new NextRequest(QUEUE, { method, headers });
 }
 
@@ -124,8 +125,13 @@ describe("a session whose access token has run out", () => {
   });
 });
 
-describe("a form that is sent when the session is over", () => {
-  it("reaches its action, which can say so without losing the page", async () => {
+describe.each([
+  ["a form, as Next's own script sends it,", "next-action"],
+  ["the question for a brief", BY_SCRIPT],
+])("%s when the session is over", (_what, header) => {
+  const form = (cookies: Record<string, string>, method?: string) => sent(header, cookies, method);
+
+  it("reaches whoever takes it in and can say so without losing the page", async () => {
     api(401);
     const nobody: Record<string, string> = {};
     for (const cookies of [nobody, { aegisnet_session: `spent-${session}` }]) {

@@ -7,12 +7,11 @@ const revalidatePath = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ revalidatePath }));
 const changeStatus = vi.hoisted(() => vi.fn());
 const addNote = vi.hoisted(() => vi.fn());
-const generateBrief = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api/incidents", () => ({ changeStatus, addNote, generateBrief }));
+vi.mock("@/lib/api/incidents", () => ({ changeStatus, addNote }));
 
 import { idle } from "./action-state";
 
-const { moveStatus, requestBrief, writeNote } = await import("./actions");
+const { moveStatus, writeNote } = await import("./actions");
 
 const ID = "5a4419f6-af88-4b2b-bdab-672f20331af7";
 
@@ -187,11 +186,10 @@ describe("a session that has ended", () => {
   it("is said on the case, because the sign-in page would replace a half-written note", async () => {
     const refused = new ApiError(401, "not_authenticated", "Authentication is required.");
     for (const error of [refused, new NotAuthenticated()]) {
-      for (const call of [changeStatus, addNote, generateBrief]) call.mockRejectedValueOnce(error);
+      for (const call of [changeStatus, addNote]) call.mockRejectedValueOnce(error);
       for (const state of [
         await moveStatus(idle, form({ id: ID, status: "triaging" })),
         await writeNote(idle, form({ id: ID, body: "half a note" })),
-        await requestBrief(idle, form({ id: ID })),
       ]) {
         expect(state.ok).toBe(false);
         expect(state.error).toContain("Sign in again in another tab");

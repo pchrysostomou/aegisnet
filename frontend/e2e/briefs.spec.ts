@@ -85,6 +85,40 @@ test("the brief appended to the case and changed nothing about it", async ({ pag
   expect(new URL(page.url()).pathname).toContain(id);
 });
 
+/** A model can think for minutes. The sample is there at once, so its answer is held back here. */
+test("nothing on the page waits for a brief, and it appears by itself", async ({ page }) => {
+  const id = await openTheCase(page);
+  const stored = page.locator("li.entry-brief_generated");
+  const before = await stored.count();
+  let theModelIsDone = () => {};
+  const thinking = new Promise<void>((resolve) => {
+    theModelIsDone = resolve;
+  });
+  let sent = 0;
+  await page.route(`**/incidents/${id}**`, async (route) => {
+    if (route.request().method() === "POST" && ++sent === 1) await thinking;
+    await route.continue();
+  });
+  const ask = page.getByRole("form", { name: /^Stor/ }).getByRole("button");
+  await ask.click();
+  await expect(ask).toHaveText("Storing…");
+
+  const words = `Written while a model was thinking ${Date.now()}`;
+  const note = page.getByRole("form", { name: "Write a note" });
+  await note.getByLabel(/What you found/).fill(words);
+  await note.getByRole("button", { name: "Add note" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: words })).toBeVisible();
+
+  await page.getByRole("link", { name: "Assets" }).click();
+  await expect(page.getByRole("heading", { name: "Assets" })).toBeVisible();
+  await page.goBack();
+  await expect(ask).toHaveText("Storing…");
+
+  theModelIsDone();
+  await expect(ask).toHaveText("Store it once more");
+  expect(await stored.count()).toBeGreaterThan(before);
+});
+
 test("the case downloads as Markdown, and twice gives the same bytes", async ({ page }) => {
   const id = await openTheCase(page);
   const link = page.getByRole("link", { name: "Download the case as Markdown" });

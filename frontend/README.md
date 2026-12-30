@@ -64,7 +64,7 @@ Next.js App Router, React 19, TypeScript. The decision it rests on is
 | `src/app/login/`, `src/app/reset/` | Signing in, in one step or two, and choosing a new password with a reset code |
 | `src/app/account/` | The signed-in user's own settings, and the page that sets two-step sign-in up |
 | `src/app/incidents/` | The queue and its filters, server-rendered |
-| `src/app/incidents/[id]/` | The case view, its server actions, the three controls an analyst gets, and the `report.md` route handler |
+| `src/app/incidents/[id]/` | The case view, its server actions, the three controls an analyst gets, and two route handlers: `report.md`, and `brief`, which asks for one beside the forms, so that nothing on the page waits for a model |
 | `src/app/alerts/[id]/` | The evidence behind one alert |
 | `src/app/known-services/` | The services that open no case, and the button that has one reported again |
 | `src/components/` | What the pages draw with: badges, timestamps, the alert table of a case, what a rule measured, what the sensor saw, how the sensors are doing, why a page has nothing to show, `SafeMarkdown`, the brief panel, the citation list, the new-password fields, the section links. All display only except `masthead`, which asks the API who is signed in |

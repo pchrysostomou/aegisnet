@@ -8,6 +8,7 @@ of itself written by the role that could not have done it.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -33,7 +34,7 @@ PERIODS = {
 
 class StubStore:
     """Counts what it was asked, and pretends everything old was removed in one pass, or half of it
-    from the table at which the database `gives_up`."""
+    from the table at which the database `gives_up`. At `stopped_at` the whole program ends."""
 
     def __init__(
         self,
@@ -41,10 +42,12 @@ class StubStore:
         *,
         leftover: int = 0,
         gives_up: str | None = None,
+        stopped_at: str | None = None,
     ) -> None:
         self.present = present or {}
         self.leftover = leftover
         self.gives_up = gives_up
+        self.stopped_at = stopped_at
         self.counted: list[tuple[str, datetime]] = []
         self.pruned: list[tuple[str, datetime, int, int]] = []
 
@@ -56,6 +59,8 @@ class StubStore:
         self, table: str, before: datetime, *, batch: int, max_batches: int
     ) -> TableOutcome:
         self.pruned.append((table, before, batch, max_batches))
+        if table == self.stopped_at:
+            raise asyncio.CancelledError
         if table == self.gives_up:
             reason = DatabaseUnreachableError("PostgreSQL has gone.")
             raise PruneFailedError(table, self.present.get(table, 0) // 2, reason)
@@ -115,7 +120,7 @@ async def test_a_run_removes_what_the_policy_says_and_records_it(
         AUDIT_LOG,
     ], "bulk first, the record of what happened last"
 
-    (entry,) = audit_store.entries
+    entry = audit_store.entries[-1]
     assert entry.action == "retention.pruned"
     assert entry.result is AuditResult.success
     assert entry.detail["removed"] == 15
@@ -143,7 +148,7 @@ async def test_a_run_that_hit_its_ceiling_says_so_rather_than_claiming_success(
     run = await _service(store, audit).run()
 
     assert not run.complete
-    (entry,) = audit_store.entries
+    entry = audit_store.entries[-1]
     assert entry.result is AuditResult.error, "an incomplete run is not a success"
     assert entry.detail["complete"] is False
     assert entry.detail[f"remaining_{EVENTS}"] == 1_200
@@ -159,7 +164,7 @@ async def test_a_run_that_the_database_refused_is_on_record_with_what_it_had_rem
         await _service(store, audit).run()
 
     assert AUDIT_LOG not in [table for table, *_ in store.pruned], "it stops there"
-    (entry,) = audit_store.entries
+    entry = audit_store.entries[-1]
     assert (entry.action, entry.result) == ("retention.pruned", AuditResult.error)
     assert entry.detail == {
         "removed": 520,
@@ -169,6 +174,24 @@ async def test_a_run_that_the_database_refused_is_on_record_with_what_it_had_rem
         "removed_events": 500,
         "removed_ingest_rejects": 0,
         "removed_detector_runs": 20,
+    }
+
+
+async def test_a_run_that_is_stopped_from_outside_is_on_record_as_well(
+    audit: AuditService, audit_store: FakeAuditStore
+) -> None:
+    """An update that replaces the container leaves a run no time for a last word, and whole batches
+    are gone by then. So it has to speak first, and to say what it was about to remove."""
+    with pytest.raises(asyncio.CancelledError):
+        await _service(StubStore({EVENTS: 500}, stopped_at=EVENTS), audit).run()
+
+    (entry,) = audit_store.entries
+    assert entry.action == "retention.started"
+    assert entry.detail == {
+        "events_before": (NOW - timedelta(days=90)).isoformat(),
+        "ingest_rejects_before": (NOW - timedelta(days=30)).isoformat(),
+        "detector_runs_before": (NOW - timedelta(days=30)).isoformat(),
+        "audit_log_before": (NOW - timedelta(days=365)).isoformat(),
     }
 
 
@@ -186,12 +209,14 @@ async def test_the_record_names_no_row_it_deleted(
     store = StubStore({AUDIT_LOG: 9})
     await _service(store, audit).run()
 
-    (entry,) = audit_store.entries
-    assert set(entry.detail) <= {
+    tables = (EVENTS, "ingest_rejects", "detector_runs", AUDIT_LOG)
+    started, pruned = audit_store.entries
+    assert set(started.detail) == {f"{t}_before" for t in tables}
+    assert set(pruned.detail) <= {
         "removed",
         "complete",
         "oldest_kept",
-        *(f"removed_{t}" for t in (EVENTS, "ingest_rejects", "detector_runs", AUDIT_LOG)),
-        *(f"remaining_{t}" for t in (EVENTS, "ingest_rejects", "detector_runs", AUDIT_LOG)),
+        *(f"removed_{t}" for t in tables),
+        *(f"remaining_{t}" for t in tables),
     }
-    assert entry.detail["oldest_kept"] == (NOW - timedelta(days=365)).isoformat()
+    assert pruned.detail["oldest_kept"] == (NOW - timedelta(days=365)).isoformat()

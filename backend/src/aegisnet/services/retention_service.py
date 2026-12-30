@@ -12,7 +12,9 @@ is made by a principal that could not have done the pruning, and the audit log e
 the account of its own trimming. That is a smaller guarantee than it sounds like, and it is
 still worth having: a run that removed rows and left no trace would need two credentials.
 A run that the database refuses is recorded too, with what it had removed until then. It is what
-an administrator can see of a policy that has stopped working.
+an administrator can see of a policy that has stopped working. And a run says that it begins before
+the first row is gone. An update that replaces the container, or Ctrl-C at the terminal, leaves it
+no last word, so a start on record without an end is a run that was stopped.
 """
 
 from __future__ import annotations
@@ -115,6 +117,11 @@ class RetentionService:
         fails is over: the next one starts again with the oldest rows.
         """
         cutoffs = plan(self._clock(), self._policy)
+        await self._audit.record(
+            "retention.started",
+            target_type="database",
+            detail={f"{c.table}_before": c.before.isoformat() for c in cutoffs},
+        )
         outcomes: list[TableOutcome] = []
         for cutoff in cutoffs:
             try:

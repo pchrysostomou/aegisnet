@@ -156,7 +156,7 @@ stripped, values are capped at 512 characters, at most 32 keys and one level of 
 | Inventory | `asset.created`, `asset.bulk_created`, `asset.updated`, `asset.deactivated` |
 | Detection | `detection.sweep_requested`, `detection.baselines_requested` |
 | Cases | `incident.status_changed`, `incident.status_change_refused`, `incident.note_added`, `known_service.removed`, `brief.generated`, `report.exported` |
-| Retention | `retention.pruned` |
+| Retention | `retention.started`, `retention.pruned` |
 
 Admins read the trail at `GET /api/v1/audit` (newest first, filters, keyset cursors) and on the
 dashboard's audit page.
@@ -175,12 +175,14 @@ table**: the 512-character cap and the control-character strip would make an aud
 the note it claims to be, and the credential-key filter cannot see into prose. The text lives in
 `incident_notes`, and a closure reason lives on the case and in its timeline (ADR-024).
 
-The retention job writes `retention.pruned`: how many rows went from each table and the oldest cutoff it
-used, never a row it removed. A run that the database cut off writes it with `result: error`, the rows that
-were gone by then and the reason. It is written by the **app** role, which cannot delete; the deleting is
-done by `aegisnet_retention`, a third role holding `SELECT, DELETE` on the four tables with a period and
-no ability to write anywhere. That split is what lets `audit_log` stay append-only for the application
-while still having a bound, and it means a deletion with no trace would need two credentials (ADR-033).
+The retention job writes `retention.started` with the cutoff of each table before it removes anything, and
+`retention.pruned` when it is over: how many rows went from each table and the oldest cutoff it used, never
+a row it removed. A run that the database cut off writes the second with `result: error`, the rows that were
+gone by then and the reason. A run that was stopped from outside, as by an update in the middle of it, has a
+start and no end. Both are written by the **app** role, which cannot delete; the deleting is done by
+`aegisnet_retention`, a third role holding `SELECT, DELETE` on the four tables with a period and no ability
+to write anywhere. That split is what lets `audit_log` stay append-only for the application while still
+having a bound, and it means a deletion with no trace would need two credentials (ADR-033).
 
 Exporting a case as Markdown writes `report.exported` with the case number and the document's size in
 bytes, never the document. It is the only **read** that writes an audit row, and it is deliberate: an

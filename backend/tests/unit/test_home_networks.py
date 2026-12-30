@@ -128,7 +128,9 @@ def test_another_day_brings_another_prefix(machine: Any, yaml_file: Path) -> Non
     tool.main(["--write"])
     first = yaml_file.stat()
     tool.main(["--write"])
-    assert yaml_file.stat() == first, "a file that says it already is left alone"
+    again = yaml_file.stat()  # not all of it: reading the file moves the time of its last reading
+    unchanged = (again.st_ino, again.st_mtime_ns) == (first.st_ino, first.st_mtime_ns)
+    assert unchanged, "a file that says it already is left alone"
     machine([card("192.168.1.20/24", "2001:db8:2:2::20/64")])
     tool.main(["--write"])
     written = yaml_file.read_text(encoding="utf-8")

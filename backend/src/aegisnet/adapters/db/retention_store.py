@@ -35,8 +35,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from aegisnet.adapters.db.engine import DatabaseUnreachableError
 from aegisnet.domain.retention import AUDIT_LOG, DETECTOR_RUNS, EVENTS, INGEST_REJECTS
 
-# One statement per table, written out. The `ctid`/primary-key sub-select is what bounds a
-# pass; `NOT EXISTS` on `alert_events` is what protects evidence.
+# One statement per table, written out. The primary-key sub-select is what bounds a pass;
+# `NOT EXISTS` on `alert_events` is what protects evidence. The oldest rows go first, so a run that
+# ends too early leaves no gaps: `address_book` tells from the first event that is left since when
+# the records of a device are whole.
 _DELETE: Final[dict[str, str]] = {
     EVENTS: """
         DELETE FROM events
@@ -45,20 +47,30 @@ _DELETE: Final[dict[str, str]] = {
                  FROM events AS e
                 WHERE e.event_time < :before
                   AND NOT EXISTS (SELECT 1 FROM alert_events AS ae WHERE ae.event_id = e.id)
+                ORDER BY e.event_time
                 LIMIT :batch
          )
     """,
     INGEST_REJECTS: """
         DELETE FROM ingest_rejects
-         WHERE id IN (SELECT id FROM ingest_rejects WHERE created_at < :before LIMIT :batch)
+         WHERE id IN (
+               SELECT id FROM ingest_rejects
+                WHERE created_at < :before ORDER BY created_at LIMIT :batch
+         )
     """,
     DETECTOR_RUNS: """
         DELETE FROM detector_runs
-         WHERE id IN (SELECT id FROM detector_runs WHERE created_at < :before LIMIT :batch)
+         WHERE id IN (
+               SELECT id FROM detector_runs
+                WHERE created_at < :before ORDER BY created_at LIMIT :batch
+         )
     """,
     AUDIT_LOG: """
         DELETE FROM audit_log
-         WHERE id IN (SELECT id FROM audit_log WHERE occurred_at < :before LIMIT :batch)
+         WHERE id IN (
+               SELECT id FROM audit_log
+                WHERE occurred_at < :before ORDER BY occurred_at LIMIT :batch
+         )
     """,
 }
 

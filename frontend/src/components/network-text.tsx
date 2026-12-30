@@ -8,11 +8,12 @@ import { visible } from "@/lib/visible";
 const PIECE = /.+?(?:=|\.(?=[a-z])|\.\d+(?=:\d)|(?=\/\d)|$)/gis;
 
 /** Names and addresses in a narrow column. Without places of its own a browser ends the line where
- * the column does, and `ws-42.lab.ex` or `10.10.0.4` is then read as something that it is not. */
+ * the column does, and `ws-42.lab.ex` or `10.10.0.4` is then read as something that it is not. The
+ * places are hidden from a screen reader, which would read the parts of a name as words apart. */
 export function NetworkText({ text }: Readonly<{ text: string }>) {
   return Array.from(visible(text).matchAll(PIECE), ({ 0: piece, index }) => (
     <Fragment key={index}>
-      {index > 0 ? <wbr /> : null}
+      {index > 0 ? <wbr aria-hidden="true" /> : null}
       {piece}
     </Fragment>
   ));

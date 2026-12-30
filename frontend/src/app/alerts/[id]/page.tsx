@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { AddressNames, AlertEvidence, SignatureNames } from "@/components/alert-evidence";
 import { SeverityBadge } from "@/components/badges";
 import { LoadError } from "@/components/load-error";
+import { NetworkText } from "@/components/network-text";
 import { SensorObservations } from "@/components/sensor-observations";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
@@ -53,10 +54,9 @@ export default async function AlertPage({ params }: Readonly<{ params: Promise<{
         </h2>
         <p className="finding">
           <strong>
-            {visible(alert.entity_value)}
-            {called ? ` (${called})` : ""}
+            <NetworkText text={alert.entity_value + (called ? ` (${called})` : "")} />
           </strong>{" "}
-          {evidenceOf(alert, alert.names, alert.signatures).finding}.
+          <NetworkText text={`${evidenceOf(alert, alert.names, alert.signatures).finding}.`} />
         </p>
         <p className="badges">
           <SeverityBadge value={alert.severity} />

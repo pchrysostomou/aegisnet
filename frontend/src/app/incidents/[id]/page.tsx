@@ -7,6 +7,7 @@ import { CaseAlerts } from "@/components/case-alerts";
 import { CaseTitle } from "@/components/case-title";
 import { BriefPanel } from "@/components/brief-panel";
 import { LoadError } from "@/components/load-error";
+import { NetworkText } from "@/components/network-text";
 import { SafeMarkdown } from "@/components/safe-markdown";
 import { Timestamp } from "@/components/timestamp";
 import { ApiError } from "@/lib/api/client";
@@ -82,7 +83,9 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
         <p className="badges">
           <SeverityBadge value={incident.severity} />
           <StatusBadge value={incident.status} />
-          <span className="badge status mono">{visible(incident.correlation_key)}</span>
+          <span className="badge status mono">
+            <NetworkText text={incident.correlation_key} />
+          </span>
         </p>
         <dl className="facts">
           <div>

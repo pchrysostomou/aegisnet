@@ -4,6 +4,7 @@ import type { AddressName, Alert, Rule, SignatureName } from "@/lib/api/schemas"
 import { groupCaseAlerts } from "@/lib/beacon-evidence";
 import { evidenceOf } from "@/lib/evidence";
 import { SeverityBadge } from "./badges";
+import { NetworkText } from "./network-text";
 import { formatUtc, Timestamp } from "./timestamp";
 
 /** What the alerts of a case are read with. */
@@ -41,7 +42,9 @@ function AlertRow({ alert, names, signatures, rules }: Readonly<{ alert: Alert }
         </Link>
       </td>
       <td><SeverityBadge value={alert.severity} /></td>
-      <td className="wide finding">{evidenceOf(alert, names, signatures).finding}</td>
+      <td className="wide finding">
+        <NetworkText text={evidenceOf(alert, names, signatures).finding} />
+      </td>
       <td data-label="First seen"><Timestamp value={alert.first_seen} /></td>
       <td data-label="Last seen"><Timestamp value={alert.last_seen} /></td>
     </tr>

@@ -162,6 +162,24 @@ async def test_stats_count_by_type_and_hour(loaded: object, events: EventReadSer
     assert (await events.stats(_query(event_types=(EventType.ssh,)))).total == 1
 
 
+async def test_a_type_that_goes_on_for_hours_is_counted_in_all_of_them(
+    loaded: tuple[IngestService, list[str]], events: EventReadService
+) -> None:
+    """The answer has one row for each hour of each type, and the types have to add theirs up."""
+    ingest, benign = loaded
+    later = [line.replace("T10:", "T15:").replace("T09:", "T14:") for line in benign]
+    await ingest.ingest(later, PROVENANCE)
+    stats = await events.stats(_query())
+    assert stats.total == 24
+    assert dict(stats.by_type)["dns"] == 7 and dict(stats.by_type)["alert"] == 2
+    assert [(moment.hour, count) for moment, count in stats.by_hour] == [
+        (9, 1),
+        (10, 12),
+        (14, 1),
+        (15, 10),
+    ]
+
+
 async def test_the_statistics_are_one_question_that_an_index_answers(
     loaded: object, events: EventReadService, app_engine: AsyncEngine
 ) -> None:

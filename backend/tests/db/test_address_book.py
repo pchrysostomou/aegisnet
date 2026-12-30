@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegisnet.adapters.db.address_book import SqlAddressBook
@@ -257,6 +257,49 @@ async def test_an_old_service_does_not_look_new_once_its_old_calls_are_deleted(
         known: FirstContact(at=T0 - 150 * day + MINUTE, device_since=T0 - 150 * day + MINUTE),
         recent: FirstContact(at=T0 - 3 * day, device_since=whole),
     }
+
+
+async def test_a_device_that_joined_lately_is_looked_up_as_quickly(
+    records: Records, app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    """Its first record was looked for among everybody's, from the oldest one on. After some months
+    of a house with ten devices that took longer than a lookup may, and the page of the alert did
+    not say when the device had called for the first time."""
+    records.flow(PLUG, CLOUD, at=T0)
+    await records.names()
+    async with migrator_engine.begin() as connection:
+        await connection.execute(
+            text("""
+                INSERT INTO events (batch_id, event_hash, event_time, event_type,
+                                    src_ip, dest_ip, src_port, dest_port, proto, payload)
+                SELECT batch_id, sha256(CAST(CAST(n AS text) AS bytea)),
+                       event_time - n * interval '1 minute', event_type,
+                       CAST('10.10.0.' || 100 + n % 10 AS inet), dest_ip, src_port, dest_port,
+                       proto, payload
+                FROM events, generate_series(9999, 1, -1) AS n
+            """)
+        )
+        await connection.execute(text("ANALYZE events"))
+
+    asked: list[tuple[str, Any]] = []
+
+    def note(*call: Any) -> None:
+        asked.append((call[2], call[3]))
+
+    event.listen(app_engine.sync_engine, "before_cursor_execute", note)
+    try:
+        found = await records.book.first_contacts([SERVICE])
+    finally:
+        event.remove(app_engine.sync_engine, "before_cursor_execute", note)
+    assert found == {SERVICE: FirstContact(at=T0, device_since=T0)}
+
+    question, about = asked[-1]
+    async with app_engine.connect() as connection:
+        plan = await connection.exec_driver_sql(
+            f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {question}", about
+        )
+        read = plan.scalar_one()[0]["Plan"]
+    assert read["Shared Hit Blocks"] + read["Shared Read Blocks"] < 100
 
 
 async def test_a_lookup_that_takes_too_long_leaves_the_names_out(

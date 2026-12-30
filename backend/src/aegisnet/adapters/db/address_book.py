@@ -78,6 +78,10 @@ _NAMES: Final = text("""
 # The nightly deletion keeps an old event only if an alert points at it (ADR-033). The records of a
 # device are whole from the first event at which none does. An older one says that the device was
 # there, and not whom else it called, so it may not make a service look new.
+#
+# That first event is asked for as a range of one address, in the order of the index on the address
+# and the time. Asked for with "=", PostgreSQL may walk through everybody's events from the oldest
+# one on, which takes seconds for a device that joined the network long after the others.
 _FIRST_CONTACTS: Final = text("""
     WITH asked AS (
         SELECT a.device, a.network, a.port
@@ -86,9 +90,9 @@ _FIRST_CONTACTS: Final = text("""
     ), whole AS MATERIALIZED (
         SELECT d.device, (
             SELECT e.event_time FROM events e
-            WHERE e.src_ip = d.device::inet
+            WHERE e.src_ip BETWEEN d.device::inet AND d.device::inet
               AND NOT EXISTS (SELECT 1 FROM alert_events kept WHERE kept.event_id = e.id)
-            ORDER BY e.event_time LIMIT 1
+            ORDER BY e.src_ip DESC, e.event_time LIMIT 1
         ) AS since
         FROM (SELECT DISTINCT device FROM asked) AS d
     )

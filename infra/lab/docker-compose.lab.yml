@@ -73,9 +73,9 @@ services:
       net.ipv4.ip_unprivileged_port_start: "0"
     command: ["python", "/lab/target.py"]
     volumes:
-      - ./target/service.py:/lab/target.py:ro
+      - ./target/service.py:/lab/target.py:ro,z
       # `make lab-preflight` runs this inside the container to prove L-0 from the inside.
-      - ./preflight.py:/lab/preflight.py:ro
+      - ./preflight.py:/lab/preflight.py:ro,z
     networks:
       lab:
         # Fixed so the seed file, the rules and the runbook can all name one address.
@@ -115,11 +115,11 @@ services:
       - "--set"
       - "stats.interval=10"
     volumes:
-      - ./suricata/suricata.yaml:/etc/suricata/suricata.yaml:ro
-      - ./suricata/lab.rules:/etc/suricata/rules/lab.rules:ro
-      - ./suricata/classification.config:/etc/suricata/lab/classification.config:ro
-      - ./suricata/reference.config:/etc/suricata/lab/reference.config:ro
-      - ./suricata/threshold.config:/etc/suricata/lab/threshold.config:ro
+      - ./suricata/suricata.yaml:/etc/suricata/suricata.yaml:ro,z
+      - ./suricata/lab.rules:/etc/suricata/rules/lab.rules:ro,z
+      - ./suricata/classification.config:/etc/suricata/lab/classification.config:ro,z
+      - ./suricata/reference.config:/etc/suricata/lab/reference.config:ro,z
+      - ./suricata/threshold.config:/etc/suricata/lab/threshold.config:ro,z
       # A named volume, not a bind mount. The sensor creates eve.json here and `make
       # lab-export` copies it out afterwards. A host bind mount is the obvious choice and
       # was the first one tried: on Docker Desktop, deleting the previous run's files on
@@ -156,7 +156,7 @@ services:
     # predates the sensor and the capture is complete by construction.
     command: ["python", "/lab/generate.py"]
     volumes:
-      - ./generators/traffic.py:/lab/generate.py:ro
+      - ./generators/traffic.py:/lab/generate.py:ro,z
       - lab_capture:/capture:ro
     networks:
       lab:

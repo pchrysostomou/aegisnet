@@ -48,7 +48,7 @@ services:
       REDIS_PORT: "6379"
     volumes:
       # Read-write so `make format` can rewrite files; everything else only reads.
-      - .:/repo
+      - .:/repo:z
       # `.env` holds every stack password, and the mount above would otherwise hand all of
       # them to the test container — and to anything the suite executes, including a
       # compromised transitive dev dependency. `/dev/null` shadows it: an anonymous volume
@@ -79,7 +79,7 @@ services:
       AEGISNET_RETENTION_USER: ${POSTGRES_RETENTION_USER}
       AEGISNET_RETENTION_PASSWORD: ${POSTGRES_RETENTION_PASSWORD}
     volumes:
-      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro,z
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 2s
@@ -114,7 +114,7 @@ services:
       # Read-only: this suite reads the tree and writes only to /tmp, and `-p no:cacheprovider`
       # above means pytest writes no cache either. `tests` needs write for `make format`; this
       # does not, so it does not get it.
-      - .:/repo:ro
+      - .:/repo:ro,z
       # `.env` holds every stack password, and the mount above would otherwise hand all of
       # them to the test container — and to anything the suite executes, including a
       # compromised transitive dev dependency. `/dev/null` shadows it: an anonymous volume
@@ -160,7 +160,7 @@ services:
       AEGISNET_LOAD_INGEST_TOKEN: ${AEGISNET_LOAD_INGEST_TOKEN:-}
     volumes:
       # Read-only, for the same reason as `tests-db`.
-      - .:/repo:ro
+      - .:/repo:ro,z
       # `.env` holds every stack password, and the mount above would otherwise hand all of
       # them to the test container — and to anything the suite executes, including a
       # compromised transitive dev dependency. `/dev/null` shadows it: an anonymous volume

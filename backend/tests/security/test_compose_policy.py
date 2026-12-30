@@ -142,7 +142,7 @@ def test_samples_are_mounted_read_only_and_nowhere_else() -> None:
     """T-1.6: the only dataset source is ./samples, read-only, in the two services that ingest."""
     services = _services(COMPOSE)
     for name in ("api", "worker"):
-        assert "./samples:/app/samples:ro" in services[name]["volumes"], name
+        assert "./samples:/app/samples:ro,z" in services[name]["volumes"], name
         assert _environment(services[name])["SAMPLES_DIR"] == "/app/samples", name
     for name in ("db", "redis", "web"):
         assert not any("samples" in str(v) for v in services[name].get("volumes", [])), name
@@ -205,7 +205,7 @@ def test_ephemeral_test_database_is_opt_in_hardened_and_unpublished() -> None:
     assert db["image"] == services_main()["db"]["image"]
     assert db.get("user") == "postgres"
     assert "ports" not in db and "expose" not in db
-    assert db["volumes"] == ["./infra/postgres/init:/docker-entrypoint-initdb.d:ro"]
+    assert db["volumes"] == ["./infra/postgres/init:/docker-entrypoint-initdb.d:ro,z"]
     assert "healthcheck" in db
     for key, value in _environment(db).items():
         assert INTERPOLATION.match(value), f"db-test sets {key} to a literal"
@@ -231,7 +231,21 @@ def services_main() -> dict[str, dict[str, Any]]:
 def test_postgres_init_scripts_are_mounted_read_only() -> None:
     volumes = _services(COMPOSE)["db"]["volumes"]
     init = [v for v in volumes if "docker-entrypoint-initdb.d" in str(v)]
-    assert init == ["./infra/postgres/init:/docker-entrypoint-initdb.d:ro"]
+    assert init == ["./infra/postgres/init:/docker-entrypoint-initdb.d:ro,z"]
+
+
+@pytest.mark.parametrize("path", ALL_MANIFESTS, ids=lambda p: p.name)
+def test_containers_can_read_the_checkout_where_selinux_is_on(path: Path) -> None:
+    """Fedora's own Docker shows a container a folder of the computer, and then refuses to let it
+    read there unless the mount says `z`. The database never started."""
+    of_the_checkout = 0
+    for name, service in _services(path).items():
+        for volume in map(str, service.get("volumes", [])):
+            source, _, *options = volume.split(":")
+            if source.startswith("."):
+                of_the_checkout += 1
+                assert "z" in ",".join(options).split(","), f"{path.name}:{name}: {volume}"
+    assert of_the_checkout, "this file mounts nothing of the checkout any more"
 
 
 def test_official_images_are_started_as_their_service_user() -> None:

@@ -10,6 +10,19 @@ import { ANALYST, expect, givePassword, signIn, test } from "./fixtures";
  */
 const NOTE = "Called the owner. The device is a camera, and it has been taken off the network.";
 
+/** The page is there and none of its scripts, as on a slow line, until the returned function is
+ * called. */
+async function reloadWithoutScripts(page: Page) {
+  let arrive = () => {};
+  const onTheirWay = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route("**/_next/static/chunks/*.js", async (route) => {
+    await onTheirWay;
+    await route.continue();
+  });
+  await page.reload({ waitUntil: "commit" });
+  return arrive;
+}
+
 /** Every build names its forms anew. This page sends a name that the server does not know, as one
  * does that was open while AegisNet was updated. */
 async function beOlderThanTheServer(page: Page) {
@@ -90,6 +103,43 @@ test.describe("on a case", () => {
     await expect(said).toHaveCount(0);
   });
 
+  test("a note sent before the scripts are there is kept as well, and stored once", async ({
+    page,
+  }) => {
+    const form = page.getByRole("form", { name: "Write a note" });
+    const box = form.getByLabel(/What you found/);
+    const add = form.getByRole("button", { name: "Add note" });
+    const early = `Written at ${new Date().toISOString()}, before the page had come to life.`;
+    await expect(form).toBeVisible();
+
+    await test.step("when nobody answers", async () => {
+      const arrive = await reloadWithoutScripts(page);
+      await box.fill(early);
+      await add.click();
+      await page.route("**/incidents/*", (route) =>
+        route.request().method() === "POST" ? route.abort() : route.fallback(),
+      );
+      arrive();
+      await expect(form.getByRole("alert")).toContainText("did not answer");
+      await expect(box).toHaveValue(early);
+      await page.unrouteAll();
+    });
+
+    await test.step("when somebody presses twice, because nothing happens", async () => {
+      const arrive = await reloadWithoutScripts(page);
+      await box.fill(early);
+      await add.click();
+      await box.fill(`${early} Twice.`);
+      await add.click();
+      arrive();
+      await expect(form.getByText("The note is saved.")).toBeVisible();
+      await expect(box).toHaveValue("");
+      const stored = page.locator("ol.notes > li").filter({ hasText: early });
+      await expect(stored).toHaveCount(1);
+      await expect(stored).toContainText("Twice.");
+    });
+  });
+
   test("a move that failed can be tried again as it was, and one that worked is over", async ({
     page,
     context,
@@ -140,13 +190,7 @@ test.describe("on a case", () => {
     const move = form.getByRole("button", { name: "Move" });
     await expect(status).toBeVisible();
 
-    let arrive = () => {};
-    const onTheirWay = new Promise<void>((resolve) => (arrive = resolve));
-    await page.route("**/_next/static/chunks/*.js", async (route) => {
-      await onTheirWay;
-      await route.continue();
-    });
-    await page.reload({ waitUntil: "commit" });
+    const arrive = await reloadWithoutScripts(page);
     await status.selectOption({ index: 1 });
     arrive();
     await expect(move).toBeEnabled();

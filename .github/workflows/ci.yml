@@ -176,8 +176,8 @@ jobs:
         run: docker compose -f docker-compose.test.yml --profile db down --volumes --remove-orphans
 
   stack:
-    # The fresh-clone gate from ADR-011: `make bootstrap && docker compose up --build`
-    # reaches healthy from a clean clone, then `make migrate` brings the schema to head.
+    # The fresh-clone gate from ADR-011: `make bootstrap && make up` reaches healthy from a
+    # clean clone, then `make migrate` brings the schema to head.
     # Every service has a healthcheck, so `--wait` only returns once all six report healthy.
     name: stack · compose up --build reaches healthy, migrate
     runs-on: ubuntu-latest
@@ -192,7 +192,10 @@ jobs:
       - name: Build and start every service
         env:
           GIT_SHA: ${{ github.sha }}
-        run: docker compose up --build --detach --wait --wait-timeout 240
+        run: |
+          # The checkout as a umask of 077 leaves it: open to nobody but whoever cloned.
+          chmod -R go= .
+          make up
 
       - name: Apply the migrations as the migrator role
         run: |

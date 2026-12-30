@@ -43,6 +43,15 @@ export async function openTheAttack(page: Page) {
   await row.getByRole("link", { name: /AEG-/ }).click();
 }
 
+/** Over `http` Safari keeps whole pages for its Back button, whatever the server says about storing
+ * them. The browser of these tests keeps none, so the word that a page gets when it comes back is
+ * said by hand. */
+export async function comeBack(page: Page) {
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+}
+
 /** Where a signed-in session is kept between tests. Gitignored: these files hold a live
  * session cookie for the operator's own stack. */
 export function statePath(role: "analyst" | "viewer"): string {

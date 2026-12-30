@@ -175,10 +175,10 @@ aegisnet/
 │   │   ├── proxy.ts                   renews an expired session, and says what a page may run
 │   │   ├── app/                       login/ · reset/ · account/ · account/two-step/ · incidents/ ·
 │   │   │                              incidents/[id]/ · alerts/[id]/ (the evidence behind one
-│   │   │                              alert) · known-services/ · assets/ · audit/, and three route
+│   │   │                              alert) · known-services/ · assets/ · audit/, and four route
 │   │   │                              handlers: api/health/, which Compose's healthcheck calls,
-│   │   │                              incidents/[id]/report.md/ (the export), and
-│   │   │                              incidents/[id]/brief/ (asks for a brief)
+│   │   │                              api/whoami/ (who is signed in), incidents/[id]/report.md/
+│   │   │                              (the export), and incidents/[id]/brief/ (asks for a brief)
 │   │   ├── components/                kebab-case: alert-evidence · badges · brief-panel ·
 │   │   │                              case-alerts · case-title · citation-list · load-error ·
 │   │   │                              masthead · new-password · pager · safe-markdown ·

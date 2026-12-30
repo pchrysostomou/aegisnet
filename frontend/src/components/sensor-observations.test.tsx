@@ -14,6 +14,8 @@ function seen(id: string, changes: Partial<SensorObservation> = {}): SensorObser
     sig_signature_id: null, ...changes,
   };
 }
+/** Where a narrow column may end a line. */
+const MAY_END = '<wbr aria-hidden="true"/>';
 const order = (html: string) => [...html.matchAll(/Event (\w+)</g)].map((match) => match[1]);
 
 describe("what the sensor saw", () => {
@@ -35,10 +37,19 @@ describe("what the sensor saw", () => {
 
   it("says the name that was looked up, and how much was sent", () => {
     const rows = [seen("a", { event_type: "dns", dns_query: "cloud.example" }), seen("b")];
-    const html = renderToStaticMarkup(<SensorObservations rows={rows} />);
+    const html = renderToStaticMarkup(<SensorObservations rows={rows} />).replaceAll(MAY_END, "");
     expect(html).toContain("cloud.example");
     expect(html).toContain("60 bytes to server");
     expect(html).toContain("10.10.0.42:50123 → 203.0.113.24:443 TCP");
+  });
+
+  it("lets a narrow column end a line in front of a port or behind a dot of a name, never in one", () => {
+    const query = "a1b2c3.files.example";
+    const html = renderToStaticMarkup(
+      <SensorObservations rows={[seen("a", { event_type: "dns", dns_query: query, proto: null })]} />,
+    );
+    expect(html).toContain(["10.10.0.42", ":50123 → 203.0.113.24", ":443 </td>"].join(MAY_END));
+    expect(html).toContain(["a1b2c3.", "files.", "example<"].join(MAY_END));
   });
 
   it("ends the line between the day and the hour, and keeps the parts of the second", () => {

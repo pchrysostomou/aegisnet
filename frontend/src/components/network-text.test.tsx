@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { NetworkText } from "./network-text";
 
 const render = (text: string) => renderToStaticMarkup(<NetworkText text={text} />);
-const lines = (text: string) => render(text).split("<wbr/>");
+const lines = (text: string) => render(text).split('<wbr aria-hidden="true"/>');
 
 describe("a name or an address in a narrow column", () => {
   it("may end a line behind a dot of a name", () => {

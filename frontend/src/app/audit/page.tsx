@@ -26,7 +26,7 @@ function Action({ name }: Readonly<{ name: string }>) {
   return (
     <>
       {name.slice(0, area)}
-      <wbr />
+      <wbr aria-hidden="true" />
       {name.slice(area)}
     </>
   );

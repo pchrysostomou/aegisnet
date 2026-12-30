@@ -16,6 +16,9 @@ const name = (source: AddressName["source"], text: string): AddressName => ({
   address: "203.0.113.24", name: text, source,
 });
 
+/** Where a narrow column may end a line. */
+const MAY_END = '<wbr aria-hidden="true"/>';
+
 describe("the numbers behind an alert", () => {
   it("stand next to what the rule asks for, with the first call that is on record", () => {
     const html = renderToStaticMarkup(
@@ -23,7 +26,7 @@ describe("the numbers behind an alert", () => {
     );
     expect(html).toContain('<th scope="row">Connections to it</th>');
     expect(html).toContain("at least 10");
-    expect(html).toContain("203.0.113.24<wbr/>:443 (cloud.<wbr/>example)");
+    expect(html).toContain(["203.0.113.24", ":443 (cloud.", "example)"].join(MAY_END));
     expect(html).toContain("First call on record: 2026-09-05 12:00:00Z.");
     expect(html).toContain("The device itself is on record since 2026-09-01 08:00:00Z.");
   });
@@ -69,7 +72,7 @@ describe("the names of addresses", () => {
     const html = renderToStaticMarkup(
       <AddressNames names={[name("dns", "<img src=x>\u202Egpj.example")]} />,
     );
-    expect(html).toContain("&lt;img src=<wbr/>x&gt;&lt;U+202E&gt;gpj.<wbr/>example");
+    expect(html).toContain(["&lt;img src=", "x&gt;&lt;U+202E&gt;gpj.", "example"].join(MAY_END));
     expect(html).not.toContain("<img");
   });
 

@@ -34,7 +34,11 @@ describe("case alert rows", () => {
       [{ address: "203.0.113.24", name: "cloud.example", source: "tls" }],
     );
     expect(html).toContain("Periodic beaconing");
-    expect(html).toContain("called 203.0.113.24:443 (cloud.example) 14 times");
+    // A line may end in front of the port and behind a dot of the name, and nowhere inside them.
+    expect(html.split('<wbr aria-hidden="true"/>')).toEqual([
+      expect.stringMatching(/called 203\.0\.113\.24$/), ":443 (cloud.",
+      expect.stringMatching(/^example\) 14 times/),
+    ]);
     expect(html).toContain(
       'aria-label="D-004 Periodic beaconing, alert first seen 2026-09-05 12:00:00Z"',
     );

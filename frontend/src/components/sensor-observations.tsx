@@ -1,3 +1,4 @@
+import { NetworkText } from "@/components/network-text";
 import { Timestamp } from "@/components/timestamp";
 import type { SensorObservation } from "@/lib/api/schemas";
 import { visible } from "@/lib/visible";
@@ -14,11 +15,11 @@ function endpoint(address: string | null, port: number | null) {
   return address.includes(":") ? `[${address}]:${port}` : `${address}:${port}`;
 }
 
+const ends = (row: SensorObservation) =>
+  `${endpoint(row.src_ip, row.src_port)} → ${endpoint(row.dest_ip, row.dest_port)} ${row.proto ?? ""}`;
+
 /** What was seen. A signature speaks for itself, and a look-up is about its name. */
-function what(row: SensorObservation) {
-  if (row.sig_signature !== null) return visible(row.sig_signature);
-  return row.dns_query === null ? row.event_type : visible(row.dns_query);
-}
+const what = (row: SensorObservation) => row.sig_signature ?? row.dns_query ?? row.event_type;
 
 /** The transfer that made the volume, ahead of all the small ones around it. */
 function largestFirst(rows: readonly SensorObservation[]): SensorObservation[] {
@@ -67,12 +68,9 @@ export function SensorObservations({ rows: inTime, bySize = false }: Readonly<Pr
                       {visible(row.source_label)}
                     </td>
                     <td><Timestamp value={row.event_time} exact /></td>
-                    <td className="wide mono">
-                      {endpoint(row.src_ip, row.src_port)} → {endpoint(row.dest_ip, row.dest_port)}{" "}
-                      {row.proto && visible(row.proto)}
-                    </td>
+                    <td className="wide mono"><NetworkText text={ends(row)} /></td>
                     <td className="wide finding">
-                      {what(row)}
+                      <NetworkText text={what(row)} />
                       {row.sig_signature_id === null ? null : (
                         <div className="mono">Signature {row.sig_signature_id}</div>
                       )}

@@ -22,6 +22,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { ApiError } from "@/lib/api/client";
+import { BY_SCRIPT } from "@/lib/form";
 import { isWorthRemembering, safeNext } from "@/lib/safe-path";
 import {
   ACCESS_COOKIE,
@@ -46,11 +47,13 @@ function loginUrl(request: NextRequest, pathname: string, expired: boolean): URL
   return login;
 }
 
-/** Whether this is a form of the page being sent. It goes on to its action also when the session
- * is over: the script that sent it cannot follow a redirect, and the page with everything typed on
- * it would be lost. The action asks the API, is refused like anybody else, and says so. */
+/** Whether a script of the page is sending something: a form, or the question for a brief. It goes
+ * on also when the session is over: the script cannot follow a redirect, and the page with
+ * everything typed on it would be lost. Whatever takes it in asks the API, is refused like anybody
+ * else, and says so. */
 function isForm(request: NextRequest): boolean {
-  return request.method === "POST" && request.headers.has("next-action");
+  const { headers, method } = request;
+  return method === "POST" && (headers.has("next-action") || headers.has(BY_SCRIPT));
 }
 
 /** The cookie header for the onward request: every cookie the browser sent, with this app's

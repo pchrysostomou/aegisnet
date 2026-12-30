@@ -5,7 +5,7 @@ import type { BriefSource } from "@/lib/api/schemas";
 
 import { BriefForm } from "./brief-form";
 
-vi.mock("./actions", () => ({ requestBrief: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const shown = (offer: BriefSource | null, existing = 0) =>
   renderToStaticMarkup(<BriefForm id="case-1" existing={existing} offer={offer} />);

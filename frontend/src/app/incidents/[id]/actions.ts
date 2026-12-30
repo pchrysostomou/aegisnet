@@ -4,46 +4,16 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { ApiError } from "@/lib/api/client";
-import { addNote, changeStatus, generateBrief } from "@/lib/api/incidents";
+import { addNote, changeStatus } from "@/lib/api/incidents";
 import { incidentStatus } from "@/lib/api/schemas";
 import { isClosed } from "@/lib/case-status";
 import { text } from "@/lib/form";
-import { hasEnded } from "@/lib/session-ended";
 
-import { UNANSWERED, type ActionState } from "./action-state";
-
-/** A case id only ever comes from a link this app rendered, but it arrives through a form, so
- * it is checked against the shape the API will accept rather than passed on trust. */
-const CASE_ID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-
-const ENDED =
-  "Your session has ended. Sign in again in another tab, then press the button here once more.";
-
-/** What the API said, when it is safe to repeat. A `409` is the workflow refusing a move and
- * its message is written for an analyst; anything else gets a generic line, because an API
- * error message is not a channel this app should widen (T-2.7).
- *
- * A session that has ended is said here as well. Everywhere else it leads to the sign-in page,
- * and from here that would throw away the note somebody is writing. */
-function explain(error: unknown, fallback: string): string {
-  if (hasEnded(error)) return ENDED;
-  if (!(error instanceof ApiError)) return UNANSWERED;
-  if (error.isConflict) return sentence(error.message);
-  if (error.isForbidden) return "This account may not change a case.";
-  if (error.isNotFound) return "That case no longer exists.";
-  if (error.status === 422) {
-    return sentence(error.details[0]?.issue ?? "the server would not accept that");
-  }
-  return fallback;
-}
+import type { ActionState } from "./action-state";
+import { CASE_ID, explain } from "./explain";
 
 /** The refusals that are over when the case has been read again. */
 const LOOK_AGAIN: ReadonlySet<string> = new Set(["case_has_grown", "status_changed_concurrently"]);
-
-/** The server words a refusal like the rest of a line in a log. */
-function sentence(words: string): string {
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${words.endsWith(".") ? "" : "."}`;
-}
 
 export async function moveStatus(_previous: ActionState, form: FormData): Promise<ActionState> {
   const id = text(form, "id");
@@ -95,22 +65,6 @@ export async function writeNote(_previous: ActionState, form: FormData): Promise
     await addNote(id, body);
   } catch (error) {
     return { error: explain(error, "The note could not be saved."), ok: false };
-  }
-  revalidatePath(`/incidents/${id}`);
-  return { error: null, ok: true };
-}
-
-/** Ask for a brief. The API answers `201` even when it could not produce one — a failure is a
- * stored brief with a reason (ADR-031) — so the only thing to do here is re-render and let the
- * panel show whichever of the two happened. */
-export async function requestBrief(_previous: ActionState, form: FormData): Promise<ActionState> {
-  const id = text(form, "id");
-  if (!CASE_ID.test(id)) return { error: "That case reference is not valid.", ok: false };
-
-  try {
-    await generateBrief(id);
-  } catch (error) {
-    return { error: explain(error, "The brief could not be requested."), ok: false };
   }
   revalidatePath(`/incidents/${id}`);
   return { error: null, ok: true };

@@ -62,6 +62,20 @@ def test_the_guide_says_how_to_see_that_a_job_of_the_sensor_fails() -> None:
         assert f"`journalctl -u {job}` says why" in guide, job
 
 
+def test_the_guide_says_at_which_hours_the_computer_has_to_be_on() -> None:
+    """The scheduler makes up for nothing. On a computer that is off at two in the morning D-005
+    never had the averages it needs, nothing old was ever deleted, and no page said why."""
+    guide = " ".join(_read(FOR_A_SENSOR)[FOR_A_SENSOR].split())
+    advice = re.search(r"\*\*Is the computer with AegisNet off .*?\?\*\*(.*?) - \*\*", guide)
+    assert advice is not None
+    settings = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    for name in ("BASELINE_RECOMPUTE_HOUR", "RETENTION_HOUR"):
+        hour = re.search(rf"^{name}=(\d+)$", settings, re.MULTILINE)
+        assert hour is not None, name
+        assert f"at {int(hour[1]):02}:00 UTC" in advice[1], name
+        assert f"`{name}`" in advice[1], name
+
+
 def _commands(text: str) -> Iterator[str]:
     """The lines that somebody may paste into a terminal."""
     language = None

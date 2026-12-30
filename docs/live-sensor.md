@@ -158,7 +158,8 @@ assets:
 
 and run `make seed SEED=home`, again whenever you change the file. A machine that you take out of the file stays in
 the inventory until another one is given its address. The averages that D-005 needs are worked out every night at
-02:00 UTC, and a machine is judged once 24 hours of its traffic are known.
+02:00 UTC, and a machine is judged once 24 hours of its traffic are known. The computer has to be on at that hour, or
+you [choose another one](#6-good-to-know).
 
 **AegisNet knows a machine by its address.** Have your router give each device the same one every time. Its settings
 call that a reservation or a static lease. Over IPv6 most devices take a new address every day, and AegisNet takes
@@ -225,6 +226,10 @@ it down at once, or a minute after a short connection is over.
 - **AegisNet may be away, and so may the sender.** It writes down in `/var/lib/aegisnet-sender` how far it got and
   goes on from there, through every file that Suricata's rotation put away in the meantime. That keeps them for two
   weeks.
+- **Is the computer with AegisNet off or asleep at night?** AegisNet goes on by itself as soon as Docker runs again.
+  Two things, though, happen once a day and are not made up for: at 02:00 UTC the averages, without which D-005 stays
+  silent, and at 03:00 UTC the deletion of old events. Put hours at which the computer is on into
+  `BASELINE_RECOMPUTE_HOUR` and `RETENTION_HOUR` in `.env`, in UTC as well, and run `make up`.
 - **Older days can be sent by hand.** AegisNet skips what it already has, so sending a file twice does no harm.
 
   ```bash

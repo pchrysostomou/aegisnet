@@ -36,11 +36,23 @@ export async function signIn(page: Page, who: { email: string; password: string 
   await page.waitForURL(/\/incidents/);
 }
 
-/** The demonstration's attack in four steps, which is the case with four rules. */
-export async function openTheAttack(page: Page) {
+/** A case of the demonstration, named by its machine and the number of its rules, because the stack may
+ * hold other data as well, the lab's for example, which has a case with four rules too. */
+async function openDemoCase(page: Page, machine: string, rules: number) {
   await page.goto("/incidents");
-  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^4$/ }) });
+  const count = page.locator("td.numeric", { hasText: new RegExp(`^${rules}$`) });
+  const row = page.getByRole("row").filter({ hasText: machine }).filter({ has: count });
   await row.getByRole("link", { name: /AEG-/ }).click();
+}
+
+/** The demonstration's attack in four steps. */
+export async function openTheAttack(page: Page) {
+  await openDemoCase(page, "ws-42.lab.example.test", 4);
+}
+
+/** The demonstration's scan from another machine, which the sample of a brief does not tell of. */
+export async function openTheOtherScan(page: Page) {
+  await openDemoCase(page, "ws-77.lab.example.test", 1);
 }
 
 /** Over `http` Safari keeps whole pages for its Back button, whatever the server says about storing

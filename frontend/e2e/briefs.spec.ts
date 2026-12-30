@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, openTheAttack, test } from "./fixtures";
+import { expect, openTheAttack, openTheOtherScan, test } from "./fixtures";
 
 /**
  * The brief panel and the Markdown export, against a running stack with the analyst's stored
@@ -45,9 +45,7 @@ test("asking for a brief stores one and shows it as the sample it is", async ({ 
 test("on another case the sample is marked, as an answer that is not about it would be", async ({
   page,
 }) => {
-  await page.goto("/incidents");
-  const row = page.getByRole("row").filter({ has: page.locator("td.numeric", { hasText: /^1$/ }) });
-  await row.first().getByRole("link", { name: /AEG-/ }).click();
+  await openTheOtherScan(page);
   await page.getByRole("button", { name: /^Store/ }).click();
   const brief = page.locator("div.brief");
   await expect(brief.locator(".badge.unverified").first()).toBeVisible();

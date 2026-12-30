@@ -168,6 +168,9 @@ services:
       # Same reason as the worker's, sized smaller: it only sends messages.
       - /tmp:size=16m,mode=1777
     command: ["periodiq", "aegisnet.workers.main"]
+    # The first program of a container gets no signal that it has no handler for, and periodiq has
+    # one for Ctrl-C only. With SIGTERM every stop and every update waited ten seconds to kill it.
+    stop_signal: SIGINT
     env_file: [.env]
     environment:
       # A runtime variable, not a build argument; see the api service.

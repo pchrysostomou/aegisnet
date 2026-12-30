@@ -393,7 +393,10 @@ def test_with_notes_a_restart_goes_on_where_the_last_run_stopped(
 
 
 def test_when_its_own_file_is_gone_everything_newer_is_sent(sensor: Sensor, tmp_path: Path) -> None:
-    notes = tmp_path / "place"
+    """Rotation keeps a log for two weeks. A sender that was away for longer said nothing about what
+    had been deleted in the meantime, and went on as if nothing were missing."""
+    notes, said = tmp_path / "place", []
+    since = time.strftime("%Y-%m-%d %H:%M", time.localtime(0))  # these files are as old as that
     sensor.write(1)
     sensor.compress(sensor.rotate())
     sensor.write(2)
@@ -403,8 +406,20 @@ def test_when_its_own_file_is_gone_everything_newer_is_sent(sensor: Sensor, tmp_
         sensor.compress(sensor.rotate())
         sensor.write(number)
     (sensor.log.parent / "eve.json.2.gz").unlink()  # with number 3 in it
-    assert taken(tool.Log(sensor.log, place=tool.read_notes(notes, print)), notes) == [4, 5]
-    assert taken(tool.Log(sensor.log, place=tool.read_notes(notes, print)), notes) == []
+    for numbers in ([4, 5], []):
+        log = tool.Log(sensor.log, place=tool.read_notes(notes, print), say=said.append)
+        assert taken(log, notes) == numbers
+        assert len(said) == 1 and f"gone; what came after {since} may be lost" in said[0]
+
+    log = tool.Log(sensor.log, say=said.append)
+    assert taken(log) == [5]
+    for number in (6, 7, 8):
+        sensor.compress(sensor.rotate())
+        sensor.write(number)
+    for number in (2, 3):
+        (sensor.log.parent / f"eve.json.{number}.gz").unlink()  # with 5 and 6 in them
+    assert taken(log) == [7, 8]
+    assert len(said) == 2
 
 
 def test_notes_that_make_no_sense_cost_time_and_no_line(sensor: Sensor, tmp_path: Path) -> None:
@@ -498,7 +513,7 @@ def test_no_line_is_lost_whatever_happens_to_the_files(seed: int, tmp_path: Path
     twice only when the sender was stopped between an upload and the note about it."""
     chance = random.Random(seed)
     sensor, notes = Sensor(tmp_path), tmp_path / "place"
-    log = tool.Log(sensor.log)
+    log = tool.Log(sensor.log, say=pytest.fail)
     tool.write_notes(notes, log.place)
     written, received, repeats = 0, [], False
 
@@ -521,7 +536,7 @@ def test_no_line_is_lost_whatever_happens_to_the_files(seed: int, tmp_path: Path
     def restart() -> None:
         nonlocal log
         log.close()
-        log = tool.Log(sensor.log, place=tool.read_notes(notes, pytest.fail))
+        log = tool.Log(sensor.log, place=tool.read_notes(notes, pytest.fail), say=pytest.fail)
 
     def look() -> None:
         received.extend(taken(log, notes))

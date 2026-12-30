@@ -225,7 +225,7 @@ it down at once, or a minute after a short connection is over.
 
 - **AegisNet may be away, and so may the sender.** It writes down in `/var/lib/aegisnet-sender` how far it got and
   goes on from there, through every file that Suricata's rotation put away in the meantime. That keeps them for two
-  weeks.
+  weeks. After a longer time away, `journalctl -u aegisnet-sender` says since when something may be lost.
 - **Is the computer with AegisNet off or asleep at night?** AegisNet goes on by itself as soon as Docker runs again.
   Two things, though, happen once a day and are not made up for: at 02:00 UTC the averages, without which D-005 stays
   silent, and at 03:00 UTC the deletion of old events. Put hours at which the computer is on into

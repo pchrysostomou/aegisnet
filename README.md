@@ -125,7 +125,8 @@ longer file into pieces and waits when it is asked to. Lines that are already st
 file twice does no harm.
 
 D-005 compares a machine with its own past, so it stays silent until the machine is in the
-[inventory](docs/api-milestone-1.md) and 24 hours of its traffic are known.
+[inventory](docs/api-milestone-1.md) and its averages are worked out. That takes 24 hours of its traffic, and happens
+every night at 02:00 UTC, or at once with `make recompute-baselines`.
 
 ### From the command line
 

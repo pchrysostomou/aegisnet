@@ -54,6 +54,9 @@ samples/external/
 # The names and addresses of somebody's own machines (docs/live-sensor.md).
 samples/assets/home*.yml
 
+# An exported case holds real addresses (`make export REF=… > case.md`).
+case*.md
+
 # ---------------------------------------------------------------- database volumes / dumps
 pgdata/
 infra/postgres/data/

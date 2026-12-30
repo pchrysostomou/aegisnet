@@ -422,6 +422,26 @@ def test_when_its_own_file_is_gone_everything_newer_is_sent(sensor: Sensor, tmp_
     assert len(said) == 2
 
 
+def test_it_speaks_of_a_loss_only_when_something_may_be_missing(
+    sensor: Sensor, tmp_path: Path
+) -> None:
+    """Somebody made room on the disk, and of the old files none is left that could be sent."""
+    notes, said = tmp_path / "place", []
+    sensor.write(1)
+    assert taken(tool.Log(sensor.log), notes) == [1]
+    sensor.write(2)
+    sensor.rotate().unlink()  # while the sender was off, with number 2 in it
+    sensor.write(3)
+    log = tool.Log(sensor.log, place=tool.read_notes(notes, print), say=said.append)
+    assert taken(log, notes) == [3]
+    assert len(said) == 1 and "the file it was reading is gone" in said[0]
+
+    sensor.rotate().unlink()  # this one it had open, and had read to its end
+    sensor.write(4)
+    assert taken(log, notes) == [4]
+    assert len(said) == 1
+
+
 def test_notes_that_make_no_sense_cost_time_and_no_line(sensor: Sensor, tmp_path: Path) -> None:
     notes = tmp_path / "place"
     sensor.write(1)

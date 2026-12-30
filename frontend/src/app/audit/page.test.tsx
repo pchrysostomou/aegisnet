@@ -43,6 +43,10 @@ it("shows a name that hides something as it is", async () => {
   expect(await shown({ ...ROW, actor_name: "Ana\u202ebank" })).not.toContain("\u202e");
 });
 
+it("lets a narrow column end the line between the two parts of an action's name", async () => {
+  expect(await shown(ROW)).toContain('incident.<wbr aria-hidden="true"/>status_changed');
+});
+
 it("gives every value its heading, for the phone, where the row of headings is gone", async () => {
   const html = await shown(ROW);
   const headings = [...html.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map((match) => match[1]);

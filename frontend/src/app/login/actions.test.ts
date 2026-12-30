@@ -27,7 +27,7 @@ vi.mock("next/navigation", () => ({
 
 import { start } from "./state";
 
-const { signIn } = await import("./actions");
+const { signIn, signOut } = await import("./actions");
 
 const CREDENTIALS = { step: "password", email: "ana@example.test", password: "correct horse" };
 const TOKENS = { access_token: "access", token_type: "bearer", expires_in: 900 };
@@ -143,6 +143,15 @@ describe("signing in with a second step", () => {
     expect((await signIn(state, code("654321"))).step).toBe("password");
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it("signing out drops the session here also when the API is not there to be told", async () => {
+  vi.mocked(fetch).mockRejectedValue(new TypeError("fetch failed"));
+  for (const names of [[ACCESS_COOKIE, SESSION_COOKIE], [SESSION_COOKIE]]) {
+    for (const name of names) jar.held.set(name, "still good");
+    await expect(signOut()).rejects.toThrow("redirect /login");
+    expect(jar.held.size).toBe(0);
+  }
 });
 
 it("an unreachable API is not reported as a wrong password", async () => {

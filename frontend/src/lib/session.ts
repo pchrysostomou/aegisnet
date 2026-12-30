@@ -93,8 +93,11 @@ export class NotAuthenticated extends Error {
 /** The token for a call that makes no sense without one. */
 export async function requireAccessToken(): Promise<string> {
   const accessToken = await readAccessToken();
-  if (!accessToken) throw new NotAuthenticated();
-  return accessToken;
+  if (accessToken) return accessToken;
+  // `proxy.ts` hands a form on with its session when the API did not answer, and without it when
+  // the session is over.
+  if (await readSessionToken()) throw new Error("the API did not renew the session");
+  throw new NotAuthenticated();
 }
 
 function fromTokens({ data, setCookie }: ApiResponse<TokenResponse>): SessionCookie[] {

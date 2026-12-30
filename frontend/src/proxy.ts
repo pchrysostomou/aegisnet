@@ -48,9 +48,9 @@ function loginUrl(request: NextRequest, pathname: string, expired: boolean): URL
 }
 
 /** Whether a script of the page is sending something: a form, or the question for a brief. It goes
- * on also when the session is over: the script cannot follow a redirect, and the page with
- * everything typed on it would be lost. Whatever takes it in asks the API, is refused like anybody
- * else, and says so. */
+ * on also when the session is over or could not be renewed: the script cannot follow a redirect or
+ * show another page, and everything typed on this one would be lost. Whatever takes it in asks the
+ * API, is refused like anybody else, and says so. Signing out needs no answer from the API. */
 function isForm(request: NextRequest): boolean {
   const { headers, method } = request;
   return method === "POST" && (headers.has("next-action") || headers.has(BY_SCRIPT));
@@ -160,11 +160,18 @@ async function answer(request: NextRequest, headers: Headers, nonce: string) {
   try {
     renewed = await renew(session);
   } catch (error) {
-    if (!(error instanceof ApiError && error.isUnauthenticated)) return unavailable(nonce);
     // A refresh token the API will not honour is a session that is over — including the case
-    // where it was replayed and the API revoked the whole chain on purpose. The cookies stay until
-    // the next page is asked for, because taking them away here would draw this one again.
-    if (isForm(request)) return onward();
+    // where it was replayed and the API revoked the whole chain on purpose.
+    const over = error instanceof ApiError && error.isUnauthenticated;
+    if (isForm(request)) {
+      // Without the session if that is over, so that the two can be told apart
+      // (`requireAccessToken`). The browser keeps its cookies until the next page is asked for,
+      // because taking them away here would draw this one again.
+      if (over) request.cookies.delete(SESSION_COOKIE);
+      headers.set("cookie", request.cookies.toString());
+      return onward();
+    }
+    if (!over) return unavailable(nonce);
     const response = NextResponse.redirect(loginUrl(request, pathname, true));
     response.cookies.delete(ACCESS_COOKIE);
     response.cookies.delete(SESSION_COOKIE);

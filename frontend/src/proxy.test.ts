@@ -130,15 +130,30 @@ describe.each([
   ["the question for a brief", BY_SCRIPT],
 ])("%s when the session is over", (_what, header) => {
   const form = (cookies: Record<string, string>, method?: string) => sent(header, cookies, method);
+  const spent = () => form({ aegisnet_session: `spent-${session}`, theme: "dark" });
 
   it("reaches whoever takes it in and can say so without losing the page", async () => {
     api(401);
-    const nobody: Record<string, string> = {};
-    for (const cookies of [nobody, { aegisnet_session: `spent-${session}` }]) {
-      const response = await proxy(form(cookies));
+    for (const request of [form({}), spent()]) {
+      const response = await proxy(request);
       expect(response.status).toBe(200);
       expect(response.headers.get("location")).toBeNull();
       // A cookie that is taken away makes Next draw the page again, and that is the sign-in page.
+      expect(written(response)).toEqual({});
+    }
+  });
+
+  /** Signing out was answered with a page of its own, which no script can show. The form ended in
+   * "This page could not be shown", and the session was still there. */
+  it("reaches them also while the API is away, and with the session, which may not be over", async () => {
+    for (const [status, onward] of [
+      [401, "theme=dark"],
+      [503, `aegisnet_session=spent-${session}; theme=dark`],
+    ] as const) {
+      api(status);
+      const response = await proxy(spent());
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-middleware-request-cookie")).toBe(onward);
       expect(written(response)).toEqual({});
     }
   });
@@ -148,12 +163,9 @@ describe.each([
     expect(response.headers.get("location")).toBe("http://localhost:3000/login?next=%2Fincidents");
   });
 
-  it("is renewed or told to wait like every other request", async () => {
-    api(503);
-    expect((await proxy(form({ aegisnet_session: `spent-${session}` }))).status).toBe(503);
+  it("is renewed like every other request", async () => {
     api();
-    const response = await proxy(form({ aegisnet_session: `spent-${session}` }));
-    expect(written(response)).toEqual(RENEWED);
+    expect(written(await proxy(spent()))).toEqual(RENEWED);
   });
 });
 

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address, ip_network
 from uuid import uuid4
@@ -73,6 +74,21 @@ def _query(**overrides: object) -> EventQuery:
     return EventQuery(**{**base, **overrides})  # type: ignore[arg-type]
 
 
+@contextmanager
+def _questions(engine: AsyncEngine) -> Iterator[list[str]]:
+    """What PostgreSQL is asked in the meantime, word for word."""
+    asked: list[str] = []
+
+    def note(*call: object) -> None:
+        asked.append(str(call[2]))
+
+    event.listen(engine.sync_engine, "before_cursor_execute", note)
+    try:
+        yield asked
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", note)
+
+
 async def test_window_and_type_filters(loaded: object, events: EventReadService) -> None:
     page = await events.query(_query(limit=200))
     assert len(page.items) == 13 and page.next_cursor is None  # 11 benign + 2 hostile-but-valid
@@ -121,6 +137,41 @@ async def test_asset_filter_uses_the_assets_networks(
     assert page.items, "ws-11 appears as a source in the fixtures"
     assert all(ip_address("10.10.0.11") in (row.src_ip, row.dest_ip) for row in page.items)
     assert (await events.query(_query(asset_id=uuid4()))).items == ()
+
+
+async def test_a_question_about_an_asset_names_its_addresses(
+    loaded: object, events: EventReadService, app_engine: AsyncEngine
+) -> None:
+    """PostgreSQL finds the events of an address in an index if the address stands in the question.
+    Compared with the table of networks, it read every event of the window. In a house with twenty
+    devices a month of one of them took longer than a question may, and was always a 503."""
+    assets = AssetService(SqlAssetStore(make_session_factory(app_engine)))
+    cidrs = ("10.10.0.11/32", "203.0.113.0/28", "2001:db8::/64")
+    asset = await assets.create(
+        AssetSpec.model_validate({"environment": "lab", "networks": [{"cidr": c} for c in cidrs]})
+    )
+    everything = (await events.query(_query(limit=200))).items
+    expected = [
+        row.id
+        for row in everything
+        if any(end in ip_network(c) for end in (row.src_ip, row.dest_ip) if end for c in cidrs)
+    ]
+    assert 0 < len(expected) < len(everything)
+
+    with _questions(app_engine) as asked:
+        page = await events.query(_query(asset_id=asset.id, limit=200))
+        stats = await events.stats(_query(asset_id=asset.id))
+    assert [row.id for row in page.items] == expected and stats.total == len(expected)
+    about_events = [question for question in asked if "FROM events" in question]
+    assert len(about_events) == 2
+    for question in about_events:
+        assert "asset_networks" not in question
+        for end in ("events.src_ip", "events.dest_ip"):
+            assert question.count(f"{end} = ") == 1 and question.count(f"{end} <<= ") == 2
+
+    nowhere = await assets.create(AssetSpec.model_validate({"environment": "lab", "networks": []}))
+    assert (await events.query(_query(asset_id=nowhere.id))).items == ()
+    assert (await events.stats(_query(asset_id=nowhere.id))).total == 0
 
 
 async def test_keyset_pagination_walks_every_row_once(
@@ -186,16 +237,8 @@ async def test_the_statistics_are_one_question_that_an_index_answers(
     """The index begins with the type, so the question has to name the types, and it holds only
     the type and the time. A month of a house with twenty devices is 4.5 million events: read from
     the table they took longer than a question may, and the answer was always a 503."""
-    asked: list[str] = []
-
-    def note(*call: object) -> None:
-        asked.append(str(call[2]))
-
-    event.listen(app_engine.sync_engine, "before_cursor_execute", note)
-    try:
+    with _questions(app_engine) as asked:
         everything = await events.stats(_query())
-    finally:
-        event.remove(app_engine.sync_engine, "before_cursor_execute", note)
     (question,) = asked
     assert set(re.findall(r"events\.(\w+)", question)) == {"event_type", "event_time"}
     assert "events.event_type IN" in question

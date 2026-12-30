@@ -1,11 +1,14 @@
-# Once a day, at an hour of its own, and after the next start if the machine was off (docs/live-sensor.md).
+# Once a day: in the first half hour of the day or, if the machine was off then, of its next start
+# (docs/live-sensor.md).
 
 [Unit]
 Description=Fetch new signatures for Suricata every day
 
 [Timer]
 OnCalendar=daily
-RandomizedDelaySec=12h
+# A run that was missed waits for this too, from the start of the machine on. With 12 hours here, a computer that is on
+# for eight a day could be off again before every one of them.
+RandomizedDelaySec=30min
 FixedRandomDelay=yes
 Persistent=yes
 

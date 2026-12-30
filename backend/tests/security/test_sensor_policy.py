@@ -4,6 +4,7 @@ and no more. The sender itself is tested in tests/unit/test_send_events.py."""
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -174,6 +175,60 @@ def test_a_day_without_a_connection_costs_no_signature() -> None:
     assert unit >= {"Type=oneshot", "NoNewPrivileges=yes", "ProtectHome=yes"}
     assert unit >= {"ProtectSystem=strict", "ReadWritePaths=/etc/suricata /var/lib/suricata"}
     assert timer >= {"OnCalendar=daily", "Persistent=yes", "WantedBy=timers.target"}
+
+
+def test_a_computer_that_is_off_at_night_gets_the_signatures_soon_after_its_start() -> None:
+    """``Persistent=`` makes up for a missed run, but only after the timer's delay, which it counts
+    from the start of the machine. With the 12 hours that stood here, an Ubuntu 24.04 that had been
+    off for two days would have fetched them nine hours after its start, when many are off again."""
+    timer = settings("aegisnet-signatures.timer")
+
+    assert "RandomizedDelaySec=30min" in timer
+    assert "within half an hour after the computer is back" in guide()
+
+
+@pytest.mark.parametrize("connected_at_look", [1, 4])
+def test_the_daily_fetch_waits_until_a_computer_that_wakes_up_has_a_connection(
+    connected_at_look: int, tmp_path: Path
+) -> None:
+    """Its hour passed while the computer slept, so it runs in the second in which that wakes up. It
+    failed for want of a connection then, and the next day again."""
+    done, looks = waiting(tmp_path, connected_at_look)
+
+    assert done == 0
+    assert looks == ["hosts rules.emergingthreats.net"] * connected_at_look
+
+
+def test_the_daily_fetch_does_not_wait_for_ever(tmp_path: Path) -> None:
+    """After a while it goes on, because ``suricata-update`` says best what is wrong."""
+    done, looks = waiting(tmp_path, connected_at_look=None, limit="0.3")
+
+    assert done == 124, "stopped by the limit, which the hyphen in front of the line forgives"
+    assert len(looks) > 1
+
+
+def waiting(
+    tmp_path: Path, connected_at_look: int | None, limit: str = ""
+) -> tuple[int, list[str]]:
+    """Runs the unit's own line that waits, with a stand-in for the name server and short pauses."""
+    unit = (SENSOR / "aegisnet-signatures.service").read_text(encoding="utf-8")
+    [line] = re.findall(r"^ExecStartPre=-(/usr/bin/timeout .+)$", unit, re.MULTILINE)
+    assert unit.index(line) < unit.index("aegisnet-home-networks") < unit.index("ExecStart=")
+    timeout, seconds, *what = shlex.split(line)
+    asked = tmp_path / "asked"
+    enough = connected_at_look or 1_000_000
+    for name, does in {
+        "getent": f'echo "$*" >> {asked}\ntest "$(wc -l < {asked})" -ge {enough}\n',
+        "sleep": "exec /bin/sleep 0.01\n",
+    }.items():
+        (tmp_path / name).write_text(f"#!/bin/sh\n{does}", encoding="utf-8")
+        (tmp_path / name).chmod(0o755)
+    done = subprocess.run(  # noqa: S603 - a line of our own unit
+        [timeout, limit or seconds, *what],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        check=False,
+    )
+    return done.returncode, asked.read_text(encoding="utf-8").splitlines()
 
 
 def test_the_sensor_learns_every_day_which_addresses_are_the_network_s_own() -> None:

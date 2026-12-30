@@ -7,6 +7,9 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# A laptop that wakes up runs this at once, and its connection comes a few seconds later. So it waits, for five
+# minutes at most.
+ExecStartPre=-/usr/bin/timeout 300 /bin/sh -c 'until getent hosts rules.emergingthreats.net >/dev/null; do sleep 5; done'
 # The provider may have given the house another IPv6 prefix. The signatures come even if this fails.
 ExecStartPre=-/usr/local/bin/aegisnet-home-networks --write
 # Without --fail, a day without a connection can end with no signature of Emerging Threats left at all.

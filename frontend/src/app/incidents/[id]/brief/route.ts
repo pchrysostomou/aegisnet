@@ -1,8 +1,15 @@
+import { ApiError } from "@/lib/api/client";
 import { generateBrief } from "@/lib/api/incidents";
 import { BY_SCRIPT } from "@/lib/form";
 
 import type { ActionState } from "../action-state";
 import { CASE_ID, explain } from "../explain";
+
+const REFUSED = "The brief could not be requested.";
+/** For a `429`: one of the two daily limits was reached (`SECURITY.md`), and until the next day no
+ * second press helps. */
+const ONLY_SO_MANY =
+  `${REFUSED} A case gets only so many in one day, and so does an analyst. Tomorrow it works again.`;
 
 /** The API answers `201` also when it could not produce a brief: a failure is a stored brief with
  * a reason (ADR-031), and the panel shows whichever of the two happened. */
@@ -11,7 +18,8 @@ async function ask(id: string): Promise<ActionState> {
   try {
     await generateBrief(id);
   } catch (error) {
-    return { error: explain(error, "The brief could not be requested."), ok: false };
+    const limited = error instanceof ApiError && error.status === 429;
+    return { error: explain(error, limited ? ONLY_SO_MANY : REFUSED), ok: false };
   }
   return { error: null, ok: true };
 }

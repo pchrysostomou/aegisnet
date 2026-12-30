@@ -58,6 +58,15 @@ describe("asking for a brief", () => {
     expect(generateBrief).not.toHaveBeenCalled();
   });
 
+  it("says that a daily limit was reached, because only the next day helps", async () => {
+    const words = "Too many requests. Retry after the indicated number of seconds.";
+    generateBrief.mockRejectedValueOnce(new ApiError(429, "rate_limited", words));
+    expect(await (await ask()).json()).toEqual({
+      error: expect.stringMatching(/only so many in one day.*Tomorrow it works again\.$/) as string,
+      ok: false,
+    });
+  });
+
   it("says that the session has ended, or that it was refused, and not why (T-2.7)", async () => {
     const refusals: [Error, string][] = [
       [new NotAuthenticated(), "Sign in again in another tab"],

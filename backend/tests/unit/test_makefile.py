@@ -1,9 +1,10 @@
-"""A command as somebody types it at a terminal. Every other check hands it over through a pipe."""
+"""Commands of the Makefile as somebody types them, on a computer that is not set up like CI's."""
 
 from __future__ import annotations
 
 import os
 import pty
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,6 +17,44 @@ pytestmark = [
     pytest.mark.unit,
     pytest.mark.skipif(shutil.which("make") is None, reason="there is no make here"),
 ]
+
+
+@pytest.mark.parametrize(
+    ("command", "manifest"),
+    [("up", "docker-compose.yml"), ("lab-up", "infra/lab/docker-compose.lab.yml")],
+)
+def test_the_containers_can_read_what_a_strict_umask_closed(
+    command: str, manifest: str, tmp_path: Path
+) -> None:
+    """With a umask of 027 or 077 git keeps every file for whoever cloned. The database runs under
+    a user of its own and could not read the script that makes its roles, so it never came up."""
+    mounted = re.findall(r"^ +- \./([^:]+):", (REPO_ROOT / manifest).read_text(), re.MULTILINE)
+    mounts = {Path(manifest).parent / path for path in mounted}
+    assert mounts, "no container reads anything of the checkout any more"
+    checkout = tmp_path / "aegisnet"
+    checkout.mkdir()
+    (checkout / ".env").touch()
+    for mount in mounts:
+        file = checkout / mount / "a file" if (REPO_ROOT / mount).is_dir() else checkout / mount
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    for path in [checkout, *checkout.rglob("*")]:
+        path.chmod(0o700 if path.is_dir() else 0o600)
+
+    subprocess.run(  # noqa: S603 - the Makefile of this repository, no shell
+        ["make", "-f", str(REPO_ROOT / "Makefile"), command, "COMPOSE=true"],  # noqa: S607
+        cwd=checkout,
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+
+    for mount in mounts:
+        for path in [checkout / mount, *(checkout / mount).rglob("*")]:
+            needed = 0o005 if path.is_dir() else 0o004
+            assert path.stat().st_mode & needed == needed, f"closed to the container: {path}"
+    assert (checkout / ".env").stat().st_mode & 0o077 == 0
+    assert checkout.stat().st_mode & 0o077 == 0
 
 
 def test_the_password_of_a_new_account_is_the_one_that_was_typed(tmp_path: Path) -> None:

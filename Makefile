@@ -11,7 +11,7 @@ BACKEND := backend
 .PHONY: correlate incidents incident test-correlation \
         lab-preflight lab-up lab-traffic lab-capture lab-export lab-sanitize lab-down lab-clean eval-lab test-security \
         test-detectors gen-fixtures eval gen-scenario demo-scenario run-detectors alerts recompute-baselines baselines brief export retention create-user users create-service-token renew-service-token revoke-service-token service-tokens \
-        help bootstrap bootstrap-force verify-ignore require-env compose-config \
+        help bootstrap bootstrap-force verify-ignore require-env readable compose-config \
         build up down compose-ps compose-logs compose-down compose-test pin-digests clean \
         backend-install lint format format-check typecheck test test-cov check \
         migrate migrate-status test-db db-roles load-test gen-synthetic demo-ingest batch seed
@@ -95,7 +95,14 @@ verify-ignore: ## Prove that secrets, captures, and local artefacts cannot be co
 
 ## ---------------------------------------------------------------- compose
 
-require-env: ## Fail unless .env exists (Compose interpolation needs it)
+# The containers read these under users of their own. Where the umask is strict (027 or 077), git
+# keeps them for whoever cloned, and then the database never comes up. The folder above them stays
+# closed, so nobody else on the computer gets to them.
+readable: ## Let the containers read what they mount from the checkout, whatever the umask was
+	@chmod -R a+rX infra/postgres/init samples infra/lab/preflight.py infra/lab/target \
+		infra/lab/generators infra/lab/suricata 2>/dev/null || true
+
+require-env: readable ## Fail unless .env exists (Compose interpolation needs it)
 	@test -f .env || { \
 		echo "error: .env is missing. Run 'make bootstrap' first." >&2; exit 1; }
 
@@ -228,7 +235,7 @@ HOURS ?= 24
 # L-0 is proved from inside a running container, not read off the manifest: `internal: true`
 # removes the default route, but the host side of the bridge can still answer. The lab
 # disables that (`inhibit_ipv4`, ADR-021); this target confirms it by trying to connect.
-lab-preflight: ## L-0/L-1: prove the lab network is internal, unreachable from a container, and holds only lab containers
+lab-preflight: readable ## L-0/L-1: prove the lab network is internal, unreachable from a container, and holds only lab containers
 	@$(LAB) up -d --build target >/dev/null
 	@echo "L-0 network:"
 	@docker network inspect aegisnet_lab --format '  Internal={{.Internal}} Subnet={{range .IPAM.Config}}{{.Subnet}}{{end}} Gateway={{range .IPAM.Config}}{{.Gateway}}{{end}}'
@@ -237,10 +244,10 @@ lab-preflight: ## L-0/L-1: prove the lab network is internal, unreachable from a
 	@echo "L-1 containers attached to aegisnet_lab:"
 	@docker network inspect aegisnet_lab --format '{{range .Containers}}  {{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}'
 
-lab-up: ## Start the lab target and the Suricata sensor (no traffic yet)
+lab-up: readable ## Start the lab target and the Suricata sensor (no traffic yet)
 	$(LAB) up -d --build --force-recreate target suricata
 
-lab-traffic: ## Generate the shaped lab traffic (SCENARIOS=benign,auth,sweep,beacon,bulk,dns)
+lab-traffic: readable ## Generate the shaped lab traffic (SCENARIOS=benign,auth,sweep,beacon,bulk,dns)
 	$(LAB) run --rm generator python /lab/generate.py --scenarios $(SCENARIOS)
 
 lab-soak: require-env ## Collect a day of lab traffic so D-005 can be exercised (HOURS=24)

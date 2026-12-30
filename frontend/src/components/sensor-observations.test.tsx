@@ -25,7 +25,7 @@ describe("what the sensor saw", () => {
         rows={[
           seen("a", {
             event_type: "alert", sig_signature_id: 2008124, bytes_toserver: null,
-            sig_signature: "ET MALWARE <b>Bot</b>\u202E",
+            sig_signature: "ET MALWARE <b>Bot</b>\u202E", dns_query: "c2.example",
           }),
         ]}
       />,
@@ -41,6 +41,12 @@ describe("what the sensor saw", () => {
     expect(html).toContain("cloud.example");
     expect(html).toContain("60 bytes to server");
     expect(html).toContain("10.10.0.42:50123 → 203.0.113.24:443 TCP");
+  });
+
+  it("keeps an IPv6 address apart from its port", () => {
+    const rows = [seen("a", { src_ip: "2001:db8::42", dest_ip: "2001:db8::24", dest_port: null })];
+    const html = renderToStaticMarkup(<SensorObservations rows={rows} />).replaceAll(MAY_END, "");
+    expect(html).toContain("[2001:db8::42]:50123 → 2001:db8::24 TCP");
   });
 
   it("lets a narrow column end a line in front of a port or behind a dot of a name, never in one", () => {

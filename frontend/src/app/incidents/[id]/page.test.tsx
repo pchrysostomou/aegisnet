@@ -83,6 +83,10 @@ it("says who closed a case and why, once and in words", async () => {
   expect(html).not.toContain("closed_benign<");
 });
 
+it("lets a narrow window end the line in front of the address that a case is about", async () => {
+  expect(await shown({})).toContain('src_ip=<wbr aria-hidden="true"/>10.10.0.42');
+});
+
 it("names nobody for what the system did by itself", async () => {
   const fired: TimelineEntry = {
     ...MOVED,

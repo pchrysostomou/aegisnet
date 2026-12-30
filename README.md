@@ -89,8 +89,9 @@ minutes.
 
 > **Updating an older version?** In its folder, run `git pull`, `make build`, `make up` and `make migrate`.
 > Everything it holds stays. `make build` also fetches the security patches of PostgreSQL, Redis and the other
-> images, so these commands are worth running now and then without a new version too. Docker keeps the images of
-> before, up to 1 GB each time, and `docker image prune` removes what was replaced.
+> images, so these commands are worth running now and then without a new version too. Docker keeps what was
+> replaced, up to 3 GB each time. `docker image prune` and `docker builder prune` give the space back, and leave
+> the data alone.
 >
 > **Starting over in a new folder?** Run `make down` first. It deletes the old database, which has the passwords
 > of the old `.env`. `make up` warns when it finds one.

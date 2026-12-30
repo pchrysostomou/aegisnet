@@ -361,6 +361,9 @@ jobs:
           new=$(redis_version)
           echo "$old, and now $new"
           test "$new" != "$old"
+          # Then, as the README says it too, the space that the update took.
+          docker image prune --force
+          docker builder prune --force
           test "$(rows)" = "$before"
           curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS" \
             'http://127.0.0.1:8000/api/v1/incidents?limit=5' | grep -q '"title":"Port scan from '

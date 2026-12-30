@@ -17,6 +17,9 @@ from __future__ import annotations
 import importlib.util
 import ipaddress
 import re
+import signal
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -416,3 +419,32 @@ def test_a_running_lab_container_is_asked_whether_it_can_reach_anything() -> Non
     assert teardown and all(step.get("if") == "always()" for step in teardown), (
         "a lab left running after a failed job is a lab nobody tore down"
     )
+
+
+# The kernel hands the first program of a container no signal that it has no handler for.
+FIRST_PROGRAM = """
+import runpy, signal, sys
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.signal(signal.SIGINT, signal.default_int_handler)
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def test_the_target_ends_when_docker_asks_it_to() -> None:
+    """It did not listen, so `make lab-down` waited ten seconds and then killed it."""
+    asked = signal.Signals[_services()["target"].get("stop_signal", "SIGTERM")]
+    service = [str(LAB_DIR / "target" / "service.py"), "--http-port=0", "--beacon-port=0"]
+    with subprocess.Popen(  # noqa: S603 - this interpreter and a file of this repository
+        [sys.executable, "-c", FIRST_PROGRAM, *service, "--dns-port=0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    ) as target:
+        try:
+            assert target.stdout is not None
+            assert any("target: http listening" in line for line in target.stdout), "never started"
+            target.send_signal(asked)
+            target.wait(timeout=5)
+        finally:
+            target.kill()

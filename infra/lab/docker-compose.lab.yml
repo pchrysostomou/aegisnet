@@ -72,6 +72,9 @@ services:
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
     command: ["python", "/lab/target.py"]
+    # The first program of a container gets no signal that it has no handler for, and Python has
+    # one for Ctrl-C only. With SIGTERM `make lab-down` waited ten seconds to kill it.
+    stop_signal: SIGINT
     volumes:
       - ./target/service.py:/lab/target.py:ro,z
       # `make lab-preflight` runs this inside the container to prove L-0 from the inside.

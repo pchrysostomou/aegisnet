@@ -1,6 +1,6 @@
 # Repository structure
 
-What is in every directory, as of `v2.3.0`. The shorter map is in the
+What is in every directory, as of `v2.3.1`. The shorter map is in the
 [README](../README.md#repository-map); [`ARCHITECTURE.md`](../ARCHITECTURE.md) says how the parts work
 together, and [`backend/README.md`](../backend/README.md) and
 [`frontend/README.md`](../frontend/README.md) go module by module.
@@ -180,15 +180,16 @@ aegisnet/
 │   │   │                              api/whoami/ (who is signed in), incidents/[id]/report.md/
 │   │   │                              (the export), and incidents/[id]/brief/ (asks for a brief)
 │   │   ├── components/                kebab-case: alert-evidence · badges · brief-panel ·
-│   │   │                              case-alerts · case-title · citation-list · load-error ·
-│   │   │                              masthead · new-password · pager · safe-markdown ·
-│   │   │                              section-nav · sensor-health · sensor-observations ·
-│   │   │                              severity-profile · timestamp
+│   │   │                              case-alerts · case-title · citation-list · done ·
+│   │   │                              load-error · masthead · network-text · new-password ·
+│   │   │                              pager · restored · safe-markdown · section-nav ·
+│   │   │                              sensor-health · sensor-observations ·
+│   │   │                              severity-profile · submit · timestamp
 │   │   └── lib/                       api/ (client.ts, the one module that calls the API; its zod
 │   │                                  schemas; account, incidents and inventory), session.ts,
 │   │                                  session-ended.ts, safe-path.ts, visible.ts, form.ts, qr.ts,
-│   │                                  evidence.ts (what a rule measured, in words), names.ts,
-│   │                                  service-text.ts, beacon-evidence.ts
+│   │                                  case-status.ts, evidence.ts (what a rule measured, in
+│   │                                  words), names.ts, service-text.ts, beacon-evidence.ts
 │   ├── e2e/                           the Playwright suite; two auth setup projects
 │   └── playwright/                    .auth/ holds live sessions and is gitignored
 │

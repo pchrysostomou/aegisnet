@@ -1,7 +1,7 @@
 # Reviews of the threat model
 
-The [threat model](../../THREAT_MODEL.md) was gone through at every milestone gate, and again for v2.2.0
-and v2.3.0.
+The [threat model](../../THREAT_MODEL.md) was gone through at every milestone gate, and again for v2.2.0,
+v2.3.0 and v2.3.1.
 This page keeps what each review found, in the order they happened. Every entry says
 what was true when it was written: a count of unfinished rows in one of them is true as at that
 review and nowhere else. The current answer is §6 of the threat model, which the test suite checks.
@@ -268,3 +268,31 @@ review and nowhere else. The current answer is §6 of the threat model, which th
 - **A content policy on every page** (ADR-054). Behind the escaping of hostile text stands a second wall, and a test takes
   the first one away to see that it holds (T-1.3, T-4.4). It cannot forbid that a page leads its reader to another address.
   No new route and no new egress in any of this.
+
+## 2026-12-30, for v2.3.1
+
+- **Patches that arrive** (T-5.6). **R-10** accepts base images that are pinned by tag, because their patches arrive in
+  that way. They did not: `make up` starts what is there, so an installation kept the PostgreSQL, the Redis and the base
+  images of its first day. `make build` fetches what the tags point at by then, and it is a step of an update.
+- **What leaves no trace** (T-2.5). A deletion of old rows that the database refused, or that was stopped from outside,
+  was not in the audit log. `retention.started` is written before the first row goes.
+- **A disk that fills up.** Nothing limited what Docker keeps of what a container prints. It is 100 MB for each.
+- **A browser that somebody has left** (T-2.4). Signing out ended the session, and yet Safari could show pages again when
+  the next person pressed Back: the list of cases, a note that was being written, and the recovery codes. Such a page
+  asks first who is signed in. Unless it is whoever it was drawn for, it is loaded anew and nothing typed stays on it.
+  Recovery codes are not shown a second time to anybody. And signing out while the API was away failed after a quiet
+  quarter of an hour. It drops the session in the browser now. The API learns of it only when it can be asked, so a
+  copy of the cookies would last until the session ends by itself.
+- **Forms that are sent before the scripts of their page have come.** They do what they say now, a note is stored once
+  however often it is sent, and the server judges every one of them as it judges the others (T-2.2, T-2.3).
+- **A code that is sent twice** (T-2.4). The API takes a reset code, a code from the phone and a refresh token once, as
+  before. The dashboard remembers its answer for ten seconds, for the same session and the same words only, and keeps
+  what was asked as a hash.
+- **Files that the containers read** (T-5.1). Where a umask had closed the folders that are mounted, `make` opens them for
+  reading, and where SELinux had, Docker does. They hold files of this repository and the list of one's own machines.
+  The checkout above them stays as it was, and `.env` is not among them.
+- **An exported case** holds real addresses, and Git would have taken `case.md` along. It is ignored now.
+- **Two new routes in the dashboard.** `POST /incidents/<id>/brief` asks the API as the form did before, and the API
+  decides who may (T-2.2). A page from elsewhere cannot use it: its request carries no session, because the cookies are
+  `SameSite=Lax`, and the route wants a header that no other page may send. `GET /api/whoami` tells whoever is signed
+  in their own id. The API has no new route, and nothing new leaves the machine in any of this.

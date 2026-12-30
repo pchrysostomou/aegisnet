@@ -50,11 +50,17 @@ the rows it walks, so it waits for a renewal that is under way and ends the toke
 The first request to find the access cookie gone asks the API. The others wait for the same answer,
 and it is kept for ten more seconds for a request that was already on its way with the old cookie. A
 map in memory is enough, because the dashboard is one process and nothing else holds these cookies.
+*(Amended in v2.3.1: the same map answers every call that works only once, such as one with a reset
+code or a code from the phone (`requestOnce`). Before the scripts of a page are there, a second press
+on a button sends its form again, and the browser shows the second answer only.)*
 
 ### Only a refusal is a sign-out
 
 Only the API can say that a session is over, and it says so with a `401`. After any other failure the
 dashboard keeps the cookies and answers `503` with a page that tries again by itself.
+*(Amended in v2.3.1: a form reaches its action then as well, because a script cannot show such a page.
+`Sign out` drops the cookies whether the API answers or not, and the other forms say that it could not be
+reached.)*
 
 ### What is typed on a case stays until it is stored
 
@@ -68,6 +74,8 @@ session that has ended is said there as well instead of leading to the sign-in p
 again in another tab is enough. For that the proxy lets a form through to its action when the session is
 over. The API refuses an action like any other caller, and every form elsewhere then leads to the sign-in
 page.
+*(Amended in v2.3.1: a brief is asked for with a request of its own, `use-brief.ts`. Until a form has its
+answer, no link and no other form of the page goes through, and a model can take minutes.)*
 
 ### What cannot be reached is a `503`
 

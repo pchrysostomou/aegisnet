@@ -4,9 +4,107 @@ All notable changes to AegisNet are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] — 2026-12-30
+
+Corrections only. Version 2.3.0 was put through every kind of check that it had never had: other browsers and a screen
+reader, the clock of 2027, a year of data, tens of thousands of made-up requests, services that hang, every command
+typed at a terminal, and mistakes put into the code on purpose. This is what was wrong. No threshold of a rule has
+changed, so everything that was measured still holds. To update an installation, run `git pull`, `make build`, `make up`
+and `make migrate`, and load once more any page of the dashboard that is still open.
+
+### Changed
+
+- `make build` is a step of an update now. It also fetches the security patches of PostgreSQL, Redis and the images that
+  AegisNet's own are built on. Until now an installation kept those of its first day.
+- Docker keeps the last 100 MB of what each container prints. It used to keep everything, about 2 GB a year. The driver
+  is named for that, `json-file`, so whoever has Docker send all logs to another one names that one in
+  `docker-compose.override.yml`.
+- The log of a command goes to the standard error, so that the standard output is its answer and nothing else.
+
+### Fixed
+
+What somebody meets in the dashboard:
+
+- On a slow line, signing in before the scripts of the page had arrived ended in "Internal Server Error". Signing out
+  and choosing a new password did as well.
+- A note that was sent that early was gone when it could not be stored, and was stored twice when somebody pressed
+  twice. A status that was chosen that early did not count, and its button stayed grey.
+- Whoever pressed twice that early with a reset code, a new password or a code from the phone was told that it had
+  failed, when it had worked. If it was the code that turns two-step sign-in on, the recovery codes were never shown.
+- While a model was writing a brief, which can take minutes, no link of the page opened, no note was sent and "Sign out"
+  did nothing. After a quiet quarter of an hour it was worse: whoever asked for a brief and then opened another page was
+  signed out.
+- A case gets ten briefs in one day. To whoever asked for one more, the page said only that it could not be requested.
+  It says now that tomorrow it works again.
+- After an update, a page that was still open could send nothing any more and did not say why. It says so now, and what
+  was typed stays.
+- The text of the pages did not follow the size of letters that is set in the browser, and with letters twice as large
+  the header ran out of the window on a phone.
+- In a narrow window, names, addresses, port numbers, days and hours were cut wherever the column ended. `10.10.0.4` at
+  the end of a line looks like another machine.
+- Whoever has the page read to them heard nothing after saving a note or moving a case, and whoever works without a
+  mouse lost their place with every form they sent. The link to the account was called something else than what stands
+  on it.
+- Safari keeps whole pages for its Back button when they come over `http`. So whoever sat down next could go back to the
+  list of cases after somebody had signed out, to the note that the one before had been writing, and to recovery codes
+  that are shown only once.
+- After a quiet quarter of an hour "Sign out" failed while the API was away, and as soon as it was back the dashboard
+  opened again without a password.
+
+What somebody meets on the command line and over the API:
+
+- `make create-user`, the last command of the quickstart, never worked for whoever typed the password. The question for
+  it was taken for the answer. This had been so since 1.0.0.
+- `make up` ended with "container aegisnet-db-1 is unhealthy" on a computer that closes files to others: with a strict
+  umask, as on many servers, and with SELinux, as on Fedora. The database could not read the script that makes its
+  roles.
+- The commands in the documents asked for `AEG-2026-0001`, which no installation has that is set up from 2027 on.
+- In the terminal of a Mac, the commands of the quickstart ended with an error each, because of the comments behind
+  them.
+- `make export REF=… > case.md` wrote what had gone wrong into the file and not on the screen, and a warning could stand
+  above the title of the report.
+- The report of a case after the 9999th was called `incident-report.md`.
+- `case.md`, as the documents call an exported case, holds real addresses, and Git would have taken it along into a
+  commit. It is ignored now.
+- Every stop and every update waited ten seconds for the scheduler, which did not listen, and then killed it. So did the
+  end of a run in the lab.
+- `make pin-digests` printed all of them on one line.
+- The lab stops on Docker 24, as it should, because that one does not close its network. It says now which Docker it
+  needs.
+- With a year of data, the statistics of a month were never answered, and neither was a question about one computer over
+  a month. Both take seconds now.
+
+What only shows after months:
+
+- Every job left some of the worker's memory behind, about a gigabyte a month with a sensor of one's own. The fault was
+  in SQLAlchemy 2.1.0.
+- Deleting old events got slower with every alert, until a night was not long enough for it.
+- A deletion that the database refused half-way, or that an update stopped, left nothing in the audit log. The start of
+  each is on record now, before anything is gone.
+- Once events had been deleted, the page of an alert could say of a service as old as its device that it was new.
+- D-005 compared a machine with the baseline over the most days, however old it was. The newest one counts now.
+- The [guide](docs/live-sensor.md) did not say that on a computer which is off or asleep at night D-005 never gets its
+  averages and nothing old is deleted. Two settings move the hours.
+- Every update leaves up to 3 GB behind: old images, and what Docker kept of building them. The README names the two
+  commands that give the space back.
+
+On a sensor of one's own, which gets this with the commands for [a newer version](docs/live-sensor.md#6-good-to-know):
+
+- New signatures came up to twelve hours after the computer had been switched on, so one that is on for an evening might
+  never get any. They come within half an hour now, also when it was only asleep.
+- On a small computer the daily job was called a failure when all was well, because Suricata takes longer to read the
+  signatures than systemd waits. It is called one now only when no signatures came.
+- The guide did not say how to notice that a sensor gets no new signatures any more.
+- When the program that sends what the sensor saw had been away for longer than Suricata keeps its files, days were
+  missing and nobody was told. It says now since when something may be lost.
+
+### Security
+
+- Next.js 16.5.3, with the fixes of December. None of the eight could be used against AegisNet.
+
 ## [2.3.0] — 2026-12-29
 
-The last release. Version 2.2.0 was set up from nothing and used by two analysts at once, and this is what was
+Version 2.2.0 was set up from nothing and used by two analysts at once, and this is what was
 missing or wrong. A case says who worked on it. Nobody undoes a colleague's decision from an old page without
 seeing it. Whoever was locked out gets in as soon as the lock is lifted. And a page runs no script but its own. No
 rule has changed, so everything that was measured still holds. To update an installation of 2.2.0, run `git pull`

@@ -321,13 +321,17 @@ ROLE ?= analyst
 TTL_DAYS ?= 90
 # What cases call somebody. Taken from the command line alone: WSL sets a NAME of its own.
 CALLED = $(if $(filter command,$(firstword $(origin NAME))),--display-name "$(NAME)")
+# The question goes to the standard error. In the pipe it would be the password. Compose starts
+# after the answer, because what it prints covers the question.
+NEW_USER = $(COMPOSE) run --rm -T api python -m aegisnet.cli create-user $(EMAIL) \
+	--role $(ROLE) $(CALLED) --password-stdin
 create-user: require-env ## Create a user (EMAIL=, ROLE=admin|analyst|viewer, NAME=); password from stdin
 	@test -n "$(EMAIL)" || { echo "EMAIL=<address> is required"; exit 2; }
 	@if [ -t 0 ]; then \
-	    printf 'Password for $(EMAIL) (not echoed): '; stty -echo; read -r pw; stty echo; printf '\n'; \
-	    printf '%s\n' "$$pw"; \
-	else cat; fi | $(COMPOSE) run --rm -T api python -m aegisnet.cli create-user $(EMAIL) \
-	    --role $(ROLE) $(CALLED) --password-stdin
+	    printf 'Password for $(EMAIL) (not echoed): ' >&2; \
+	    stty -echo; read -r pw; stty echo; printf '\n' >&2; \
+	    printf '%s\n' "$$pw" | $(NEW_USER); \
+	else $(NEW_USER); fi
 
 # ROLE has a default above, for a new account. Here it counts only when somebody gave one.
 .PHONY: change-user unlock-user

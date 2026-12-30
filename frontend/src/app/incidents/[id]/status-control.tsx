@@ -7,6 +7,7 @@ import { Done } from "@/components/done";
 import type { CaseService, IncidentStatus } from "@/lib/api/schemas";
 import { isClosed } from "@/lib/case-status";
 
+import { idle } from "./action-state";
 import { moveStatus } from "./actions";
 import { RememberServices } from "./remember-services";
 import { useCaseForm } from "./use-case-form";
@@ -121,7 +122,7 @@ export function StatusControl({
       {/* Off until something is chosen, but not under the hand that has just used it. */}
       <button
         type="submit"
-        disabled={target === "" && !state.ok}
+        disabled={target === "" && state === idle}
         aria-disabled={pending || target === ""}
       >
         {pending ? "Moving…" : "Move"}

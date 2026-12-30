@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
@@ -72,6 +72,77 @@ test("a form that worked says so, and the keyboard keeps its place", async ({ pa
   await page.keyboard.press("Enter");
   await expect(status).toBeFocused();
   await expect(now).toHaveValue("investigating");
+});
+
+/** Whoever has to try again is still where they pressed, and not at the top of the page. */
+test("a form that was refused leaves the keyboard where it is", async ({ page, browser }) => {
+  await test.step("when a colleague was faster", async () => {
+    await page.goto("/incidents");
+    await page.getByRole("link", { name: /AEG-/ }).first().click();
+    const parts = (where: Page) => {
+      const form = where.getByRole("form", { name: "Move this case" });
+      return {
+        now: form.locator("input[name=from_status]"),
+        status: form.getByLabel("New status"),
+        move: form.getByRole("button", { name: "Move" }),
+        said: form.getByRole("alert"),
+      };
+    };
+    const mine = parts(page);
+    const to = (await mine.now.inputValue()) === "investigating" ? "triaging" : "investigating";
+    await mine.status.selectOption(to);
+
+    const colleague = await page.context().newPage();
+    await colleague.goto(page.url());
+    const theirs = parts(colleague);
+    await theirs.status.selectOption(to);
+    await theirs.move.click();
+    await expect(theirs.now).toHaveValue(to);
+    await colleague.close();
+
+    await mine.move.press("Enter");
+    await expect(mine.said).toContainText("moved since you opened it");
+    await expect(mine.now).toHaveValue(to);
+    await expect(mine.move).toBeFocused();
+    if (to === "triaging") {
+      await mine.status.selectOption("investigating"); // where the other tests leave a case
+      await mine.move.press("Enter");
+      await expect(mine.now).toHaveValue("investigating");
+    }
+  });
+
+  await test.step("when a password was wrong, which is sent once however often one presses", async () => {
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const stranger = await context.newPage();
+    await stranger.goto("/login");
+    const password = stranger.getByLabel("Password");
+    const button = stranger.locator("form button[type=submit]");
+    for (const pressed of [button, password]) {
+      let sent = 0;
+      let answer = () => {};
+      const onItsWay = new Promise<void>((resolve) => (answer = resolve));
+      await stranger.route("**/login", async (route) => {
+        if (route.request().method() === "POST") {
+          sent += 1;
+          await onItsWay;
+        }
+        await route.continue();
+      });
+      await stranger.getByLabel("Email").fill("nobody@example.test");
+      await password.fill("not a password of anybody");
+      await pressed.press("Enter");
+      await expect(button).toHaveText("Signing in…");
+      await stranger.keyboard.press("Enter");
+      answer();
+      await expect(password).toHaveValue("");
+      await expect(button).toHaveText("Sign in");
+      await expect(stranger.locator("form [role=alert]")).toContainText("not accepted");
+      await expect(pressed).toBeFocused();
+      expect(sent).toBe(1);
+      await stranger.unrouteAll();
+    }
+    await context.close();
+  });
 });
 
 /* This asserted nothing at all until Chunk 33. It called

@@ -84,6 +84,10 @@ def main() -> int:
     print(f"  answered on the lab subnet or outside it: {answered or 'nothing'}")  # noqa: T201
     if routes:
         print("  FAIL: the lab has a default route", file=sys.stderr)  # noqa: T201
+        print(  # noqa: T201
+            "  The lab needs Docker Engine 26 or newer: 'docker version' says which one this is",
+            file=sys.stderr,
+        )
     if answered:
         print(f"  FAIL: reachable from inside the lab: {answered}", file=sys.stderr)  # noqa: T201
     return 1 if routes or answered else 0

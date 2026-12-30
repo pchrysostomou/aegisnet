@@ -109,12 +109,18 @@ describe("signing in with a second step", () => {
     expect([...jar.held.keys()]).toEqual([CHALLENGE_COOKIE]);
   });
 
-  it("trades the challenge and a code for a session", async () => {
+  it("trades the challenge and a code for a session, once however often they are sent", async () => {
     const state = await givePassword();
     answer(200, TOKENS, "aegisnet_refresh=refresh; HttpOnly");
     await expect(signIn(state, code(" 123456 "))).rejects.toThrow("redirect /audit");
     expect(sent()).toEqual({ challenge: "signed.challenge", code: "123456" });
-    expect([...jar.held.keys()]).toEqual([ACCESS_COOKIE, SESSION_COOKIE]);
+    expect(jar.held.get(ACCESS_COOKIE)).toBe("access");
+    expect(jar.held.get(SESSION_COOKIE)).toBe("refresh");
+
+    vi.mocked(fetch).mockClear();
+    await expect(signIn(state, code("123456"))).rejects.toThrow("redirect /audit");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(jar.held.get(SESSION_COOKIE)).toBe("refresh");
   });
 
   it("lets somebody try the next code after a wrong one", async () => {
@@ -129,12 +135,12 @@ describe("signing in with a second step", () => {
   it("goes back to the password when the challenge is no longer good", async () => {
     const state = await givePassword();
     refuse(401, "challenge_expired");
-    const again = await signIn(state, code("123456"));
+    const again = await signIn(state, code("654321"));
     expect(again).toMatchObject({ step: "password", email: CREDENTIALS.email });
     expect(jar.held.size).toBe(0);
 
     vi.mocked(fetch).mockClear();
-    expect((await signIn(state, code("123456"))).step).toBe("password");
+    expect((await signIn(state, code("654321"))).step).toBe("password");
     expect(fetch).not.toHaveBeenCalled();
   });
 });

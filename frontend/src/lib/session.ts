@@ -12,7 +12,7 @@
  */
 import { cookies } from "next/headers";
 
-import { apiRequest, refreshCookieFrom, type ApiResponse } from "./api/client";
+import { apiRequest, refreshCookieFrom, requestOnce, type ApiResponse } from "./api/client";
 import {
   currentUser,
   loginAnswer,
@@ -124,7 +124,7 @@ export async function login(email: string, password: string): Promise<PasswordSt
 /** The second step: a code from the phone, or a recovery code. */
 export async function finishLogin(challenge: string, code: string): Promise<SessionCookie[]> {
   return fromTokens(
-    await apiRequest("/api/v1/auth/login/mfa", {
+    await requestOnce("/api/v1/auth/login/mfa", {
       schema: tokenResponse,
       method: "POST",
       body: { challenge, code },
@@ -132,31 +132,18 @@ export async function finishLogin(challenge: string, code: string): Promise<Sess
   );
 }
 
-/** How long the answer to a renewal is kept for requests that were already on their way with the
- * old cookie. Well inside the thirty seconds for which the API still takes an expired token. */
-const RENEWAL_KEPT_MS = 10_000;
-
-const renewals = new Map<string, Promise<SessionCookie[]>>();
-
 /** A new pair for a spent one, asked for once however many requests need it.
  *
  * A refresh token counts once. A second use is what a stolen token looks like, and the API ends
- * the session for everybody who holds it (ADR-016). A browser sends several requests at a time,
- * and after a quiet quarter of an hour every one of them carries the same spent pair. The first
- * asks; the others get its answer. This is the only process that holds these cookies, so its
- * memory is enough. */
-export function renew(sessionToken: string): Promise<SessionCookie[]> {
-  const asked = renewals.get(sessionToken);
-  if (asked) return asked;
-  const renewal = apiRequest("/api/v1/auth/refresh", {
-    schema: tokenResponse,
-    method: "POST",
-    refreshCookie: sessionToken,
-  }).then(fromTokens);
-  const forget = () => renewals.delete(sessionToken);
-  renewals.set(sessionToken, renewal);
-  renewal.then(() => setTimeout(forget, RENEWAL_KEPT_MS).unref(), forget);
-  return renewal;
+ * the session for everybody who holds it (ADR-016). */
+export async function renew(sessionToken: string): Promise<SessionCookie[]> {
+  return fromTokens(
+    await requestOnce("/api/v1/auth/refresh", {
+      schema: tokenResponse,
+      method: "POST",
+      refreshCookie: sessionToken,
+    }),
+  );
 }
 
 /** Ask the API to revoke the chain. Best effort: the cookies are cleared either way, because a

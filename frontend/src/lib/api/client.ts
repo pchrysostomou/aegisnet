@@ -10,6 +10,8 @@
  * the documented envelope and becomes an `ApiError` carrying the status and code, so callers
  * branch on facts rather than on string matching.
  */
+import { createHash } from "node:crypto";
+
 import { z } from "zod";
 
 import { errorEnvelope } from "./schemas";
@@ -167,6 +169,40 @@ export async function apiRequest<T extends z.ZodType>(
     throw new ApiContractError(path, z.prettifyError(parsed.error));
   }
   return { data: parsed.data, setCookie };
+}
+
+/** How long an answer is kept for the same question. Well inside the thirty seconds for which the
+ * API still takes an expired token. */
+const ANSWER_KEPT_MS = 10_000;
+
+const answers = new Map<string, Promise<ApiResponse<unknown>>>();
+
+/**
+ * `apiRequest` for what works only once. However often the same is asked, the API is asked the
+ * first time, and the others get that answer too.
+ *
+ * A browser asks twice in two ways. After a quiet quarter of an hour all the requests of a page
+ * carry the same spent session. And before the scripts of a page are there, a second press on a
+ * button sends its form again, and only the answer to the last one is shown. On its own that one
+ * would say that the code was wrong, or was used already, when the first had just been accepted.
+ *
+ * This is the only process that holds the cookies, so its memory is enough. A refusal is not kept,
+ * and what was asked is kept as a hash, because there are passwords in it.
+ */
+export function requestOnce<T extends z.ZodType>(
+  path: string,
+  options: RequestOptions<T>,
+): Promise<ApiResponse<z.infer<T>>> {
+  const { accessToken, refreshCookie, body } = options;
+  const asking = JSON.stringify([path, accessToken, refreshCookie, body]);
+  const key = createHash("sha256").update(asking).digest("hex");
+  const asked = answers.get(key);
+  if (asked) return asked as Promise<ApiResponse<z.infer<T>>>;
+  const answer = apiRequest(path, options);
+  const forget = () => answers.delete(key);
+  answers.set(key, answer);
+  answer.then(() => setTimeout(forget, ANSWER_KEPT_MS).unref(), forget);
+  return answer;
 }
 
 /**

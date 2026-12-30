@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { ApiContractError, ApiError, apiBaseUrl, apiRequest, refreshCookieFrom } from "./client";
+import {
+  ApiContractError,
+  ApiError,
+  apiBaseUrl,
+  apiRequest,
+  refreshCookieFrom,
+  requestOnce,
+} from "./client";
 
 const shape = z.object({ ok: z.boolean() });
 
@@ -125,6 +132,58 @@ describe("apiRequest", () => {
     );
     const error = (await apiRequest("/x", { schema: shape }).catch((e: unknown) => e)) as ApiError;
     expect(error.isConflict).toBe(true);
+  });
+});
+
+describe("requestOnce", () => {
+  /** Every test asks something of its own, because the answers of the last ones are still kept. */
+  const answers = () => {
+    let given = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json({ given: (given += 1) }))),
+    );
+  };
+  const numbered = z.object({ given: z.number() });
+  const ask = async (body: unknown, accessToken = "tok", path = "/api/v1/once") =>
+    (await requestOnce(path, { schema: numbered, method: "POST", body, accessToken })).data.given;
+
+  it("asks for the same thing once, and gives that answer to everybody who asked", async () => {
+    answers();
+    expect(await Promise.all([ask("same"), ask("same")])).toEqual([1, 1]);
+    expect(await ask("same")).toBe(1);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("asks for everything else on its own", async () => {
+    answers();
+    expect([
+      await ask("one"),
+      await ask("another"),
+      await ask("one", "another session"),
+      await ask("one", "tok", "/api/v1/elsewhere"),
+    ]).toEqual([1, 2, 3, 4]);
+  });
+
+  it("keeps no refusal, so whoever tries again is asked about anew", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new TypeError("fetch failed")));
+    await expect(ask("refused")).rejects.toThrow("fetch failed");
+    answers();
+    expect(await ask("refused")).toBe(1);
+  });
+
+  it("forgets the answer after ten seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      answers();
+      await ask("later");
+      await vi.advanceTimersByTimeAsync(9_900);
+      expect(await ask("later")).toBe(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await ask("later")).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

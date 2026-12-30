@@ -43,6 +43,31 @@ NOW = datetime(2026, 9, 6, 12, 0, tzinfo=UTC)
 OLD = NOW - timedelta(days=400)
 RECENT = NOW - timedelta(days=1)
 PRUNABLE = (EVENTS, INGEST_REJECTS, DETECTOR_RUNS, AUDIT_LOG)
+# How to write a row of each, and the column that its period counts from.
+ROW_OF = {
+    EVENTS: (
+        "INSERT INTO events (batch_id, event_time, event_type, event_hash, payload)"
+        " VALUES (:batch, :when, 'flow', :digest, '{}'::jsonb)",
+        "event_time",
+    ),
+    INGEST_REJECTS: (
+        "INSERT INTO ingest_rejects (batch_id, line_number, reason_code, detail, created_at)"
+        " VALUES (:batch, 1, 'json_parse', 'test', :when)",
+        "created_at",
+    ),
+    DETECTOR_RUNS: (
+        "INSERT INTO detector_runs (rule_id, window_start, window_end, events_examined,"
+        " alerts_created, status, duration_ms, created_at)"
+        " SELECT id, '2025-01-01', '2025-01-02', 0, 0, 'success', 0, :when"
+        " FROM detection_rules WHERE rule_id = 'D-001'",
+        "created_at",
+    ),
+    AUDIT_LOG: (
+        "INSERT INTO audit_log (occurred_at, action, target_type, result, detail)"
+        " VALUES (:when, 'test', 'test', 'success', '{}'::jsonb)",
+        "occurred_at",
+    ),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +76,22 @@ async def clean(migrator_engine: AsyncEngine) -> AsyncIterator[None]:
         for table in ("alert_events", "alerts", "events", "ingest_rejects", "ingest_batches"):
             await connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed names
         await connection.execute(text("DELETE FROM audit_log"))
+        await connection.execute(text("DELETE FROM detector_runs"))
     yield
+
+
+async def _rule(engine: AsyncEngine) -> None:
+    await SqlRuleStore(make_session_factory(engine)).upsert(
+        rule_id="D-001",
+        name="port scan",
+        version=1,
+        base_severity=3,
+        window_seconds=600,
+        params={},
+        description="test",
+        mitre_hint=None,
+        now=NOW,
+    )
 
 
 async def _batch(engine: AsyncEngine) -> UUID:
@@ -210,19 +250,8 @@ async def test_an_event_an_alert_points_at_is_never_old_enough(
     # Built through the real stores rather than by hand: the columns of `detection_rules` and
     # `alerts` are not this test's business, and guessing at them is how the first version of
     # it failed twice.
-    sessions = make_session_factory(migrator_engine)
-    await SqlRuleStore(sessions).upsert(
-        rule_id="D-001",
-        name="port scan",
-        version=1,
-        base_severity=3,
-        window_seconds=600,
-        params={},
-        description="test",
-        mitre_hint=None,
-        now=NOW,
-    )
-    await SqlAlertStore(sessions).create_many(
+    await _rule(migrator_engine)
+    await SqlAlertStore(make_session_factory(migrator_engine)).create_many(
         [
             NewAlert(
                 rule_id="D-001",
@@ -306,6 +335,32 @@ async def test_a_batch_ceiling_stops_a_run_and_says_what_is_left(
 
     finishing = await store.prune(AUDIT_LOG, before, batch=2, max_batches=10)
     assert (finishing.removed, finishing.remaining) == (3, 0), "the next run picks up where it left"
+
+
+@pytest.mark.parametrize("table", PRUNABLE)
+async def test_a_run_that_ends_too_early_has_removed_the_oldest_rows(
+    table: str, migrator_engine: AsyncEngine, retention_engine: AsyncEngine
+) -> None:
+    """What is left has no gaps then. An alert says when a device first called a service, and it
+    trusts the events from the oldest one on for that."""
+    insert, column = ROW_OF[table]
+    batch_id = await _batch(migrator_engine)
+    await _rule(migrator_engine)
+    async with migrator_engine.begin() as connection:
+        for days in (3, 0, 2, 1):
+            row = {
+                "when": OLD + timedelta(days=days),
+                "batch": batch_id,
+                "digest": uuid4().bytes * 2,
+            }
+            await connection.execute(text(insert), row)
+
+    outcome = await SqlRetentionStore(retention_engine).prune(table, NOW, batch=1, max_batches=2)
+
+    assert (outcome.removed, outcome.remaining) == (2, 2)
+    async with migrator_engine.connect() as connection:
+        left = await connection.execute(text(f"SELECT {column} FROM {table} ORDER BY 1"))  # noqa: S608 - fixed names
+        assert [(row[0] - OLD).days for row in left] == [2, 3]
 
 
 async def test_a_prune_that_the_database_cuts_off_says_how_much_is_gone(

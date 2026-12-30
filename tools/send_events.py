@@ -231,6 +231,9 @@ class Log:
         else:
             newer = [part for part in left[:-1] if part[0].stat().st_mtime_ns >= self.place.written]
             left = newer + current
+            if self.place.first and (newer or not done):
+                since = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.place.written / 1e9))
+                self._say(f"the file it was reading is gone; what came after {since} may be lost")
         if not marks[-1] and (done or len(left) > 1):
             left.pop()  # while it is empty, the sensor may still be writing to the one before it
         return left

@@ -5,13 +5,18 @@ that is still waiting is handed over again."""
 from __future__ import annotations
 
 import importlib
+import signal
+import subprocess
+import sys
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from pathlib import Path
 from uuid import UUID
 
 import dramatiq
 import pytest
+import yaml
 from dramatiq.brokers.stub import StubBroker
 from periodiq import PeriodiqMiddleware
 
@@ -36,7 +41,7 @@ from aegisnet.services.schedule import (
     sweep_batch,
     sweep_cron,
 )
-from tests.conftest import make_settings
+from tests.conftest import REPO_ROOT, make_settings
 
 pytestmark = pytest.mark.unit
 
@@ -216,3 +221,37 @@ def test_the_periodic_actors_register_with_their_cron_lines(
     finally:
         dramatiq.set_broker(previous)
         get_settings.cache_clear()
+
+
+# The kernel hands the first program of a container no signal that it has no handler for.
+FIRST_PROGRAM = """
+import signal, periodiq
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.signal(signal.SIGINT, signal.default_int_handler)
+periodiq.entrypoint()
+"""
+QUIET = """
+import dramatiq, periodiq
+from dramatiq.brokers.stub import StubBroker
+dramatiq.set_broker(StubBroker(middleware=[periodiq.PeriodiqMiddleware()]))
+@dramatiq.actor(periodic=periodiq.cron("0 0 29 2 *"))
+def once_in_four_years(): ...
+"""
+
+
+def test_the_scheduler_ends_when_docker_asks_it_to(tmp_path: Path) -> None:
+    """It did not listen, so every stop and every update waited ten seconds and then killed it."""
+    (tmp_path / "quiet.py").write_text(QUIET)
+    manifest = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    asked = signal.Signals[manifest["services"]["scheduler"].get("stop_signal", "SIGTERM")]
+    command = [sys.executable, "-c", FIRST_PROGRAM, "quiet"]
+    with subprocess.Popen(  # noqa: S603 - this interpreter and the lines above, no shell
+        command, cwd=tmp_path, stderr=subprocess.PIPE, text=True
+    ) as scheduler:
+        try:
+            assert scheduler.stderr is not None
+            assert any("once_in_four_years" in line for line in scheduler.stderr), "never started"
+            scheduler.send_signal(asked)
+            scheduler.wait(timeout=5)
+        finally:
+            scheduler.kill()

@@ -365,10 +365,19 @@ jobs:
           curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS" \
             'http://127.0.0.1:8000/api/v1/incidents?limit=5' | grep -q '"title":"Port scan from '
 
+      - name: Every service ends when it is asked to
+        run: |
+          set -euo pipefail
+          docker compose stop --timeout 30
+          docker compose ps --all --format '{{.Service}} {{.ExitCode}}' | tee ended.txt
+          test "$(wc -l < ended.txt)" = 6
+          # 137 is a program that did not listen and had to be killed.
+          if grep ' 137$' ended.txt; then exit 1; fi
+
       - name: Show service state and logs
         if: always()
         run: |
-          docker compose ps
+          docker compose ps --all
           docker compose logs --no-color --tail=100
 
       - name: Tear down, including the database volume

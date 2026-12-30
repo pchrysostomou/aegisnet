@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { Masthead } from "@/components/masthead";
-import { Restored } from "@/components/restored";
 
 import "./globals.css";
 
@@ -20,7 +19,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </a>
         <Masthead />
         <div id="content">{children}</div>
-        <Restored />
       </body>
     </html>
   );

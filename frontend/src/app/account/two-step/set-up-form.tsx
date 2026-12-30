@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 
 import { Submit } from "@/components/submit";
 
@@ -48,6 +48,14 @@ function Scan({ secret, qr }: Readonly<Extract<SetUp, { step: "code" }>>) {
 }
 
 function RecoveryCodes({ codes }: Readonly<{ codes: string[] }>) {
+  // Safari keeps the page for its Back button with the codes on it. Nobody gets to see them twice.
+  useEffect(() => {
+    const forget = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", forget);
+    return () => window.removeEventListener("pageshow", forget);
+  }, []);
   return (
     <section>
       {/* The form that had the focus is gone, so the heading takes it and is read out. */}

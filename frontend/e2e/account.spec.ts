@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 
 import type { Page } from "@playwright/test";
 
-import { expect, givePassword, signIn, test } from "./fixtures";
+import { comeBack, expect, givePassword, signIn, test } from "./fixtures";
 
 /**
  * Two-step sign-in and a password reset, from the first reset code to turning it off again.
@@ -98,8 +98,14 @@ test("a reset code, two-step sign-in, a recovery code", async ({ page, browser }
     await otherBrowser.close();
   });
 
+  await test.step("whoever comes back to the page with the codes does not see them again", async () => {
+    await comeBack(page);
+    await expect(page.getByLabel("Your password, to begin")).toBeVisible();
+    await expect(page.locator(".recovery-codes")).toHaveCount(0);
+  });
+
   await test.step("the password alone no longer signs in", async () => {
-    await page.getByRole("link", { name: "I have saved them" }).click();
+    await page.goto("/login?changed=mfa-on");
     await expect(page.getByRole("status")).toContainText("Two-step sign-in is on");
     await givePassword(page, who);
     const code = page.getByLabel("Code");

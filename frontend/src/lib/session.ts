@@ -165,12 +165,15 @@ export async function revoke(accessToken: string | null, sessionToken: string | 
   }
 }
 
+export async function whoIsSignedIn(): Promise<CurrentUser> {
+  const accessToken = await requireAccessToken();
+  const { data } = await apiRequest("/api/v1/auth/me", { schema: currentUser, accessToken });
+  return data;
+}
+
 export async function currentUserOrNull(): Promise<CurrentUser | null> {
-  const accessToken = await readAccessToken();
-  if (!accessToken) return null;
   try {
-    const { data } = await apiRequest("/api/v1/auth/me", { schema: currentUser, accessToken });
-    return data;
+    return await whoIsSignedIn();
   } catch {
     return null;
   }

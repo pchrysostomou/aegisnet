@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { signOut } from "@/app/login/actions";
 import { currentUserOrNull } from "@/lib/session";
+import { Restored } from "./restored";
 import { SectionNav } from "./section-nav";
 
 export async function Masthead() {
@@ -28,6 +29,7 @@ export async function Masthead() {
           </>
         )}
       </div>
+      <Restored reader={user?.id ?? null} />
     </header>
   );
 }

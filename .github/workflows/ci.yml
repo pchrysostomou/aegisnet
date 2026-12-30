@@ -204,9 +204,10 @@ jobs:
           set -euo pipefail
           password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
           echo "::add-mask::$password"
-          printf '%s\n' "$password" | docker compose run --rm -T api \
-            python -m aegisnet.cli create-user ci-admin@example.test --role admin --password-stdin \
-            | tail -n 1
+          # As the quickstart has it: typed at a terminal, which is what `script` gives a command.
+          # The rest of this job signs in with that password.
+          (sleep 2; printf '%s\n' "$password") | script --quiet --return --command \
+            'make create-user EMAIL=ci-admin@example.test ROLE=admin' /dev/null | tail -n 1
           token=$(docker compose run --rm -T api \
             python -m aegisnet.cli create-service-token ci-sensor --ttl-days 1 \
             | tail -n 1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')

@@ -14,6 +14,7 @@ capability, so widening it is a decision somebody has to make in the open.
 
 from __future__ import annotations
 
+import importlib.util
 import ipaddress
 import re
 from pathlib import Path
@@ -357,6 +358,29 @@ def test_the_lab_target_is_external_to_the_outbound_detectors() -> None:
 # ---------------------------------------------------------------- the running side (T-5.5)
 
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def test_a_lab_with_a_way_out_says_which_docker_it_needs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Docker 24 leaves a default route in the lab, however its network is declared. The pre-flight
+    stopped there and named the route, but not the reason, and no page said it either."""
+    spec = importlib.util.spec_from_file_location("lab_preflight", LAB_DIR / "preflight.py")
+    assert spec is not None and spec.loader is not None
+    preflight = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(preflight)
+    monkeypatch.setattr(preflight, "_routes", lambda: [["eth0", "00000000"]])
+    monkeypatch.setattr(preflight, "reachable", lambda host, port: False)
+
+    assert preflight.main() == 1
+    said = {
+        "the pre-flight": capsys.readouterr().err,
+        "the README": (LAB_DIR / "README.md").read_text(encoding="utf-8"),
+        # In a comment, so the words may stand on two lines.
+        "the Compose file": LAB_COMPOSE.read_text(encoding="utf-8").replace("\n    # ", " "),
+    }
+    versions = {where: re.findall(r"Engine (\d+) or newer", text) for where, text in said.items()}
+    assert all(found == ["26"] for found in versions.values()), versions
 
 
 def test_a_running_lab_container_is_asked_whether_it_can_reach_anything() -> None:

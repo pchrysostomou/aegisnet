@@ -35,6 +35,10 @@ stack: the lab's containers have a writable root filesystem, and the sensor runs
 
 ## The run
 
+The lab needs Docker Engine 26 or newer, and `docker version` says which one you have. Docker 24, for example,
+gives the lab a default route whatever its network declares, and `make lab-preflight` stops there. AegisNet
+itself runs on Docker 24 as well.
+
 | Command | What it does |
 |---|---|
 | `make lab-capture` | one full run: clean, pre-flight, sensor up, traffic, flush. Writes `infra/lab/out/eve.json` |

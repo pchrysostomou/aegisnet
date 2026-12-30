@@ -14,8 +14,9 @@ ExecStartPre=-/usr/bin/timeout 300 /bin/sh -c 'until getent hosts rules.emerging
 ExecStartPre=-/usr/local/bin/aegisnet-home-networks --write
 # Without --fail, a day without a connection can end with no signature of Emerging Threats left at all.
 ExecStart=/usr/bin/suricata-update --quiet --fail --no-reload
-# Suricata reads both again, also on a day without new signatures, and goes on listening meanwhile.
-ExecStopPost=/usr/bin/systemctl try-reload-or-restart suricata
+# Suricata reads both again, also on a day without new signatures, and goes on listening meanwhile. Nobody waits for
+# that: on a small computer it takes longer than the 90 seconds after which systemd would call it a failure.
+ExecStopPost=/usr/bin/systemctl --no-block try-reload-or-restart suricata
 
 # It runs as root, because Suricata's files belong to root. It writes to those two directories.
 NoNewPrivileges=yes

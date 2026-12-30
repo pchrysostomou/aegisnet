@@ -118,6 +118,14 @@ def test_the_steps_of_an_update_fetch_the_patches_of_every_image() -> None:
         assert "`make build`" in steps[0], name
 
 
+def test_whoever_updates_is_told_how_to_have_the_space_back() -> None:
+    """Every update leaves the images of before behind, and no page said so."""
+    readme = _read("README.md")["README.md"]
+    update = re.search(r"\*\*Updating an older version\?\*\*(.*?)\n>\n", readme, re.DOTALL)
+    assert update is not None
+    assert "`docker image prune`" in update[1]
+
+
 def test_the_steps_of_an_update_run_on_a_real_docker() -> None:
     """No other check runs `make build`, so a mistake in it would show only on the machine of
     somebody who updates."""

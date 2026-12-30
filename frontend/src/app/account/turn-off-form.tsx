@@ -2,6 +2,8 @@
 
 import { useActionState } from "react";
 
+import { Submit } from "@/components/submit";
+
 import { turnOffTwoStep } from "./actions";
 
 export function TurnOffForm() {
@@ -36,9 +38,9 @@ export function TurnOffForm() {
           required
         />
       </div>
-      <button type="submit" className="secondary" disabled={pending}>
+      <Submit pending={pending} className="secondary">
         {pending ? "Turning off…" : "Turn off two-step sign-in"}
-      </button>
+      </Submit>
     </form>
   );
 }

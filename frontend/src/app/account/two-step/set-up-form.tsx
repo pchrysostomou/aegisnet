@@ -2,6 +2,8 @@
 
 import { useActionState } from "react";
 
+import { Submit } from "@/components/submit";
+
 import { setUpTwoStep } from "./actions";
 import { start, type SetUp } from "./state";
 
@@ -95,9 +97,7 @@ export function SetUpForm() {
           />
         </div>
       )}
-      <button type="submit" disabled={pending}>
-        {pending ? "Checking…" : label}
-      </button>
+      <Submit pending={pending}>{pending ? "Checking…" : label}</Submit>
     </form>
   );
 }

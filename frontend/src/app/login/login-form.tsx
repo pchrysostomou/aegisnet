@@ -2,6 +2,8 @@
 
 import { useActionState } from "react";
 
+import { Submit } from "@/components/submit";
+
 import { signIn } from "./actions";
 import { start } from "./state";
 
@@ -68,9 +70,7 @@ export function LoginForm({ next }: { next: string }) {
           </div>
         </>
       )}
-      <button type="submit" disabled={pending}>
-        {pending ? "Signing in…" : label}
-      </button>
+      <Submit pending={pending}>{pending ? "Signing in…" : label}</Submit>
       <p className="login-aside">
         {/* Plain links: a full load is what puts the form back at its first step. */}
         {code ? (

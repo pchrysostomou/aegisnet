@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 
 import { NewPassword } from "@/components/new-password";
+import { Submit } from "@/components/submit";
 
 import { replacePassword } from "./actions";
 
@@ -26,9 +27,7 @@ export function PasswordForm() {
         />
       </div>
       <NewPassword />
-      <button type="submit" disabled={pending}>
-        {pending ? "Changing…" : "Change password"}
-      </button>
+      <Submit pending={pending}>{pending ? "Changing…" : "Change password"}</Submit>
     </form>
   );
 }

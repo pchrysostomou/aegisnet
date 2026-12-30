@@ -2,6 +2,8 @@
 
 import { useActionState } from "react";
 
+import { Submit } from "@/components/submit";
+
 import { reportAgain } from "./actions";
 
 export function ReportAgain({ id, service }: Readonly<{ id: string; service: string }>) {
@@ -9,9 +11,9 @@ export function ReportAgain({ id, service }: Readonly<{ id: string; service: str
   return (
     <form action={action}>
       <input type="hidden" name="id" value={id} />
-      <button type="submit" className="secondary" disabled={pending} aria-label={`Report again: ${service}`}>
+      <Submit pending={pending} className="secondary" label={`Report again: ${service}`}>
         {pending ? "Saving…" : "Report again"}
-      </button>
+      </Submit>
       {error ? (
         <p className="error" role="alert">
           {error}

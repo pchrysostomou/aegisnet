@@ -102,3 +102,14 @@ def test_the_steps_of_an_update_fetch_the_patches_of_every_image() -> None:
         steps = re.search(r"`git pull`[^.]*`make up`", text)
         assert steps is not None, f"{name} says how to update"
         assert "`make build`" in steps[0], name
+
+
+def test_the_steps_of_an_update_run_on_a_real_docker() -> None:
+    """No other check runs `make build`, so a mistake in it would show only on the machine of
+    somebody who updates."""
+    texts = _read("README.md", ".github/workflows/ci.yml")
+    steps = re.search(r"run `git pull`([^.]*)\.", texts["README.md"])
+    assert steps is not None, "the README says how to update"
+    commands = re.findall(r"`(make [a-z]+)`", steps[1])
+    in_this_order = "".join(f"          {command}\n" for command in commands)
+    assert commands and in_this_order in texts[".github/workflows/ci.yml"]

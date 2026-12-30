@@ -337,6 +337,30 @@ jobs:
           curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS" \
             'http://127.0.0.1:8000/api/v1/incidents?limit=5' | grep -q '"title":"Port scan from '
 
+      - name: The steps of an update fetch the newest patches, and everything that is stored stays (R-10)
+        run: |
+          set -euo pipefail
+          in_db() { docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
+          rows() { echo 'select count(*) from events; select count(*) from alerts;' | in_db; }
+          redis_version() { docker compose exec -T redis redis-server --version; }
+          before=$(rows)
+          # Whoever installed AegisNet long ago has an old image under the name that Compose asks for.
+          docker pull --quiet redis:7.0-alpine
+          docker tag redis:7.0-alpine redis:7-alpine
+          docker compose up --detach --wait redis
+          old=$(redis_version)
+          echo "$old" | grep -q 'v=7\.0\.'
+          # As the README says it, after `git pull`.
+          make build
+          make up
+          make migrate
+          new=$(redis_version)
+          echo "$old, and now $new"
+          test "$new" != "$old"
+          test "$(rows)" = "$before"
+          curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS" \
+            'http://127.0.0.1:8000/api/v1/incidents?limit=5' | grep -q '"title":"Port scan from '
+
       - name: Show service state and logs
         if: always()
         run: |

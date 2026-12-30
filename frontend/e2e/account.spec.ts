@@ -1,5 +1,7 @@
 import { createHmac } from "node:crypto";
 
+import type { Page } from "@playwright/test";
+
 import { expect, givePassword, signIn, test } from "./fixtures";
 
 /**
@@ -25,6 +27,18 @@ function phone(secret: string, stepsAhead = 0): string {
   const digest = createHmac("sha1", key).update(counter).digest();
   const offset = digest[digest.length - 1] & 0x0f;
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** Presses a button again while the answer to the first press is on its way. The browser drops that
+ * answer, and shows the one to the second press. With the keyboard, because `click` would wait. */
+async function pressTwice(page: Page, name: string) {
+  const answered = new Promise<void>((resolve, reject) => {
+    void page.route("**", (route) => route.fetch().then(() => resolve(), reject), { times: 1 });
+  });
+  await page.getByRole("button", { name }).focus();
+  await page.keyboard.press("Enter");
+  await answered;
+  await page.keyboard.press("Enter");
 }
 
 test("a reset code, two-step sign-in, a recovery code", async ({ page, browser }) => {
@@ -111,5 +125,34 @@ test("a reset code, two-step sign-in, a recovery code", async ({ page, browser }
     await expect(page.getByRole("status")).toContainText("Two-step sign-in is off");
     await givePassword(page, who);
     await page.waitForURL(/\/incidents/);
+  });
+
+  await test.step("a second press before the scripts are there finds the same answer", async () => {
+    const early = await browser.newContext({ javaScriptEnabled: false });
+    const plain = await early.newPage();
+    await signIn(plain, who);
+    await plain.goto("/account/two-step");
+    await plain.getByLabel("Your password, to begin").fill(PASSWORD);
+    await plain.getByRole("button", { name: "Continue" }).click();
+    secret = (await plain.locator("code.secret").innerText()).replace(/\s/g, "");
+    await plain.getByLabel("The six digits the app shows now").fill(phone(secret));
+    await pressTwice(plain, "Turn it on");
+    const codes = plain.locator(".recovery-codes li");
+    await expect(codes).toHaveCount(10);
+    recoveryCodes = await codes.allInnerTexts();
+
+    await plain.getByRole("link", { name: "I have saved them" }).click();
+    await givePassword(plain, who);
+    await plain.getByLabel("Code").fill(recoveryCodes[0]);
+    await pressTwice(plain, "Continue");
+    await expect(plain).toHaveURL(/\/incidents/);
+
+    await plain.goto("/account");
+    const off = plain.getByRole("form", { name: "Two-step sign-in" });
+    await off.getByLabel("Password").fill(PASSWORD);
+    await off.getByLabel(/Code from your phone/).fill(recoveryCodes[1]);
+    await off.getByRole("button", { name: "Turn off two-step sign-in" }).click();
+    await expect(plain.getByRole("status")).toContainText("Two-step sign-in is off");
+    await early.close();
   });
 });

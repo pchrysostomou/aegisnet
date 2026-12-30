@@ -75,7 +75,8 @@ async function codeStep(form: FormData): Promise<SignInState | null> {
     jar.delete(CHALLENGE_COOKIE);
     return TOO_LATE;
   }
-  jar.delete(CHALLENGE_COOKIE);
+  // The challenge is spent, and it goes by itself within minutes. Until then the same form, sent
+  // once more, still needs it to be given this same answer.
   return null;
 }
 

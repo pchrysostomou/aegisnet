@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { explainAttempt } from "./account";
+vi.mock("next/headers", () => ({
+  cookies: () => Promise.resolve({ get: () => ({ value: "access" }) }),
+}));
+
+import {
+  beginMfa,
+  changePassword,
+  disableMfa,
+  enableMfa,
+  explainAttempt,
+  resetPassword,
+} from "./account";
 import { ApiError } from "./client";
 
 const said = (error: unknown) => explainAttempt(error, "Not accepted.");
@@ -40,5 +51,25 @@ describe("explainAttempt", () => {
   it("names the step that is missing after an update", () => {
     const error = new ApiError(503, "database_not_migrated", "x");
     expect(said(error)).toContain("Run make migrate");
+  });
+});
+
+/* Before the scripts of a page are there, a second press on the button sends the form again, and what
+ * the reader is shown is the answer to that one. The API takes each of these once. */
+describe("a change that is sent twice is made once, and the second is told so too", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["the key for the phone", () => beginMfa("p"), { secret: "GEZDGNBV", uri: "otpauth://totp/x" }],
+    ["the recovery codes", () => enableMfa("123456"), { recovery_codes: ["AAAA-BBBB"] }],
+    ["two-step sign-in off", () => disableMfa("p", "123456"), null],
+    ["another password", () => changePassword("old", "new"), null],
+    ["a reset code", () => resetPassword("ABCD-EFGH", "new"), null],
+  ])("%s", async (_what, change, body) => {
+    const answered = body ? Response.json(body) : new Response(null, { status: 204 });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(answered));
+    const first = await change();
+    expect(await change()).toEqual(first);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });

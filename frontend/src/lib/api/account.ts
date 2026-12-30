@@ -2,13 +2,14 @@
  * How the signed-in user signs in: the second step and the password (ADR-040).
  *
  * Every change here ends the session it was made with, so a caller that succeeds has nothing
- * left to ask the API and sends the user to `/login`.
+ * left to ask the API and sends the user to `/login`. A form that is sent twice would be told the
+ * second time that the session is over, so each change is asked for once (`requestOnce`).
  */
 import { z } from "zod";
 
 import { requireAccessToken } from "@/lib/session";
 
-import { ApiError, apiRequest } from "./client";
+import { ApiError, apiRequest, requestOnce } from "./client";
 import { mfaSetup, mfaStatus, recoveryCodes, type MfaSetup, type MfaStatus } from "./schemas";
 
 const nothing = z.undefined();
@@ -22,7 +23,7 @@ export async function getMfaStatus(): Promise<MfaStatus> {
 }
 
 export async function beginMfa(password: string): Promise<MfaSetup> {
-  const { data } = await apiRequest("/api/v1/account/mfa/setup", {
+  const { data } = await requestOnce("/api/v1/account/mfa/setup", {
     schema: mfaSetup,
     method: "POST",
     accessToken: await requireAccessToken(),
@@ -32,7 +33,7 @@ export async function beginMfa(password: string): Promise<MfaSetup> {
 }
 
 export async function enableMfa(code: string): Promise<string[]> {
-  const { data } = await apiRequest("/api/v1/account/mfa/enable", {
+  const { data } = await requestOnce("/api/v1/account/mfa/enable", {
     schema: recoveryCodes,
     method: "POST",
     accessToken: await requireAccessToken(),
@@ -42,7 +43,7 @@ export async function enableMfa(code: string): Promise<string[]> {
 }
 
 export async function disableMfa(password: string, code: string): Promise<void> {
-  await apiRequest("/api/v1/account/mfa/disable", {
+  await requestOnce("/api/v1/account/mfa/disable", {
     schema: nothing,
     method: "POST",
     accessToken: await requireAccessToken(),
@@ -51,7 +52,7 @@ export async function disableMfa(password: string, code: string): Promise<void> 
 }
 
 export async function changePassword(current: string, replacement: string): Promise<void> {
-  await apiRequest("/api/v1/account/password", {
+  await requestOnce("/api/v1/account/password", {
     schema: nothing,
     method: "POST",
     accessToken: await requireAccessToken(),
@@ -61,7 +62,7 @@ export async function changePassword(current: string, replacement: string): Prom
 
 /** For somebody who cannot sign in. The code is the credential, so no token goes with it. */
 export async function resetPassword(code: string, replacement: string): Promise<void> {
-  await apiRequest("/api/v1/account/password/reset", {
+  await requestOnce("/api/v1/account/password/reset", {
     schema: nothing,
     method: "POST",
     body: { code, new_password: replacement },

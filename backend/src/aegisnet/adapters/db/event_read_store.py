@@ -2,8 +2,8 @@
 
 Keyset pagination on ``(event_time DESC, id DESC)`` backed by ``ix_events_event_time``;
 the payload column is selected only when asked for, so a viewer-level query never even
-reads it. The asset filter uses the asset's own networks with the inet containment
-operator, which the GiST index on ``asset_networks.cidr`` serves.
+reads it. The asset filter reads the asset's own networks first and names them in the
+question.
 """
 
 from __future__ import annotations
@@ -12,11 +12,11 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
-from ipaddress import IPv4Network, IPv6Network, ip_address
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, case, cast, exists, func, or_, select, tuple_
+from sqlalchemy import Select, case, cast, false, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import CIDR, INET
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -128,11 +128,27 @@ def _row(row: Any, payload: dict[str, Any] | None, *, recorded: bool = False) ->
 
 def _ip_clause(column: Any, value: IPAddress | IPNetwork) -> Any:
     if isinstance(value, IPv4Network | IPv6Network):
-        return column.op("<<=")(cast(str(value), CIDR))
+        if value.num_addresses > 1:
+            return column.op("<<=")(cast(str(value), CIDR))
+        value = value.network_address
     return column == cast(str(value), INET)
 
 
-def _apply_filters(statement: Select[Any], query: EventQuery) -> Select[Any]:
+async def _networks_of(session: AsyncSession, asset_id: UUID | None) -> Sequence[IPNetwork]:
+    """PostgreSQL finds the events of an address in an index if the address stands in the question.
+    Compared with a table of networks it read every event of the window, and a month of a busy
+    house took longer than a question may, whatever the asset had said in it."""
+    if asset_id is None:
+        return ()
+    cidrs = await session.scalars(
+        select(AssetNetwork.cidr).where(AssetNetwork.asset_id == asset_id)
+    )
+    return [ip_network(str(cidr)) for cidr in cidrs]
+
+
+def _apply_filters(
+    statement: Select[Any], query: EventQuery, networks: Sequence[IPNetwork]
+) -> Select[Any]:
     statement = statement.where(
         Event.event_time >= query.time_from, Event.event_time <= query.time_to
     )
@@ -149,16 +165,9 @@ def _apply_filters(statement: Select[Any], query: EventQuery) -> Select[Any]:
     if query.batch_id is not None:
         statement = statement.where(Event.batch_id == query.batch_id)
     if query.asset_id is not None:
-        member = exists(
-            select(AssetNetwork.id).where(
-                AssetNetwork.asset_id == query.asset_id,
-                or_(
-                    Event.src_ip.op("<<=")(AssetNetwork.cidr),
-                    Event.dest_ip.op("<<=")(AssetNetwork.cidr),
-                ),
-            )
-        )
-        statement = statement.where(member)
+        ends = (Event.src_ip, Event.dest_ip)
+        named = [_ip_clause(end, network) for network in networks for end in ends]
+        statement = statement.where(or_(false(), *named))
     return statement
 
 
@@ -168,7 +177,7 @@ class SqlEventReadStore(EventReadStore):
 
     async def query(self, query: EventQuery) -> Page[EventRow]:
         columns: Sequence[Any] = (*COLUMNS, Event.payload) if query.include_payload else COLUMNS
-        statement = _apply_filters(select(*columns).select_from(Event).join(IngestBatch), query)
+        statement = select(*columns).select_from(Event).join(IngestBatch)
         if query.cursor is not None:
             moment, last_id = decode_time_id(query.cursor)
             statement = statement.where(tuple_(Event.event_time, Event.id) < (moment, last_id))
@@ -176,7 +185,8 @@ class SqlEventReadStore(EventReadStore):
             query.limit + 1
         )
         async with self._sessions() as session:
-            rows = (await session.execute(statement)).all()
+            networks = await _networks_of(session, query.asset_id)
+            rows = (await session.execute(_apply_filters(statement, query, networks))).all()
         has_more = len(rows) > query.limit
         rows = rows[: query.limit]
         items = tuple(_row(row, row.payload if query.include_payload else None) for row in rows)
@@ -262,14 +272,14 @@ class SqlEventReadStore(EventReadStore):
         event of the window from the table, which for a month of a busy house takes longer than it
         may."""
         hour = func.date_trunc("hour", Event.event_time)
-        statement = _apply_filters(
-            select(Event.event_type, hour, func.count()).group_by(Event.event_type, hour),
-            replace(query, event_types=query.event_types or tuple(EventType)),
-        )
+        statement = select(Event.event_type, hour, func.count()).group_by(Event.event_type, hour)
+        named = replace(query, event_types=query.event_types or tuple(EventType))
         types: Counter[EventType] = Counter()
         hours: Counter[datetime] = Counter()
         async with self._sessions() as session:
-            for kind, moment, count in (await session.execute(statement)).all():
+            networks = await _networks_of(session, query.asset_id)
+            rows = await session.execute(_apply_filters(statement, named, networks))
+            for kind, moment, count in rows.all():
                 types[EventType(kind)] += count
                 hours[moment] += count
         return EventStats(

@@ -85,3 +85,24 @@ def test_the_password_of_a_new_account_is_the_one_that_was_typed(tmp_path: Path)
     assert done.returncode == 0, done.stderr
     assert account.read_text() == "four words are enough\n"
     assert "Password for somebody@example.test" in done.stderr
+
+
+def test_every_base_image_gets_a_line_with_its_digest(tmp_path: Path) -> None:
+    """Docker prints a digest without a line break, and the name of the next image stuck to it."""
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\ncase "$4" in redis*) exit 1 ;; esac\nprintf "sha256:%s" "$4"\n')
+    docker.chmod(0o755)
+
+    printed = subprocess.run(  # noqa: S603 - the Makefile of this repository, no shell
+        ["make", "-f", str(REPO_ROOT / "Makefile"), "pin-digests"],  # noqa: S607
+        env=os.environ | {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
+
+    digests = dict(line.split() for line in printed.splitlines())
+    assert digests.pop("redis:7-alpine") == "(unavailable)"
+    assert len(digests) == 4
+    assert all(digest == f"sha256:{image}" for image, digest in digests.items()), printed

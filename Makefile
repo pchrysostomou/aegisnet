@@ -501,9 +501,8 @@ gen-synthetic: ## Regenerate samples/synthetic/benign-baseline-01 from its fixed
 pin-digests: ## Print manifest-list digests for the pinned base images
 	@for image in postgres:16-alpine redis:7-alpine python:3.12-slim-bookworm node:22-alpine \
 	              ghcr.io/astral-sh/uv:python3.12-bookworm-slim; do \
-		printf '%-52s ' "$$image"; \
-		docker buildx imagetools inspect "$$image" --format '{{.Manifest.Digest}}' 2>/dev/null \
-			|| echo "(unavailable)"; \
+		digest=$$(docker buildx imagetools inspect "$$image" --format '{{.Manifest.Digest}}' 2>/dev/null); \
+		printf '%-52s %s\n' "$$image" "$${digest:-(unavailable)}"; \
 	done
 
 clean: ## Remove the tools' caches, coverage reports and the dashboard's local build

@@ -1,13 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACCESS_COOKIE,
+  NotAuthenticated,
   SESSION_COOKIE,
   addressOf,
   canWrite,
   cookieOptions,
+  requireAccessToken,
   sessionCookies,
 } from "./session";
+
+const jar = vi.hoisted(() => new Map<string, { value: string }>());
+vi.mock("next/headers", () => ({ cookies: () => Promise.resolve(jar) }));
 
 describe("session cookies", () => {
   it("expires the access cookie with its token, a second early", () => {
@@ -58,6 +63,16 @@ describe("session cookies", () => {
     expect(addressOf(new Headers(behind))).toBe("aegisnet.example.test");
     expect(addressOf(new Headers({ host: "localhost:3000" }))).toBe("localhost:3000");
     expect(addressOf(new Headers())).toBe("");
+  });
+});
+
+describe("a call that needs a token", () => {
+  it("is told apart when the session is over and when the API did not renew it", async () => {
+    await expect(requireAccessToken()).rejects.toBeInstanceOf(NotAuthenticated);
+    jar.set(SESSION_COOKIE, { value: "refresh" });
+    await expect(requireAccessToken()).rejects.not.toBeInstanceOf(NotAuthenticated);
+    jar.set(ACCESS_COOKIE, { value: "access" });
+    expect(await requireAccessToken()).toBe("access");
   });
 });
 
